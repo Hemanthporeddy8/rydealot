@@ -81,6 +81,11 @@ export default {
         return handleChatMessages(request, url, env, corsHeaders);
       }
 
+      // 4c. ACCOUNT & DATA DELETION (GOOGLE PLAY & IT RULES COMPLIANCE)
+      if (path === '/api/account/delete' && method === 'POST') {
+        return await handleAccountDelete(request, env, corsHeaders);
+      }
+
       // 5. PLAN B: POSTGREST EMULATOR FOR CLOUDFLARE D1
       // /rest/v1/:table
       if (path.startsWith('/rest/v1/')) {
@@ -874,3 +879,72 @@ function handleChatMessages(request, url, env, corsHeaders) {
   const messages = liveChats.get(String(bookingId)) || [];
   return jsonResponse({ ok: true, messages }, 200, corsHeaders);
 }
+
+/**
+ * Deletes/purges user and driver account records across D1 and evicts active RAM state.
+ */
+async function handleAccountDelete(request, env, corsHeaders) {
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ error: 'Invalid JSON payload' }, 400, corsHeaders);
+  }
+
+  const cleanPhone = String((body && body.phone) || '').replace(/\D/g, '').slice(-10);
+  if (!cleanPhone || cleanPhone.length < 10) {
+    return jsonResponse({ error: 'Valid 10-digit mobile number is required' }, 400, corsHeaders);
+  }
+
+  const email = body.email ? String(body.email).trim().slice(0, 160) : '';
+  const role = body.role ? String(body.role).trim().slice(0, 40) : 'passenger';
+  const reason = body.reason ? String(body.reason).trim().slice(0, 500) : '';
+  const referenceId = 'del_' + Date.now() + '_' + cleanPhone.slice(-4);
+  const now = Date.now();
+  const phoneVariants = [cleanPhone, '+91' + cleanPhone, '91' + cleanPhone];
+
+  if (env && env.DB) {
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS account_deletion_requests (
+          id TEXT PRIMARY KEY,
+          phone TEXT NOT NULL,
+          email TEXT,
+          role TEXT,
+          reason TEXT,
+          requested_at INTEGER NOT NULL,
+          status TEXT NOT NULL
+        )`
+      ).run();
+
+      await env.DB.prepare(
+        `INSERT INTO account_deletion_requests (id, phone, email, role, reason, requested_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).bind(referenceId, cleanPhone, email, role, reason, now, 'processed').run();
+    } catch (_) {}
+
+    const cleanupOps = [];
+    for (const p of phoneVariants) {
+      cleanupOps.push(env.DB.prepare('DELETE FROM users WHERE phone = ?').bind(p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM riders WHERE phone = ?').bind(p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM face_profiles WHERE phone = ?').bind(p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM driver_documents WHERE phone = ?').bind(p).run().catch(() => {}));
+    }
+    await Promise.all(cleanupOps);
+  }
+
+  for (const [rId, driver] of liveDrivers.entries()) {
+    const dPhone = driver && driver.phone ? String(driver.phone).replace(/\D/g, '') : '';
+    if (String(rId).includes(cleanPhone) || dPhone.endsWith(cleanPhone)) {
+      liveDrivers.delete(rId);
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    status: 'deleted_and_logged',
+    referenceId,
+    phone: cleanPhone
+  }, 200, corsHeaders);
+}
+

@@ -130,9 +130,9 @@
 
   <div class="content-box">
     <h1>Privacy Policy</h1>
-    <span class="updated-date">Last Updated: August 27, 2026 • Compliance with IT Rules, 2011 & Google Play Policies</span>
+    <span class="updated-date">Last Updated: November 30, 2026 • Compliance with IT Rules, 2011 & Google Play Policies</span>
 
-    <p>Rydealot Mobility Technologies ("Rydealot", "We", "Our", or "Us") is committed to safeguarding the privacy and security of our passengers, driver partners, and cargo senders. This Privacy Policy details how we collect, process, utilize, and protect your personal information.</p>
+    <p><strong>RYDEALOT</strong> ("Rydealot", "We", "Our", or "Us") is committed to safeguarding the privacy and security of our passengers, driver partners, and cargo senders. This Privacy Policy details how we collect, process, utilize, and protect your personal information.</p>
 
     <h2>1. Information We Collect</h2>
     <h3>1.1 User & Driver Account Information</h3>
@@ -144,35 +144,35 @@
     <h3>1.2 Location Data (GPS & Navigation)</h3>
     <div class="perm-card">
       <p><strong>📍 Real-time Location Disclosure:</strong><br>
-      • <strong>Passengers:</strong> We access your approximate and precise GPS location when you open the app to calculate pickup distance, estimate accurate ride fares, and locate nearby drivers in the virtual parking lot.<br>
-      • <strong>Driver Partners:</strong> When you toggle your status to <strong>"Online"</strong>, Rydealot continuously collects your live background and foreground GPS coordinates. This is strictly required to match you with nearby passenger requests, compute live ETA, and provide navigational directions during active trips. Location tracking stops completely when you toggle <strong>"Go Offline"</strong> or exit the application.</p>
+      • <strong>Passengers:</strong> We access your approximate and precise foreground GPS location when you actively use the app to calculate pickup distance, estimate accurate ride/parcel fares, and locate nearby drivers.<br>
+      • <strong>Driver Partners:</strong> When you actively toggle your status to <strong>"Online"</strong> in the driver app, Rydealot collects your foreground GPS coordinates during active sessions to match you with nearby requests, compute live ETA, and provide navigation during active trips. Location tracking stops completely when you toggle <strong>"Go Offline"</strong> or exit the application.</p>
     </div>
 
     <h3>1.3 Camera & Biometric Verification</h3>
     <ul>
-      <li><strong>Facial Verification:</strong> Before going online, driver partners take a live camera selfie to confirm driver identity and prevent account sharing/fraud. Facial detection is computed on-device via neural processing libraries (face-api.js).</li>
+      <li><strong>Facial Verification:</strong> Before going online, driver partners take a live camera selfie to confirm driver identity and prevent account sharing/fraud. Facial verification is processed via on-device neural detection (ArcFace / MediaPipe) and encrypted edge checks.</li>
       <li><strong>Document Uploads:</strong> Camera access is used solely to capture clear photographs of required transport documents during KYC registration.</li>
     </ul>
 
     <h3>1.4 Communications & Chat Data</h3>
     <ul>
-      <li>Messages sent through our In-App Firebase Chat feature are processed in real-time to facilitate ride coordination between driver and passenger during active trips. Chat sessions automatically clear upon trip completion or cancellation.</li>
+      <li>Messages sent through our In-App Real-Time Chat feature (powered by encrypted Cloudflare Edge WebSockets) are processed in real-time in transient edge memory solely to facilitate trip coordination between driver and passenger during active trips. Chat sessions automatically clear upon trip completion or cancellation.</li>
     </ul>
 
     <h2>2. How We Use Your Information</h2>
     <ul>
-      <li>To process, dispatch, and navigate real-time bike taxi, auto, and cargo trips.</li>
+      <li>To process, dispatch, and navigate real-time parcel deliveries, cargo loads, auto, and passenger trips.</li>
       <li>To compute transparent, distance-based trip fares.</li>
-      <li>To verify driver identity, vehicle validity, and passenger safety.</li>
+      <li>To verify driver identity, vehicle validity, and user safety.</li>
       <li>To send automated transaction notifications, OTP verifications, and platform updates.</li>
-      <li>To prevent fraud, multiple account abuse, and ensure legal compliance with the Telangana Transport Department.</li>
+      <li>To prevent fraud, multiple account abuse, and ensure legal compliance with Indian transport and IT laws.</li>
     </ul>
 
     <h2>3. Data Sharing & Third-Party Service Providers</h2>
     <p>We do NOT sell, rent, or trade your personal data to advertisers or third-party marketers. We only share necessary data with trusted technological service partners essential for app operations:</p>
     <ul>
-      <li><strong>Database & Cloud Hosting:</strong> Supabase & Cloudflare (Encrypted cloud infrastructure).</li>
-      <li><strong>Realtime In-App Messaging:</strong> Google Firebase Realtime Database (Google Cloud).</li>
+      <li><strong>Edge Compute, Database & Real-Time Messaging:</strong> Cloudflare Workers, Cloudflare D1, and Encrypted Cloudflare Edge WebSockets (Cloudflare, Inc.).</li>
+      <li><strong>KYC Media Storage:</strong> Cloudinary Ltd. (Encrypted media CDN for driver verification photos and KYC documents).</li>
       <li><strong>Payment Processing:</strong> Razorpay Software Private Limited (PCI-DSS compliant payment gateway for subscriptions and platform tokens).</li>
       <li><strong>Law Enforcement:</strong> We may disclose data if legally required by valid government court orders or authorized law enforcement agencies under Indian law.</li>
     </ul>
@@ -180,23 +180,24 @@
     <h2>4. Data Retention & Account Deletion Rights</h2>
     <p>We retain user and trip history only as long as necessary for regulatory tax accounting and safety dispute resolution.</p>
     <ul>
-      <li><strong>Account Deletion:</strong> Users and Driver Partners may request permanent deletion of their account and associated profile data at any time via our online <a href="delete-account.html" style="color:var(--accent-blue); font-weight:700;">Account Deletion Request Page</a> or by emailing our Grievance Officer. Upon request, personal profile and GPS location records will be purged within 48 to 72 hours, except records legally mandated for financial tax accounting.</li>
+      <li><strong>Account Deletion:</strong> Users and Driver Partners may delete or request permanent deletion of their account and associated profile data at any time via our in-app Profile settings, our online <a href="delete-account.html" style="color:var(--accent-blue); font-weight:700;">Account Deletion Request Page</a>, or by emailing <strong>contact@rydealot.com</strong>. Upon request, personal profile and verification records are purged or anonymized within 48 to 72 hours, except records legally mandated for financial tax accounting.</li>
     </ul>
 
     <h2>5. Security of Your Information</h2>
-    <p>We employ industry-standard 256-bit SSL/TLS encryption for all data in transit between your browser and our servers. Access to sensitive administrative records is protected by cryptographic authentication and role-based permissions.</p>
+    <p>We employ industry-standard HTTPS/TLS encryption for all data in transit between your device and our edge servers. Access to sensitive administrative records is protected by cryptographic authentication and role-based permissions.</p>
 
     <h2>6. Grievance Redressal & Contact Officer</h2>
-    <p>In accordance with the Information Technology Act, 2000 and the Rules made thereunder, the contact details of our Grievance Redressal Officer are provided below:</p>
+    <p>In accordance with the Information Technology Act, 2000 and the Rules made thereunder, the contact details of our registered organization and Grievance Redressal Officer are provided below:</p>
     <p style="font-family:'IBM Plex Mono', monospace; font-size:12.5px; background:#07090e; padding:12px; border-radius:10px; border:1px solid var(--border);">
-      Rydealot Mobility Technologies<br>
-      Grievance & Privacy Officer<br>
-      Location: Warangal, Telangana — 506001, India<br>
-      Official Portal: rydealot.com
+      RYDEALOT (D-U-N-S: 311785382)<br>
+      Grievance &amp; Privacy Officer<br>
+      Address: Hno 6-144, NA, Nagaram, Hanumkonda, Telangana — 506371, India<br>
+      Email: contact@rydealot.com<br>
+      Official Portal: https://www.rydealot.com
     </p>
   </div>
 
-  <p class="footer-note">© 2026 Rydealot. All Rights Reserved. Protecting your digital privacy in Warangal.</p>
+  <p class="footer-note">© 2026 RYDEALOT. All Rights Reserved. Registered Office: Hanumkonda, Telangana, India.</p>
 
 </body>
 </html>
