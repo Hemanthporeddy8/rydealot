@@ -6257,10 +6257,15 @@
 
       // Switcher bar when rides are paused:
       if (switcherBar) {
-        var rentalsTabHtml = isRentalsEnabled 
-          ? '<a id="tab-link-rentals" href="rentals.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#059669; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🏖️</span> <span>Rentals</span></a>' 
+        var uaNav = navigator.userAgent || '';
+        var isNativeShellNav = uaNav.indexOf('RydealotNative') !== -1 || uaNav.indexOf('; wv)') !== -1;
+        var rentalsTabHtml = isRentalsEnabled
+          ? '<a id="tab-link-rentals" href="rentals.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#059669; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🏖️</span> <span>Rentals</span></a>'
           : '';
-        switcherBar.innerHTML = 
+        var driverTabHtml = isNativeShellNav
+          ? ''
+          : '<a id="tab-link-driver" href="driver.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🛺</span> <span>Driver</span></a>';
+        switcherBar.innerHTML =
           '<a id="tab-link-sage" href="sage.html" style="flex:1; text-align:center; padding:7px 4px; background:#fff; color:#1E40AF; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; align-items:center; justify-content:center; gap:4px;">' +
             '<span>📦</span> <span>Sage</span>' +
           '</a>' +
@@ -6268,9 +6273,7 @@
             '<span>🚚</span> <span>Cargo</span>' +
           '</a>' +
           rentalsTabHtml +
-          '<a id="tab-link-driver" href="driver.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>🛺</span> <span>Driver</span>' +
-          '</a>' +
+          driverTabHtml +
           '<button type="button" id="tab-link-rides" onclick="openRidesComingSoonModal()" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#94A3B8; font-weight:700; font-size:11px; border-radius:8px; border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">' +
             '<span>🛵</span> <span>Rides</span> <small style=\"font-size:8px; background:#FEF3C7; color:#B45309; padding:1px 4px; border-radius:4px; font-weight:800;\">Soon</small>' +
           '</button>';

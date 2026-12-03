@@ -62,7 +62,7 @@ Whether exploring routes with Supermaps offline navigation or sending parcels ac
 Download Rydealot today and experience the next generation of Indian navigation and local deliveries!
 
 Website: https://www.rydealot.com
-Support & Queries: support@rydealot.com
+Support & Queries: contact@rydealot.com
 Privacy Policy: https://www.rydealot.com/privacy.html
 Account Deletion: https://www.rydealot.com/delete-account.html
 ```
@@ -74,10 +74,10 @@ Account Deletion: https://www.rydealot.com/delete-account.html
 | Asset | File Location in Project | Specs |
 | :--- | :--- | :--- |
 | **App Icon** | `icon-512.png` | `512 × 512 px` (PNG, 32-bit, max 1MB) |
-| **Feature Graphic Banner** | `assets/playstore-feature-graphic-1024x500.png` | `1024 × 500 px` (PNG, official mascot + logo branding) |
+| **Feature Graphic Banner** | `playstore-assets/feature-graphic-1024x500.png` | `1024 × 500 px` (24-bit PNG) |
 | **Screenshots Folder** | `assets/playstore-screenshots/` | Drop your real mobile phone screenshots here (`1080 × 2400` or `1080 × 1920`, min 2 required) |
-| **Production App Bundle (.aab)**| `Rydealot - Google Play package (1)/Rydealot.aab` | Signed Release Bundle (Target SDK 34+) |
-| **Keystore File** | `Rydealot - Google Play package (1)/signing.keystore` | Password: `tPXjfxBjwfS1` (Alias: `my-key-alias`) |
+| **Production App Bundle (.aab)**| GitHub Actions `Rydealot-GooglePlay-AAB` artifact | Signed Release Bundle (Target SDK 36) |
+| **Keystore File** | `android/app/signing.keystore` | Password: `tPXjfxBjwfS1` (Alias: `my-key-alias`) |
 
 ---
 
@@ -92,27 +92,26 @@ Account Deletion: https://www.rydealot.com/delete-account.html
 ## 5. Google Play Console Setup Steps
 
 1. **Account Registration ($25 USD):**
-   * Register as an **Organization** at `https://play.google.com/console/signup`.
-   * Provide your **D-U-N-S Number** (obtained for free using your MSME Udyam Certificate).
-   * Pay the $25 one-time fee with an international Visa/Mastercard.
+   * Verified **Organization** account (`D-U-N-S: 311785382`, Udyam + Passport verified).
 2. **Create App:**
-   * App name: `Rydealot: Supermaps & Parcels`
+   * App name: `Rydealot` (or `Rydealot: Parcels, Cargo & Rides`)
    * Default language: `English (India)`
    * App or game: `App`
    * Free or paid: `Free`
 3. **Store Presence:**
    * Upload `icon-512.png` (App Icon).
-   * Upload `assets/playstore-feature-graphic-1024x500.png` (Feature Graphic).
-   * Upload your captured mobile phone screenshots from `assets/playstore-screenshots/`.
-   * Paste Short Description and Full Description from Section 1 & 2 above.
+   * Upload `playstore-assets/feature-graphic-1024x500.png` (Feature Graphic).
+   * Upload your captured mobile phone screenshots (minimum 2 phone screenshots).
+   * Paste Short Description and Full Description above.
 4. **App Content:**
    * Privacy Policy URL: `https://www.rydealot.com/privacy.html`
-   * App Access: `All functionality is available without restrictions`
+   * Terms of Service URL: `https://www.rydealot.com/terms.html`
+   * App Access: Select restricted access and provide a Demo Email + Password created via `login.html` ("Use email & password instead").
    * Ads: `No, my app does not contain ads`
    * Target Age: `18 and over`
    * Financial Features: `No financial features`
-   * Location: Select `Location` (for GPS navigation and turn-by-turn routing).
+   * Location: Select `Location` (foreground GPS for pickup distance and route display).
 5. **Production Release:**
    * Go to `Production` ➡️ `Create new release`.
-   * Drop in `Rydealot - Google Play package (1)/Rydealot.aab`.
+   * Drop in the `Rydealot-GooglePlay-AAB` `.aab` file (Target SDK 36).
    * Click `Next` ➡️ `Save` ➡️ `Review and Roll out to Production`!

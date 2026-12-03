@@ -505,7 +505,7 @@
       <a href="alongwith.html" class="btn-primary" style="background:#1E293B;">
         🚚 Along With — Send Cargo / Freight
       </a>
-      <a href="driver.html" class="btn-primary" style="background:#D97706;">
+      <a id="nav-become-driver" href="driver.html" class="btn-primary" style="background:#D97706;">
         🛺 Become a Rydealot Driver
       </a>
       <button type="button" class="btn-logout" onclick="handleLogout()">
@@ -542,12 +542,18 @@
       try { sess = JSON.parse(raw); } catch(e){}
     }
 
+    var ua = navigator.userAgent || '';
+    if (ua.indexOf('RydealotNative') !== -1 || ua.indexOf('; wv)') !== -1) {
+      var drvBtn = document.getElementById('nav-become-driver');
+      if (drvBtn) drvBtn.style.display = 'none';
+    }
+
     if (!sess) {
-      // If no session, show default or redirect to login
+      // If no session, show clean guest defaults
       sess = {
-        name: 'Rider',
-        email: 'rider@rydealot.com',
-        phone: '9876543210',
+        name: 'Guest Rider',
+        email: '',
+        phone: '',
         savedHome: null,
         savedWork: null,
         permanent_ride_pin: '8598'

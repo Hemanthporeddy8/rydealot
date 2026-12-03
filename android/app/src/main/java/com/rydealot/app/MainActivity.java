@@ -52,7 +52,6 @@ public class MainActivity extends AppCompatActivity {
 
         setupNativeHardwareWebView();
         setupNativeBackNavigation();
-        requestEssentialPermissions();
 
         // Load the live Rydealot web application
         if (savedInstanceState == null) {
@@ -82,7 +81,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Custom User-Agent tag so backend recognizes native app
         String defaultUa = settings.getUserAgentString();
-        settings.setUserAgentString(defaultUa + " RydealotNative/1.2 (Android; NativeShell)");
+        settings.setUserAgentString(defaultUa + " RydealotNative/1.3 (Android; NativeShell)");
 
         // Native Navigation Router
         webView.setWebViewClient(new WebViewClient() {
@@ -106,16 +105,37 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
 
-                // Open external intents (WhatsApp, Phone Call, Maps, Mail) natively
-                if (url.startsWith("tel:") || url.startsWith("mailto:") || 
-                    url.startsWith("sms:") || url.startsWith("whatsapp:") ||
-                    url.startsWith("geo:") || url.contains("wa.me/")) {
+                // Handle Android intent:// URIs safely (Razorpay / UPI deep links)
+                if (lower.startsWith("intent://")) {
+                    try {
+                        Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                        if (intent.resolveActivity(getPackageManager()) != null) {
+                            startActivity(intent);
+                            return true;
+                        }
+                        String fallbackUrl = intent.getStringExtra("browser_fallback_url");
+                        if (fallbackUrl != null && !fallbackUrl.toLowerCase(java.util.Locale.ROOT).contains(".apk")) {
+                            webView.loadUrl(fallbackUrl);
+                        }
+                        return true;
+                    } catch (Exception e) {
+                        return true;
+                    }
+                }
+
+                // Open external intents (WhatsApp, Phone Call, Maps, Mail, UPI apps) natively
+                if (lower.startsWith("tel:") || lower.startsWith("mailto:") ||
+                    lower.startsWith("sms:") || lower.startsWith("whatsapp:") ||
+                    lower.startsWith("geo:") || lower.contains("wa.me/") ||
+                    lower.startsWith("upi:") || lower.startsWith("tez:") ||
+                    lower.startsWith("phonepe:") || lower.startsWith("paytmmp:") ||
+                    lower.startsWith("bhim:")) {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                         startActivity(intent);
                         return true;
                     } catch (Exception e) {
-                        return false;
+                        return true;
                     }
                 }
 
@@ -126,9 +146,9 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                // Defense-in-depth: strip any external APK download cards inside Play Store WebView
+                // Defense-in-depth: strip any external APK download cards & placeholder store links inside Play Store WebView
                 view.evaluateJavascript(
-                    "(function(){var els=document.querySelectorAll('#apk-download-card,.apk-download-container');for(var i=0;i<els.length;i++){els[i].remove();}})();",
+                    "(function(){var els=document.querySelectorAll('#apk-download-card,.apk-download-container,.apk-download-btn,.supermaps-store-placeholder');for(var i=0;i<els.length;i++){els[i].remove();}})();",
                     null
                 );
                 dismissSplashOverlay();
@@ -156,7 +176,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            // WebRTC / Biometric ArcFace Camera Access
+            // WebRTC Camera Access
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -177,7 +197,7 @@ public class MainActivity extends AppCompatActivity {
                 super.onPermissionRequest(request);
             }
 
-            // File Chooser for KYC Document (DL, RC, Aadhaar) Uploads
+            // File Chooser for Document or Photo Uploads
             @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
                 if (fileUploadCallback != null) {
@@ -189,7 +209,7 @@ public class MainActivity extends AppCompatActivity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("image/*");
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Select KYC Document or Photo"), FILE_CHOOSER_REQUEST_CODE);
+                    startActivityForResult(Intent.createChooser(intent, "Select Document or Photo"), FILE_CHOOSER_REQUEST_CODE);
                 } catch (Exception e) {
                     fileUploadCallback = null;
                     return false;
@@ -233,15 +253,6 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean hasCameraPermission() {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void requestEssentialPermissions() {
-        String[] permissions = {
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.CAMERA
-        };
-        ActivityCompat.requestPermissions(this, permissions, PERMISSION_REQUEST_CODE);
     }
 
     @Override

@@ -1276,16 +1276,26 @@ if (urlParams.get('mode') === 'signup') {
   setMode(true);
 }
 
-// Loop prevention: hide APK download button inside installed standalone app
+// Loop prevention & Play Store WebView compliance: hide APK button and blocked WebView OAuth buttons inside Android shell
 (function() {
-  var isInstalled = (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches))
-    || window.navigator.standalone 
+  var ua = navigator.userAgent || '';
+  var isNativeShell = ua.indexOf('RydealotNative') !== -1 || ua.indexOf('; wv)') !== -1;
+  var isInstalled = isNativeShell
+    || (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches))
+    || window.navigator.standalone
     || (document.referrer && document.referrer.indexOf('android-app://') !== -1)
     || (window.location && window.location.search.indexOf('source=pwa') !== -1);
   if (isInstalled) {
     document.querySelectorAll('.apk-download-container, .apk-download-btn').forEach(function(el) {
+      el.remove();
+    });
+  }
+  if (isNativeShell) {
+    document.querySelectorAll('.social-stack').forEach(function(el) {
       el.style.display = 'none';
     });
+    var divEl = document.querySelector('.auth-divider');
+    if (divEl) divEl.textContent = 'sign in with phone or email';
   }
 })();
 </script>
