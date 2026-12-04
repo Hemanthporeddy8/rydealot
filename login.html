@@ -681,8 +681,19 @@ async function findUserByEmail(email) {
   try {
     if (!email) return null;
     var cleanEmail = String(email).trim().toLowerCase();
-    var rows = await sbFetch('riders?email=ilike.' + encodeURIComponent(cleanEmail) + '&select=*&limit=1');
-    if (Array.isArray(rows) && rows.length > 0) return rows[0];
+    var rows = await sbFetch('riders?email=ilike.' + encodeURIComponent(cleanEmail) + '&select=*&limit=200');
+    if (Array.isArray(rows)) {
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        var parsed = row;
+        if (row && typeof row.json_data === 'string') {
+          try { parsed = Object.assign({}, row, JSON.parse(row.json_data)); } catch (_) {}
+        }
+        if (parsed && parsed.email && String(parsed.email).trim().toLowerCase() === cleanEmail) {
+          return parsed;
+        }
+      }
+    }
   } catch (e) { console.warn('findUserByEmail:', e); }
   return null;
 }
@@ -692,8 +703,21 @@ async function findUserByPhone(phone) {
   try {
     if (!phone) return null;
     var cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
-    var rows = await sbFetch('riders?phone=ilike.*' + encodeURIComponent(cleanPhone) + '*&select=*&limit=1');
-    if (Array.isArray(rows) && rows.length > 0) return rows[0];
+    if (!cleanPhone) return null;
+    var rows = await sbFetch('riders?phone=ilike.*' + encodeURIComponent(cleanPhone) + '*&select=*&limit=200');
+    if (Array.isArray(rows)) {
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        var parsed = row;
+        if (row && typeof row.json_data === 'string') {
+          try { parsed = Object.assign({}, row, JSON.parse(row.json_data)); } catch (_) {}
+        }
+        var rowPhone = parsed && parsed.phone ? String(parsed.phone).replace(/\D/g, '').slice(-10) : '';
+        if (rowPhone && rowPhone === cleanPhone) {
+          return parsed;
+        }
+      }
+    }
   } catch (e) { console.warn('findUserByPhone:', e); }
   return null;
 }
