@@ -213,7 +213,7 @@
           danger: true,
           onConfirm: function() {
             localStorage.removeItem('rydealot_user_session');
-            window.location.href = 'login.html';
+            window.location.href = 'login.html?v=53';
           }
         });
       };
@@ -250,7 +250,7 @@
     if (!raw) {
       // Standalone index.html passenger booking page: redirect to login.html
       if (uRoot && !rRoot) {
-        window.location.href = 'login.html';
+        window.location.href = 'login.html?v=53';
         return;
       }
       return;
@@ -1346,7 +1346,7 @@
           }, 350);
         }
       } else {
-        window.location.href = 'login.html';
+        window.location.href = 'login.html?v=53';
         return;
       }
     } else {

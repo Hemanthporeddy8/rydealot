@@ -315,19 +315,31 @@
     color: var(--ink-soft);
     font-weight: 600;
   }
-  .method-toggle a {
+  .method-toggle button, .auth-toggle button {
+    background: none;
+    border: none;
+    font-family: inherit;
+    font-size: inherit;
+    color: var(--accent);
+    font-weight: 700;
+    cursor: pointer;
+    padding: 4px 6px;
+    touch-action: manipulation;
+  }
+  .method-toggle button.method-pill {
     display: block;
     width: 100%;
-    padding: 11px 14px;
+    padding: 12px 14px;
     border: 1.5px solid var(--line);
     border-radius: 12px;
     background: var(--bg-page);
     color: var(--accent);
     font-weight: 700;
-    text-decoration: none;
+    font-size: 13px;
     cursor: pointer;
+    touch-action: manipulation;
   }
-  .method-toggle a:hover { border-color: var(--accent); background: var(--accent-tint); }
+  .method-toggle button.method-pill:active { background: var(--accent-tint); border-color: var(--accent); }
 
   /* Email form (hidden by default) */
   .email-section { display: none; }
@@ -528,12 +540,12 @@
        PHONE + PASSWORD SECTION (Cloudflare D1 — Instant, No OTP)
        ═══════════════════════════════════════════════════════ -->
   <div id="phone-section">
-    <form class="phone-form" id="phone-form" autocomplete="off">
+    <form class="phone-form" id="phone-form" autocomplete="off" novalidate>
       <div class="form-field">
         <label for="phone-input">📱 Phone Number</label>
         <div class="phone-row">
           <input type="text" class="phone-prefix" value="+91" readonly tabindex="-1">
-          <input type="tel" id="phone-input" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[0-9]*" required>
+          <input type="tel" id="phone-input" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[0-9]*">
         </div>
       </div>
 
@@ -544,18 +556,18 @@
 
       <div class="form-field">
         <label for="phone-password">🔒 Password</label>
-        <input type="password" id="phone-password" placeholder="Min. 6 characters" required minlength="6">
+        <input type="password" id="phone-password" placeholder="Min. 6 characters">
       </div>
 
-      <button type="submit" class="btn-submit" id="btn-phone-submit">Sign In</button>
+      <button type="submit" class="btn-submit" id="btn-phone-submit" style="touch-action:manipulation;">Sign In</button>
     </form>
 
     <div class="auth-toggle" id="phone-auth-toggle">
-      Don't have an account? <a id="phone-toggle-mode">Sign Up</a>
+      <span id="phone-toggle-prompt">Don't have an account?</span> <button type="button" id="phone-toggle-mode">Sign Up</button>
     </div>
 
     <div class="method-toggle">
-      <a id="btn-use-email">Use email &amp; password instead</a>
+      <button type="button" class="method-pill" id="btn-use-email">Use email &amp; password instead</button>
     </div>
   </div>
 
@@ -563,10 +575,10 @@
        EMAIL/PASSWORD SECTION (Secondary — hidden by default)
        ═══════════════════════════════════════════════════════ -->
   <div class="email-section" id="email-section">
-    <form class="email-form" id="email-form" autocomplete="off">
+    <form class="email-form" id="email-form" autocomplete="off" novalidate>
       <div class="form-field">
         <label for="auth-email">📧 Email</label>
-        <input type="email" id="auth-email" placeholder="you@example.com" required>
+        <input type="email" id="auth-email" placeholder="you@example.com">
       </div>
 
       <div class="form-field field-username" id="field-username">
@@ -576,18 +588,18 @@
 
       <div class="form-field">
         <label for="auth-password">🔒 Password</label>
-        <input type="password" id="auth-password" placeholder="Min. 6 characters" required minlength="6">
+        <input type="password" id="auth-password" placeholder="Min. 6 characters">
       </div>
 
-      <button type="submit" class="btn-submit" id="btn-auth-submit">Sign In</button>
+      <button type="submit" class="btn-submit" id="btn-auth-submit" style="touch-action:manipulation;">Sign In</button>
     </form>
 
     <div class="auth-toggle" id="auth-toggle">
-      Don't have an account? <a id="toggle-mode">Sign Up</a>
+      <span id="email-toggle-prompt">Don't have an account?</span> <button type="button" id="toggle-mode">Sign Up</button>
     </div>
 
     <div class="method-toggle" style="margin-top:8px;">
-      <a id="btn-use-phone">← Back to phone sign in</a>
+      <button type="button" class="method-pill" id="btn-use-phone">← Back to phone sign in</button>
     </div>
   </div>
 
@@ -826,19 +838,20 @@ phoneInput.addEventListener('input', function() {
 
 function setPhoneMode(signUp) {
   isPhoneSignUpMode = signUp;
+  var promptEl = document.getElementById('phone-toggle-prompt');
+  var btnEl = document.getElementById('phone-toggle-mode');
   if (signUp) {
     phoneUsernameField.classList.add('show');
     btnPhoneSubmit.textContent = 'Create Account';
-    phoneToggleText.innerHTML = 'Already have an account? <a id="phone-toggle-mode">Sign In</a>';
+    if (promptEl) promptEl.textContent = 'Already have an account?';
+    if (btnEl) btnEl.textContent = 'Sign In';
   } else {
     phoneUsernameField.classList.remove('show');
     btnPhoneSubmit.textContent = 'Sign In';
-    phoneToggleText.innerHTML = 'Don\'t have an account? <a id="phone-toggle-mode">Sign Up</a>';
+    if (promptEl) promptEl.textContent = "Don't have an account?";
+    if (btnEl) btnEl.textContent = 'Sign Up';
   }
   hideStatus();
-  document.getElementById('phone-toggle-mode').addEventListener('click', function() {
-    setPhoneMode(!isPhoneSignUpMode);
-  });
 }
 
 document.getElementById('phone-toggle-mode').addEventListener('click', function() {
@@ -1052,19 +1065,20 @@ var toggleText = document.getElementById('auth-toggle');
 
 function setMode(signUp) {
   isSignUpMode = signUp;
+  var promptEl = document.getElementById('email-toggle-prompt');
+  var btnEl = document.getElementById('toggle-mode');
   if (signUp) {
     usernameField.classList.add('show');
     submitBtn.textContent = 'Create Account';
-    toggleText.innerHTML = 'Already have an account? <a id="toggle-mode">Sign In</a>';
+    if (promptEl) promptEl.textContent = 'Already have an account?';
+    if (btnEl) btnEl.textContent = 'Sign In';
   } else {
     usernameField.classList.remove('show');
     submitBtn.textContent = 'Sign In';
-    toggleText.innerHTML = 'Don\'t have an account? <a id="toggle-mode">Sign Up</a>';
+    if (promptEl) promptEl.textContent = "Don't have an account?";
+    if (btnEl) btnEl.textContent = 'Sign Up';
   }
   hideStatus();
-  document.getElementById('toggle-mode').addEventListener('click', function() {
-    setMode(!isSignUpMode);
-  });
 }
 
 toggleLink.addEventListener('click', function() {

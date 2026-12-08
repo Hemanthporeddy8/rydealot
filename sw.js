@@ -1,4 +1,4 @@
-var CACHE_NAME = 'rydealot-v52';
+var CACHE_NAME = 'rydealot-v53';
 var urlsToCache = [
   './',
   './index.html',
@@ -75,7 +75,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then(function(response) {
         if (response && response.status === 200 && response.type === 'basic') {
           var copy = response.clone();
