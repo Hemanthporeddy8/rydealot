@@ -22,9 +22,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <!-- Facebook JavaScript SDK -->
 <script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
-<!-- Firebase SDK (Phone OTP Auth) -->
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<!-- Cloudflare D1 Auth (no Firebase SMS OTP blocker in WebView) -->
 <!-- Instant Offline Guard: Prevents page flash when offline -->
 <script>
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -222,9 +220,10 @@
     gap: 8px;
     align-items: stretch;
   }
-  .phone-prefix {
+  .phone-row input.phone-prefix {
     width: 68px;
     min-width: 68px;
+    flex: 0 0 68px;
     padding: 12px 8px;
     border: 1.5px solid var(--line);
     border-radius: 12px;
@@ -238,7 +237,9 @@
     cursor: default;
   }
   .phone-row input[type="tel"] {
-    flex: 1;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
   }
 
   /* OTP input row */
@@ -309,18 +310,24 @@
   /* Method toggle link */
   .method-toggle {
     text-align: center;
-    margin-top: 16px;
-    font-size: 12.5px;
+    margin-top: 14px;
+    font-size: 13px;
     color: var(--ink-soft);
-    font-weight: 500;
+    font-weight: 600;
   }
   .method-toggle a {
+    display: block;
+    width: 100%;
+    padding: 11px 14px;
+    border: 1.5px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg-page);
     color: var(--accent);
     font-weight: 700;
     text-decoration: none;
     cursor: pointer;
   }
-  .method-toggle a:hover { text-decoration: underline; }
+  .method-toggle a:hover { border-color: var(--accent); background: var(--accent-tint); }
 
   /* Email form (hidden by default) */
   .email-section { display: none; }
@@ -518,42 +525,37 @@
   <div class="auth-divider">or sign in with phone</div>
 
   <!-- ═══════════════════════════════════════════════════════
-       PHONE OTP SECTION (Primary manual auth)
+       PHONE + PASSWORD SECTION (Cloudflare D1 — Instant, No OTP)
        ═══════════════════════════════════════════════════════ -->
   <div id="phone-section">
-    <div class="phone-form" id="phone-form">
+    <form class="phone-form" id="phone-form" autocomplete="off">
       <div class="form-field">
-        <label>📱 Phone Number</label>
+        <label for="phone-input">📱 Phone Number</label>
         <div class="phone-row">
-          <input type="text" class="phone-prefix" value="+91" readonly>
-          <input type="tel" id="phone-input" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[0-9]*">
+          <input type="text" class="phone-prefix" value="+91" readonly tabindex="-1">
+          <input type="tel" id="phone-input" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[0-9]*" required>
         </div>
       </div>
 
-      <!-- OTP Input (hidden until OTP is sent) -->
+      <div class="form-field field-username" id="phone-field-username">
+        <label for="phone-username">👤 Your Name</label>
+        <input type="text" id="phone-username" placeholder="What should we call you?" maxlength="40">
+      </div>
+
       <div class="form-field">
-        <div class="otp-row" id="otp-row">
-          <input type="tel" id="otp-input" placeholder="● ● ● ● ● ●" maxlength="6" inputmode="numeric" pattern="[0-9]*">
-        </div>
+        <label for="phone-password">🔒 Password</label>
+        <input type="password" id="phone-password" placeholder="Min. 6 characters" required minlength="6">
       </div>
 
-      <!-- OTP Meta: resend timer + change number -->
-      <div class="otp-meta" id="otp-meta">
-        <span class="change-num" id="btn-change-num">← Change number</span>
-        <span>
-          <a class="resend-link disabled" id="btn-resend">Resend OTP</a>
-          <span id="resend-timer"></span>
-        </span>
-      </div>
+      <button type="submit" class="btn-submit" id="btn-phone-submit">Sign In</button>
+    </form>
 
-      <button type="button" class="btn-submit" id="btn-phone-submit">Send OTP</button>
-
-      <!-- Firebase invisible reCAPTCHA container -->
-      <div id="recaptcha-container"></div>
+    <div class="auth-toggle" id="phone-auth-toggle">
+      Don't have an account? <a id="phone-toggle-mode">Sign Up</a>
     </div>
 
     <div class="method-toggle">
-      <a id="btn-use-email">Use email & password instead</a>
+      <a id="btn-use-email">Use email &amp; password instead</a>
     </div>
   </div>
 
@@ -604,40 +606,19 @@
 <script>
 /* =========================================================================
    RYDEALOT UNIFIED AUTH ENGINE
-   Google 1-Tap + Facebook + Phone OTP (Firebase) + Email/Password
+   Google 1-Tap (Web) + Facebook (Web) + Phone/Password (D1) + Email/Password (D1)
    ========================================================================= */
 // RYDEALOT 100% CLOUDFLARE EDGE BACKEND
 const SUPABASE_URL = "https://rydealot-api.rydealotoffical.workers.dev";
 const SUPABASE_ANON_KEY = "rydealot_d1_edge_key";
-
-// ══════════════════════════════════════════════════════════════
-//  🔥 FIREBASE CONFIG — Replace with your Firebase project values
-//  Go to: Firebase Console → Project Settings → Your apps → Config
-// ══════════════════════════════════════════════════════════════
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAK1OT4-FieIsAAd0NqEuonjU9n5cRk72s",
-  authDomain: "rydealot-cff06.firebaseapp.com",
-  databaseURL: "https://rydealot-cff06-default-rtdb.firebaseio.com",
-  projectId: "rydealot-cff06",
-  storageBucket: "rydealot-cff06.firebasestorage.app",
-  messagingSenderId: "637714918840",
-  appId: "1:637714918840:web:1a9d7a1c0258ccf4a8f34d",
-  measurementId: "G-0JC02R76GM"
-};
-
-// Initialize Firebase
-firebase.initializeApp(FIREBASE_CONFIG);
-const firebaseAuth = firebase.auth();
 
 // ── State ──
 const urlParams = new URLSearchParams(window.location.search);
 const redirectTarget = urlParams.get('redirect') || 'index.html';
 const statusBox = document.getElementById('status-box');
 let isSignUpMode = false;
+let isPhoneSignUpMode = false;
 let pendingSocialUser = null;
-let confirmationResult = null;  // Firebase OTP confirmation object
-let resendCountdown = 0;
-let resendTimer = null;
 
 // ── UI Helpers ──
 function showStatus(msg, isSuccess) {
@@ -730,15 +711,19 @@ async function syncUserToDatabase(user) {
 
     if (findBy) {
       // Update existing user
-      var patchField = user.email ? 'email=eq.' + encodeURIComponent(user.email) : 'phone=eq.' + encodeURIComponent(user.phone);
+      var patchField = findBy.id
+        ? 'id=eq.' + encodeURIComponent(findBy.id)
+        : (user.email ? 'email=eq.' + encodeURIComponent(user.email) : 'phone=eq.' + encodeURIComponent(user.phone));
+      var patchBody = {
+        name: user.name,
+        phone: user.phone || findBy.phone,
+        email: user.email || findBy.email,
+        avatar_url: user.avatar || null
+      };
+      if (user.password_hash) patchBody.password_hash = user.password_hash;
       await sbFetch('riders?' + patchField, {
         method: 'PATCH',
-        body: {
-          name: user.name,
-          phone: user.phone || findBy.phone,
-          email: user.email || findBy.email,
-          avatar_url: user.avatar || null
-        }
+        body: patchBody
       });
     } else {
       // Insert new user
@@ -772,7 +757,7 @@ async function completeAuth(user) {
   } else {
     showStatus('Welcome, ' + user.name + '! 🚀', true);
   }
-  syncUserToDatabase(user);
+  await syncUserToDatabase(user);
 
   var session = {
     id: user.id,
@@ -824,230 +809,116 @@ document.getElementById('modal-username').addEventListener('keydown', function(e
 
 
 /* ═══════════════════════════════════════════════════════════════
-   SECTION 1: PHONE OTP AUTH (Firebase)
+   SECTION 1: PHONE + PASSWORD AUTH (Cloudflare D1 — Instant, No OTP)
    ═══════════════════════════════════════════════════════════════ */
 
+var phoneForm = document.getElementById('phone-form');
 var phoneInput = document.getElementById('phone-input');
-var otpInput = document.getElementById('otp-input');
-var otpRow = document.getElementById('otp-row');
-var otpMeta = document.getElementById('otp-meta');
+var phoneUsernameField = document.getElementById('phone-field-username');
+var phoneUsernameInput = document.getElementById('phone-username');
+var phonePasswordInput = document.getElementById('phone-password');
 var btnPhoneSubmit = document.getElementById('btn-phone-submit');
-var btnResend = document.getElementById('btn-resend');
-var resendTimerEl = document.getElementById('resend-timer');
-var btnChangeNum = document.getElementById('btn-change-num');
-var otpSent = false;
+var phoneToggleText = document.getElementById('phone-auth-toggle');
 
-// ── Setup invisible reCAPTCHA ──
-var recaptchaVerifier = null;
-function setupRecaptcha() {
-  if (recaptchaVerifier) return;
-  try {
-    recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
-      size: 'invisible',
-      callback: function() {
-        // reCAPTCHA solved — will proceed with sendOTP
-      },
-      'expired-callback': function() {
-        showStatus("Security check expired. Please try again.", false);
-        recaptchaVerifier = null;
-      }
-    });
-    recaptchaVerifier.render();
-  } catch (err) {
-    console.warn('reCAPTCHA setup:', err);
-  }
-}
-
-// Allow only digits in phone input
 phoneInput.addEventListener('input', function() {
   this.value = this.value.replace(/\D/g, '').slice(0, 10);
 });
-otpInput.addEventListener('input', function() {
-  this.value = this.value.replace(/\D/g, '').slice(0, 6);
+
+function setPhoneMode(signUp) {
+  isPhoneSignUpMode = signUp;
+  if (signUp) {
+    phoneUsernameField.classList.add('show');
+    btnPhoneSubmit.textContent = 'Create Account';
+    phoneToggleText.innerHTML = 'Already have an account? <a id="phone-toggle-mode">Sign In</a>';
+  } else {
+    phoneUsernameField.classList.remove('show');
+    btnPhoneSubmit.textContent = 'Sign In';
+    phoneToggleText.innerHTML = 'Don\'t have an account? <a id="phone-toggle-mode">Sign Up</a>';
+  }
+  hideStatus();
+  document.getElementById('phone-toggle-mode').addEventListener('click', function() {
+    setPhoneMode(!isPhoneSignUpMode);
+  });
+}
+
+document.getElementById('phone-toggle-mode').addEventListener('click', function() {
+  setPhoneMode(!isPhoneSignUpMode);
 });
 
-// ── Send OTP ──
-async function sendOTP() {
+phoneForm.addEventListener('submit', async function(e) {
+  e.preventDefault();
   hideStatus();
+
   var phone = phoneInput.value.trim();
+  var password = phonePasswordInput.value;
+  var username = phoneUsernameInput.value.trim();
 
   if (phone.length !== 10) {
     showStatus("Please enter a valid 10-digit mobile number.", false);
     return;
   }
-
-  btnPhoneSubmit.disabled = true;
-  btnPhoneSubmit.textContent = 'Sending OTP…';
-
-  try {
-    setupRecaptcha();
-    var fullPhone = '+91' + phone;
-    confirmationResult = await firebaseAuth.signInWithPhoneNumber(fullPhone, recaptchaVerifier);
-
-    // OTP sent successfully — show OTP input
-    otpSent = true;
-    otpRow.classList.add('show');
-    otpMeta.classList.add('show');
-    phoneInput.readOnly = true;
-    phoneInput.style.opacity = '0.6';
-    btnPhoneSubmit.textContent = 'Verify OTP';
-    btnPhoneSubmit.disabled = false;
-    otpInput.focus();
-
-    showStatus("OTP sent to +91 " + phone, true);
-    startResendTimer(30);
-
-  } catch (err) {
-    console.error('sendOTP error:', err);
-    btnPhoneSubmit.disabled = false;
-    btnPhoneSubmit.textContent = 'Send OTP';
-
-    // Reset reCAPTCHA on error so user can retry
-    recaptchaVerifier = null;
-    var container = document.getElementById('recaptcha-container');
-    container.innerHTML = '';
-
-    if (err.code === 'auth/too-many-requests') {
-      showStatus("Too many attempts. Please try again after some time.", false);
-    } else if (err.code === 'auth/invalid-phone-number') {
-      showStatus("Invalid phone number. Please check and try again.", false);
-    } else if (err.code === 'auth/quota-exceeded') {
-      showStatus("SMS quota exceeded. Please try email sign-in instead.", false);
-    } else {
-      showStatus("Failed to send OTP. Please check your number and try again.", false);
-    }
-  }
-}
-
-// ── Verify OTP ──
-async function verifyOTP() {
-  hideStatus();
-  var otp = otpInput.value.trim();
-
-  if (otp.length !== 6) {
-    showStatus("Please enter the 6-digit OTP.", false);
+  if (!password || password.length < 6) {
+    showStatus("Password must be at least 6 characters.", false);
     return;
   }
 
   btnPhoneSubmit.disabled = true;
-  btnPhoneSubmit.textContent = 'Verifying…';
+  btnPhoneSubmit.textContent = isPhoneSignUpMode ? 'Creating account…' : 'Signing in…';
 
   try {
-    var result = await confirmationResult.confirm(otp);
-    // OTP verified! result.user has the Firebase user
-    var firebaseUser = result.user;
-    var phone = phoneInput.value.trim();
-
-    // Check if returning user in our DB
+    var hash = await hashPassword(password);
     var existing = await findUserByPhone(phone);
-    if (existing) {
-      // Returning user — log in directly
-      var user = {
+
+    if (isPhoneSignUpMode) {
+      if (existing) {
+        showStatus("An account with this number already exists. Sign in instead.", false);
+        btnPhoneSubmit.disabled = false;
+        btnPhoneSubmit.textContent = 'Create Account';
+        return;
+      }
+      var newName = username || ('Rider ' + phone.slice(-4));
+      await completeAuth({
+        id: 'p_' + Date.now(),
+        name: newName,
+        email: '',
+        phone: phone,
+        avatar: '',
+        provider: 'phone',
+        password_hash: hash
+      });
+    } else {
+      if (!existing) {
+        showStatus("No account found with this number. Tap Sign Up below.", false);
+        btnPhoneSubmit.disabled = false;
+        btnPhoneSubmit.textContent = 'Sign In';
+        return;
+      }
+      if (existing.password_hash && existing.password_hash !== hash) {
+        showStatus("Incorrect password. Please try again.", false);
+        btnPhoneSubmit.disabled = false;
+        btnPhoneSubmit.textContent = 'Sign In';
+        return;
+      }
+      var loginUser = {
         id: existing.id || ('p_' + Date.now()),
-        name: existing.name || 'Rider',
+        name: existing.name || ('Rider ' + phone.slice(-4)),
         email: existing.email || '',
         phone: phone,
         avatar: existing.avatar_url || '',
         provider: 'phone',
         isReturning: true
       };
-      await completeAuth(user);
-    } else {
-      // New user — show username modal
-      var user = {
-        id: 'p_' + (firebaseUser.uid || Date.now()),
-        name: '',
-        email: '',
-        phone: phone,
-        avatar: '',
-        provider: 'phone'
-      };
-      showUsernameModal(user);
+      if (!existing.password_hash) {
+        loginUser.password_hash = hash;
+      }
+      await completeAuth(loginUser);
     }
-
   } catch (err) {
-    console.error('verifyOTP error:', err);
+    console.error('Phone auth error:', err);
+    showStatus("Something went wrong. Please try again.", false);
     btnPhoneSubmit.disabled = false;
-    btnPhoneSubmit.textContent = 'Verify OTP';
-
-    if (err.code === 'auth/invalid-verification-code') {
-      showStatus("Wrong OTP. Please check and try again.", false);
-    } else if (err.code === 'auth/code-expired') {
-      showStatus("OTP expired. Please resend.", false);
-    } else {
-      showStatus("Verification failed. Please try again.", false);
-    }
+    btnPhoneSubmit.textContent = isPhoneSignUpMode ? 'Create Account' : 'Sign In';
   }
-}
-
-// ── Phone Submit Button (Send or Verify) ──
-btnPhoneSubmit.addEventListener('click', function() {
-  if (otpSent) {
-    verifyOTP();
-  } else {
-    sendOTP();
-  }
-});
-
-// ── Resend OTP Timer ──
-function startResendTimer(seconds) {
-  resendCountdown = seconds;
-  btnResend.classList.add('disabled');
-  resendTimerEl.textContent = ' (' + resendCountdown + 's)';
-
-  if (resendTimer) clearInterval(resendTimer);
-  resendTimer = setInterval(function() {
-    resendCountdown--;
-    if (resendCountdown <= 0) {
-      clearInterval(resendTimer);
-      resendTimerEl.textContent = '';
-      btnResend.classList.remove('disabled');
-    } else {
-      resendTimerEl.textContent = ' (' + resendCountdown + 's)';
-    }
-  }, 1000);
-}
-
-// ── Resend OTP ──
-btnResend.addEventListener('click', function() {
-  if (resendCountdown > 0) return;
-  // Reset reCAPTCHA for resend
-  recaptchaVerifier = null;
-  var container = document.getElementById('recaptcha-container');
-  container.innerHTML = '';
-  otpInput.value = '';
-  sendOTP();
-});
-
-// ── Change Number ──
-btnChangeNum.addEventListener('click', function() {
-  otpSent = false;
-  confirmationResult = null;
-  otpRow.classList.remove('show');
-  otpMeta.classList.remove('show');
-  phoneInput.readOnly = false;
-  phoneInput.style.opacity = '1';
-  phoneInput.value = '';
-  otpInput.value = '';
-  btnPhoneSubmit.textContent = 'Send OTP';
-  btnPhoneSubmit.disabled = false;
-  hideStatus();
-  if (resendTimer) clearInterval(resendTimer);
-
-  // Reset reCAPTCHA
-  recaptchaVerifier = null;
-  var container = document.getElementById('recaptcha-container');
-  container.innerHTML = '';
-
-  phoneInput.focus();
-});
-
-// Allow Enter key to submit phone/OTP
-phoneInput.addEventListener('keydown', function(e) {
-  if (e.key === 'Enter') { e.preventDefault(); btnPhoneSubmit.click(); }
-});
-otpInput.addEventListener('keydown', function(e) {
-  if (e.key === 'Enter') { e.preventDefault(); btnPhoneSubmit.click(); }
 });
 
 
