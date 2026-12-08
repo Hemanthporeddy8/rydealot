@@ -9,7 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
-import android.view.animation.AlphaAnimation;
+import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -220,12 +220,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void dismissSplashOverlay() {
-        if (splashOverlay != null && splashOverlay.getVisibility() == View.VISIBLE) {
-            AlphaAnimation fadeOut = new AlphaAnimation(1.0f, 0.0f);
-            fadeOut.setDuration(350);
-            fadeOut.setFillAfter(true);
-            splashOverlay.startAnimation(fadeOut);
-            splashOverlay.postDelayed(() -> splashOverlay.setVisibility(View.GONE), 350);
+        if (splashOverlay != null) {
+            splashOverlay.setClickable(false);
+            splashOverlay.setFocusable(false);
+            if (splashOverlay.getVisibility() == View.VISIBLE) {
+                splashOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(250)
+                    .withEndAction(() -> {
+                        splashOverlay.setVisibility(View.GONE);
+                        if (splashOverlay.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) splashOverlay.getParent()).removeView(splashOverlay);
+                        }
+                    })
+                    .start();
+            }
         }
     }
 
