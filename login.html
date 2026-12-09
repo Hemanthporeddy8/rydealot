@@ -341,9 +341,8 @@
   }
   .method-toggle button.method-pill:active { background: var(--accent-tint); border-color: var(--accent); }
 
-  /* Email form (hidden by default) */
-  .email-section { display: none; }
-  .email-section.show { display: block; }
+  /* Email form (primary) */
+  .email-section { display: block; }
   .email-form {
     display: flex;
     flex-direction: column;
@@ -534,45 +533,10 @@
   </div>
 
   <!-- Divider -->
-  <div class="auth-divider">or sign in with phone</div>
+  <div class="auth-divider">or sign in with email</div>
 
   <!-- ═══════════════════════════════════════════════════════
-       PHONE + PASSWORD SECTION (Cloudflare D1 — Instant, No OTP)
-       ═══════════════════════════════════════════════════════ -->
-  <div id="phone-section">
-    <form class="phone-form" id="phone-form" autocomplete="off" novalidate>
-      <div class="form-field">
-        <label for="phone-input">📱 Phone Number</label>
-        <div class="phone-row">
-          <input type="text" class="phone-prefix" value="+91" readonly tabindex="-1">
-          <input type="tel" id="phone-input" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[0-9]*">
-        </div>
-      </div>
-
-      <div class="form-field field-username" id="phone-field-username">
-        <label for="phone-username">👤 Your Name</label>
-        <input type="text" id="phone-username" placeholder="What should we call you?" maxlength="40">
-      </div>
-
-      <div class="form-field">
-        <label for="phone-password">🔒 Password</label>
-        <input type="password" id="phone-password" placeholder="Min. 6 characters">
-      </div>
-
-      <button type="submit" class="btn-submit" id="btn-phone-submit" style="touch-action:manipulation;">Sign In</button>
-    </form>
-
-    <div class="auth-toggle" id="phone-auth-toggle">
-      <span id="phone-toggle-prompt">Don't have an account?</span> <button type="button" id="phone-toggle-mode">Sign Up</button>
-    </div>
-
-    <div class="method-toggle">
-      <button type="button" class="method-pill" id="btn-use-email">Use email &amp; password instead</button>
-    </div>
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════
-       EMAIL/PASSWORD SECTION (Secondary — hidden by default)
+       EMAIL/PASSWORD SECTION (Primary)
        ═══════════════════════════════════════════════════════ -->
   <div class="email-section" id="email-section">
     <form class="email-form" id="email-form" autocomplete="off" novalidate>
@@ -596,10 +560,6 @@
 
     <div class="auth-toggle" id="auth-toggle">
       <span id="email-toggle-prompt">Don't have an account?</span> <button type="button" id="toggle-mode">Sign Up</button>
-    </div>
-
-    <div class="method-toggle" style="margin-top:8px;">
-      <button type="button" class="method-pill" id="btn-use-phone">← Back to phone sign in</button>
     </div>
   </div>
 
@@ -820,136 +780,7 @@ document.getElementById('modal-username').addEventListener('keydown', function(e
 });
 
 
-/* ═══════════════════════════════════════════════════════════════
-   SECTION 1: PHONE + PASSWORD AUTH (Cloudflare D1 — Instant, No OTP)
-   ═══════════════════════════════════════════════════════════════ */
-
-var phoneForm = document.getElementById('phone-form');
-var phoneInput = document.getElementById('phone-input');
-var phoneUsernameField = document.getElementById('phone-field-username');
-var phoneUsernameInput = document.getElementById('phone-username');
-var phonePasswordInput = document.getElementById('phone-password');
-var btnPhoneSubmit = document.getElementById('btn-phone-submit');
-var phoneToggleText = document.getElementById('phone-auth-toggle');
-
-phoneInput.addEventListener('input', function() {
-  this.value = this.value.replace(/\D/g, '').slice(0, 10);
-});
-
-function setPhoneMode(signUp) {
-  isPhoneSignUpMode = signUp;
-  var promptEl = document.getElementById('phone-toggle-prompt');
-  var btnEl = document.getElementById('phone-toggle-mode');
-  if (signUp) {
-    phoneUsernameField.classList.add('show');
-    btnPhoneSubmit.textContent = 'Create Account';
-    if (promptEl) promptEl.textContent = 'Already have an account?';
-    if (btnEl) btnEl.textContent = 'Sign In';
-  } else {
-    phoneUsernameField.classList.remove('show');
-    btnPhoneSubmit.textContent = 'Sign In';
-    if (promptEl) promptEl.textContent = "Don't have an account?";
-    if (btnEl) btnEl.textContent = 'Sign Up';
-  }
-  hideStatus();
-}
-
-document.getElementById('phone-toggle-mode').addEventListener('click', function() {
-  setPhoneMode(!isPhoneSignUpMode);
-});
-
-phoneForm.addEventListener('submit', async function(e) {
-  e.preventDefault();
-  hideStatus();
-
-  var phone = phoneInput.value.trim();
-  var password = phonePasswordInput.value;
-  var username = phoneUsernameInput.value.trim();
-
-  if (phone.length !== 10) {
-    showStatus("Please enter a valid 10-digit mobile number.", false);
-    return;
-  }
-  if (!password || password.length < 6) {
-    showStatus("Password must be at least 6 characters.", false);
-    return;
-  }
-
-  btnPhoneSubmit.disabled = true;
-  btnPhoneSubmit.textContent = isPhoneSignUpMode ? 'Creating account…' : 'Signing in…';
-
-  try {
-    var hash = await hashPassword(password);
-    var existing = await findUserByPhone(phone);
-
-    if (isPhoneSignUpMode) {
-      if (existing) {
-        showStatus("An account with this number already exists. Sign in instead.", false);
-        btnPhoneSubmit.disabled = false;
-        btnPhoneSubmit.textContent = 'Create Account';
-        return;
-      }
-      var newName = username || ('Rider ' + phone.slice(-4));
-      await completeAuth({
-        id: 'p_' + Date.now(),
-        name: newName,
-        email: '',
-        phone: phone,
-        avatar: '',
-        provider: 'phone',
-        password_hash: hash
-      });
-    } else {
-      if (!existing) {
-        showStatus("No account found with this number. Tap Sign Up below.", false);
-        btnPhoneSubmit.disabled = false;
-        btnPhoneSubmit.textContent = 'Sign In';
-        return;
-      }
-      if (existing.password_hash && existing.password_hash !== hash) {
-        showStatus("Incorrect password. Please try again.", false);
-        btnPhoneSubmit.disabled = false;
-        btnPhoneSubmit.textContent = 'Sign In';
-        return;
-      }
-      var loginUser = {
-        id: existing.id || ('p_' + Date.now()),
-        name: existing.name || ('Rider ' + phone.slice(-4)),
-        email: existing.email || '',
-        phone: phone,
-        avatar: existing.avatar_url || '',
-        provider: 'phone',
-        isReturning: true
-      };
-      if (!existing.password_hash) {
-        loginUser.password_hash = hash;
-      }
-      await completeAuth(loginUser);
-    }
-  } catch (err) {
-    console.error('Phone auth error:', err);
-    showStatus("Something went wrong. Please try again.", false);
-    btnPhoneSubmit.disabled = false;
-    btnPhoneSubmit.textContent = isPhoneSignUpMode ? 'Create Account' : 'Sign In';
-  }
-});
-
-
-/* ═══════════════════════════════════════════════════════════════
-   SECTION 2: PHONE ↔ EMAIL TOGGLE
-   ═══════════════════════════════════════════════════════════════ */
-
-document.getElementById('btn-use-email').addEventListener('click', function() {
-  document.getElementById('phone-section').style.display = 'none';
-  document.getElementById('email-section').classList.add('show');
-  hideStatus();
-});
-
-document.getElementById('btn-use-phone').addEventListener('click', function() {
-  document.getElementById('phone-section').style.display = 'block';
-  document.getElementById('email-section').classList.remove('show');
-  hideStatus();
-});
+/* Email-only primary auth (phone section removed) */
 
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1204,7 +1035,7 @@ if (urlParams.get('mode') === 'signup') {
       el.style.display = 'none';
     });
     var divEl = document.querySelector('.auth-divider');
-    if (divEl) divEl.textContent = 'sign in with phone or email';
+    if (divEl) divEl.textContent = 'sign in with email';
   }
 })();
 </script>
