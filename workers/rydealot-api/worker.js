@@ -86,6 +86,14 @@ export default {
         return await handleAccountDelete(request, env, corsHeaders);
       }
 
+      // 4d. PRODUCTION AUTH: SERVER-SIDE PASSWORD VERIFICATION + SIGNED JWT
+      if (path === '/api/auth/signup' && method === 'POST') {
+        return await handleAuthSignup(request, env, corsHeaders);
+      }
+      if (path === '/api/auth/login' && method === 'POST') {
+        return await handleAuthLogin(request, env, corsHeaders);
+      }
+
       // 5. PLAN B: POSTGREST EMULATOR FOR CLOUDFLARE D1
       // /rest/v1/:table
       if (path.startsWith('/rest/v1/')) {
@@ -968,5 +976,141 @@ async function handleAccountDelete(request, env, corsHeaders) {
     referenceId,
     phone: cleanPhone
   }, 200, corsHeaders);
+}
+
+// ============================================================================
+// MODULE 5: PRODUCTION AUTH (SERVER-SIDE PASSWORD CHECK + HMAC-SHA256 JWT)
+// ============================================================================
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(String(text || ''));
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function base64UrlEncode(input) {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
+  let str = '';
+  for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function signJwt(payload, secret) {
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = base64UrlEncode(JSON.stringify(payload));
+  const signingInput = `${header}.${body}`;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
+  return `${signingInput}.${base64UrlEncode(sig)}`;
+}
+
+async function findRiderByEmailInD1(db, email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
+  const row = await db.prepare(
+    `SELECT * FROM riders WHERE LOWER(CAST(json_extract(json_data, '$.email') AS TEXT)) = ? LIMIT 1`
+  ).bind(cleanEmail).first().catch(() => null);
+  if (row) {
+    try {
+      const parsed = typeof row.json_data === 'string' ? JSON.parse(row.json_data) : {};
+      return { ...row, ...parsed };
+    } catch (_) { return row; }
+  }
+  const direct = await db.prepare(
+    `SELECT * FROM riders WHERE LOWER(email) = ? LIMIT 1`
+  ).bind(cleanEmail).first().catch(() => null);
+  return direct || null;
+}
+
+async function handleAuthSignup(request, env, corsHeaders) {
+  if (!env.DB) return jsonResponse({ ok: false, error: 'Database unavailable' }, 500, corsHeaders);
+  let body;
+  try { body = await request.json(); } catch (_) { return jsonResponse({ ok: false, error: 'Invalid JSON' }, 400, corsHeaders); }
+
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const name = String(body.name || email.split('@')[0] || 'Rydealot Rider').trim().slice(0, 60);
+
+  if (!email || password.length < 6) {
+    return jsonResponse({ ok: false, error: 'Valid email and password (min 6 chars) required.' }, 400, corsHeaders);
+  }
+
+  const existing = await findRiderByEmailInD1(env.DB, email);
+  if (existing) {
+    return jsonResponse({ ok: false, error: 'An account with this email already exists. Sign in instead.' }, 409, corsHeaders);
+  }
+
+  const id = 'e_' + Date.now();
+  const passwordHash = await sha256Hex(password);
+  const nowIso = new Date().toISOString();
+  const jsonPayload = {
+    id, name, email, phone: '', vehicle_type: 'bike',
+    vehicle_label: 'User: ' + email, plate: 'CUST-' + id.slice(-4),
+    status: 'offline', auth_provider: 'email', password_hash: passwordHash,
+    created_at: nowIso, updated_at: nowIso
+  };
+
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO riders (id, json_data, updated_at) VALUES (?, ?, ?)`
+  ).bind(id, JSON.stringify(jsonPayload), nowIso).run();
+
+  const token = await signJwt(
+    { sub: id, email, name, role: 'customer', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 30 * 86400 },
+    env.JWT_SECRET || 'rydealot_edge_jwt_2026'
+  );
+
+  return jsonResponse({
+    ok: true,
+    token,
+    user: { id, name, email, phone: '', avatar: '', provider: 'email' }
+  }, 201, corsHeaders);
+}
+
+async function handleAuthLogin(request, env, corsHeaders) {
+  if (!env.DB) return jsonResponse({ ok: false, error: 'Database unavailable' }, 500, corsHeaders);
+  let body;
+  try { body = await request.json(); } catch (_) { return jsonResponse({ ok: false, error: 'Invalid JSON' }, 400, corsHeaders); }
+
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!email || !password) {
+    return jsonResponse({ ok: false, error: 'Email and password are required.' }, 400, corsHeaders);
+  }
+
+  const existing = await findRiderByEmailInD1(env.DB, email);
+  if (!existing) {
+    return jsonResponse({ ok: false, error: 'No account found with this email. Sign up first.' }, 404, corsHeaders);
+  }
+  if (!existing.password_hash) {
+    const provider = existing.auth_provider || 'Google/Facebook';
+    return jsonResponse({ ok: false, error: `This account uses ${provider} sign-in. Use the button above.` }, 403, corsHeaders);
+  }
+
+  const passwordHash = await sha256Hex(password);
+  if (existing.password_hash !== passwordHash) {
+    return jsonResponse({ ok: false, error: 'Incorrect password. Please try again.' }, 401, corsHeaders);
+  }
+
+  const user = {
+    id: existing.id || ('e_' + Date.now()),
+    name: existing.name || email.split('@')[0],
+    email,
+    phone: existing.phone || '',
+    avatar: existing.avatar_url || '',
+    provider: 'email'
+  };
+
+  const token = await signJwt(
+    { sub: user.id, email, name: user.name, role: 'customer', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 30 * 86400 },
+    env.JWT_SECRET || 'rydealot_edge_jwt_2026'
+  );
+
+  return jsonResponse({ ok: true, token, user }, 200, corsHeaders);
 }
 

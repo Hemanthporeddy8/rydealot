@@ -986,57 +986,46 @@ document.getElementById('email-form').addEventListener('submit', async function(
   submitBtn.textContent = isSignUpMode ? 'Creating account…' : 'Signing in…';
 
   try {
-    var hash = await hashPassword(password);
-
-    if (isSignUpMode) {
-      if (!username) username = email.split('@')[0];
-      var existing = await findUserByEmail(email);
-      if (existing) {
-        showStatus("An account with this email already exists. Sign in instead.", false);
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Create Account';
-        return;
-      }
-      var user = {
-        id: 'e_' + Date.now(),
-        name: username,
+    var endpoint = isSignUpMode ? '/api/auth/signup' : '/api/auth/login';
+    var authRes = await fetch(SUPABASE_URL + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
         email: email,
-        avatar: '',
-        provider: 'email',
-        password_hash: hash
-      };
-      await completeAuth(user);
-    } else {
-      var existing = await findUserByEmail(email);
-      if (!existing) {
-        showStatus("No account found with this email. Sign up first.", false);
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
-        return;
-      }
-      if (!existing.password_hash) {
-        var provider = existing.auth_provider || 'Google/Facebook';
-        showStatus("This account uses " + provider + " sign-in. Use the button above.", false);
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
-        return;
-      }
-      if (existing.password_hash !== hash) {
-        showStatus("Incorrect password. Please try again.", false);
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
-        return;
-      }
-      var user = {
-        id: existing.id || ('e_' + Date.now()),
-        name: existing.name || email.split('@')[0],
-        email: email,
-        avatar: existing.avatar_url || '',
-        provider: 'email',
-        isReturning: true
-      };
-      await completeAuth(user);
+        password: password,
+        name: isSignUpMode ? (username || email.split('@')[0]) : undefined
+      })
+    });
+    var authData = await authRes.json().catch(function() { return {}; });
+    if (!authRes.ok || !authData.ok || !authData.user) {
+      showStatus(authData.error || 'Authentication failed. Please try again.', false);
+      submitBtn.disabled = false;
+      submitBtn.textContent = isSignUpMode ? 'Create Account' : 'Sign In';
+      return;
     }
+
+    if (authData.token) {
+      localStorage.setItem('app_token', authData.token);
+    }
+    var loggedUser = authData.user;
+    if (!isSignUpMode) loggedUser.isReturning = true;
+
+    showStatus(
+      (loggedUser.isReturning ? 'Welcome back, ' : 'Welcome, ') + loggedUser.name + (loggedUser.isReturning ? '! 👋' : '! 🚀'),
+      true
+    );
+    localStorage.setItem('rydealot_user_session', JSON.stringify({
+      id: loggedUser.id,
+      name: loggedUser.name,
+      email: loggedUser.email || '',
+      phone: loggedUser.phone || '',
+      avatar: loggedUser.avatar || '',
+      role: 'customer',
+      auth_provider: 'email'
+    }));
+    setTimeout(function() {
+      window.location.href = redirectTarget;
+    }, 600);
   } catch (err) {
     console.error('Auth error:', err);
     showStatus("Something went wrong. Please try again.", false);
