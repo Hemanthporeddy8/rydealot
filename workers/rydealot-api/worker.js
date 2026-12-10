@@ -405,6 +405,19 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
 
   // Handle GET
   if (method === 'GET') {
+    let tableCols = null;
+    try {
+      const pragma = await env.DB.prepare(`PRAGMA table_info("${table}")`).all();
+      tableCols = new Set((pragma.results || []).map(r => r.name));
+    } catch (_) {}
+
+    const colExpr = (col) => {
+      if (tableCols && !tableCols.has(col) && tableCols.has('json_data')) {
+        return `json_extract(json_data, '$.${col}')`;
+      }
+      return `"${col}"`;
+    };
+
     let sql = `SELECT * FROM "${table}"`;
     const whereClauses = [];
     const values = [];
@@ -413,23 +426,32 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
       if (['limit', 'offset', 'order', 'select'].includes(key)) continue;
       const cleanCol = sanitizeIdentifier(key);
       if (!cleanCol) continue;
+      const expr = colExpr(cleanCol);
 
       if (val.startsWith('eq.')) {
-        whereClauses.push(`"${cleanCol}" = ?`);
+        whereClauses.push(`${expr} = ?`);
         values.push(val.slice(3));
       } else if (val.startsWith('neq.')) {
-        whereClauses.push(`"${cleanCol}" != ?`);
+        whereClauses.push(`${expr} != ?`);
         values.push(val.slice(4));
       } else if (val.startsWith('gte.')) {
-        whereClauses.push(`"${cleanCol}" >= ?`);
+        whereClauses.push(`${expr} >= ?`);
         values.push(val.slice(4));
       } else if (val.startsWith('lte.')) {
-        whereClauses.push(`"${cleanCol}" <= ?`);
+        whereClauses.push(`${expr} <= ?`);
         values.push(val.slice(4));
+      } else if (val.startsWith('ilike.')) {
+        const pattern = val.slice(6).replace(/\*/g, '%');
+        whereClauses.push(`LOWER(CAST(${expr} AS TEXT)) LIKE LOWER(?)`);
+        values.push(pattern);
+      } else if (val.startsWith('like.')) {
+        const pattern = val.slice(5).replace(/\*/g, '%');
+        whereClauses.push(`CAST(${expr} AS TEXT) LIKE ?`);
+        values.push(pattern);
       } else if (val.startsWith('in.(') && val.endsWith(')')) {
         const inItems = val.slice(4, -1).split(',').map(s => s.trim());
         const placeholders = inItems.map(() => '?').join(',');
-        whereClauses.push(`"${cleanCol}" IN (${placeholders})`);
+        whereClauses.push(`${expr} IN (${placeholders})`);
         values.push(...inItems);
       }
     }
@@ -442,7 +464,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
       const parts = orderParam.split('.');
       const col = sanitizeIdentifier(parts[0]);
       const dir = parts[1]?.toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-      if (col) sql += ` ORDER BY "${col}" ${dir}`;
+      if (col) sql += ` ORDER BY ${colExpr(col)} ${dir}`;
     }
 
     const limit = Math.min(Number(limitParam) || 500, 1000);
