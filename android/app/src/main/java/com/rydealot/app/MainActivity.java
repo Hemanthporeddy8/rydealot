@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -27,11 +28,24 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
+
+import org.json.JSONObject;
+
 public class MainActivity extends AppCompatActivity {
 
     private static final String APP_URL = "https://www.rydealot.com";
+    private static final String GOOGLE_WEB_CLIENT_ID = "354179335584-5mtr4i9i53aie559el5tq38arevikacb.apps.googleusercontent.com";
     private static final int PERMISSION_REQUEST_CODE = 1001;
     private static final int FILE_CHOOSER_REQUEST_CODE = 2001;
+    private static final int RC_GOOGLE_SIGN_IN = 3001;
+
+    private GoogleSignInClient googleSignInClient;
 
     private WebView webView;
     private View splashOverlay;
@@ -52,6 +66,7 @@ public class MainActivity extends AppCompatActivity {
 
         setupNativeHardwareWebView();
         setupNativeBackNavigation();
+        setupGoogleSignIn();
 
         // Load the live Rydealot web application
         if (savedInstanceState == null) {
@@ -81,7 +96,8 @@ public class MainActivity extends AppCompatActivity {
 
         // Custom User-Agent tag so backend recognizes native app
         String defaultUa = settings.getUserAgentString();
-        settings.setUserAgentString(defaultUa + " RydealotNative/1.3 (Android; NativeShell)");
+        settings.setUserAgentString(defaultUa + " RydealotNative/1.5 (Android; NativeShell)");
+        webView.addJavascriptInterface(new RydealotAndroidBridge(), "RydealotAndroid");
 
         // Native Navigation Router
         webView.setWebViewClient(new WebViewClient() {
@@ -296,6 +312,46 @@ public class MainActivity extends AppCompatActivity {
             }
             fileUploadCallback.onReceiveValue(results);
             fileUploadCallback = null;
+        } else if (requestCode == RC_GOOGLE_SIGN_IN) {
+            Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+            try {
+                GoogleSignInAccount account = task.getResult(ApiException.class);
+                if (account != null && webView != null) {
+                    JSONObject obj = new JSONObject();
+                    obj.put("idToken", account.getIdToken() != null ? account.getIdToken() : "");
+                    obj.put("email", account.getEmail() != null ? account.getEmail() : "");
+                    obj.put("name", account.getDisplayName() != null ? account.getDisplayName() : "");
+                    obj.put("avatar", account.getPhotoUrl() != null ? account.getPhotoUrl().toString() : "");
+                    final String js = "if(window.handleNativeGoogleResult){window.handleNativeGoogleResult(" + obj.toString() + ");}";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
+            } catch (ApiException e) {
+                if (webView != null) {
+                    final String jsErr = "if(window.handleNativeGoogleError){window.handleNativeGoogleError(" + e.getStatusCode() + ");}";
+                    webView.post(() -> webView.evaluateJavascript(jsErr, null));
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void setupGoogleSignIn() {
+        GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(GOOGLE_WEB_CLIENT_ID)
+                .requestEmail()
+                .build();
+        googleSignInClient = GoogleSignIn.getClient(this, gso);
+    }
+
+    public class RydealotAndroidBridge {
+        @JavascriptInterface
+        public void startGoogleSignIn() {
+            runOnUiThread(() -> {
+                if (googleSignInClient == null) setupGoogleSignIn();
+                googleSignInClient.signOut().addOnCompleteListener(MainActivity.this, t -> {
+                    Intent signInIntent = googleSignInClient.getSignInIntent();
+                    startActivityForResult(signInIntent, RC_GOOGLE_SIGN_IN);
+                });
+            });
         }
     }
 
