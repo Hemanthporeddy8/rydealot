@@ -26,6 +26,8 @@
   }
 </style>
 <script src="offline-detector.js"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="razorpay-helper.js"></script>
 
 <style>
   :root {
@@ -903,11 +905,29 @@
       <div style="font-size:10.5px; color:#64748B; margin-top:4px;">
         Balance <b id="fare-counter-balance">₹519</b> is paid directly at the rental counter upon key handover.
       </div>
+
+      <!-- Token Payment Mode Selector -->
+      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #CBD5E1;">
+        <div style="font-size:10.5px; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:6px;">
+          💳 Token Payment Method
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" id="rental-pay-razorpay" onclick="selectRentalPayment('razorpay')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:800; border:2px solid #059669; background:#ECFDF5; color:#065F46; cursor:pointer;">
+            ⚡ Razorpay Online
+          </button>
+          <button type="button" id="rental-pay-counter" onclick="selectRentalPayment('counter')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; border:1.5px solid #CBD5E1; background:#FFFFFF; color:#64748B; cursor:pointer;">
+            🏪 Pay at Counter
+          </button>
+        </div>
+        <div id="rental-pay-desc" style="font-size:10.5px; color:#065F46; font-weight:700; margin-top:6px;">
+          ⚡ Lock your bay instantly by paying the 20% token online via Razorpay (UPI / Cards).
+        </div>
+      </div>
     </div>
 
     <!-- ═══ CONFIRM BUTTON ═══ -->
-    <button type="button" class="btn-confirm-booking" onclick="executeRentalBooking()">
-      <span>🔒</span> <span>Lock Scooty • Pay 20% Token (<span id="btn-token-amt">₹130</span>)</span>
+    <button type="button" id="btn-rental-confirm" class="btn-confirm-booking" onclick="executeRentalBooking()">
+      <span>🔒</span> <span id="rental-confirm-label">Lock Scooty • Pay 20% Token (<span id="btn-token-amt">₹130</span>)</span>
     </button>
     <div style="text-align:center; font-size:11px; color:#64748B; font-weight:600;">
       Instant confirmation • Free cancellation up to 4 hours before pickup
@@ -954,7 +974,10 @@
         <div><b>Vehicle:</b> <span id="pass-vname">Honda Activa 6G</span></div>
         <div><b>Counter Location:</b> <span id="pass-loc">Opp. KSRTC Bus Stand Gate, Gokarna</span></div>
         <div><b>Hands-Free Bag Drop:</b> <span id="pass-luggage-status">Active (1 Bag to Zostel Gokarna)</span></div>
-        <div><b>Token Paid:</b> <span id="pass-token-amt" style="color:#059669; font-weight:800;">₹130</span> (Balance ₹519 at counter)</div>
+        <div><b>Token Status:</b> <span id="pass-token-amt" style="color:#059669; font-weight:800;">₹130</span> <span id="pass-balance-note">(Balance ₹519 at counter)</span></div>
+        <div id="pass-pay-ref-row" style="display:none; font-size:11px; color:#1E40AF; font-weight:700;">
+          <b>Razorpay Ref:</b> <span id="pass-pay-ref" style="font-family:'IBM Plex Mono',monospace;"></span>
+        </div>
       </div>
 
       <div style="display:flex; gap:8px; margin-top:4px;">
@@ -1193,47 +1216,90 @@
     document.getElementById('pass-maps-link').href = 'https://maps.google.com/?q=' + hub.maps;
   }
 
-  // 8. EXECUTE BOOKING (CONFIRM & GENERATE DIGITAL PASS)
-  function executeRentalBooking() {
-    var name = document.getElementById('renter-name').value.trim();
-    var phone = document.getElementById('renter-phone').value.trim();
-    var dl = document.getElementById('renter-dl').value.trim();
+  var rentalPaymentMethod = 'razorpay'; // 'razorpay' | 'counter'
+  var rentalToastTimer = null;
 
-    if (!name) {
-      alert('Please enter your full name as on your Driving License.');
-      document.getElementById('renter-name').focus();
-      return;
+  function showRentalToast(msg) {
+    var toast = document.getElementById('rental-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'rental-toast';
+      toast.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#064E3B; color:#FFFFFF; padding:11px 18px; border-radius:14px; font-size:12.5px; font-weight:700; box-shadow:0 10px 28px rgba(6,78,59,0.35); z-index:9999; max-width:90vw; text-align:center; transition:opacity 0.2s;';
+      document.body.appendChild(toast);
     }
-    if (!phone || phone.length < 10) {
-      alert('Please enter a valid 10-digit WhatsApp number for your digital pass.');
-      document.getElementById('renter-phone').focus();
-      return;
-    }
-    if (!dl) {
-      alert('Valid Driving License (DL) number is mandatory for scooter rentals.');
-      document.getElementById('renter-dl').focus();
-      return;
-    }
+    toast.textContent = msg;
+    toast.style.display = 'block';
+    toast.style.opacity = '1';
+    if (rentalToastTimer) clearTimeout(rentalToastTimer);
+    rentalToastTimer = setTimeout(function() {
+      toast.style.opacity = '0';
+      setTimeout(function() { toast.style.display = 'none'; }, 220);
+    }, 3200);
+  }
 
-    var isLuggage = document.getElementById('chk-luggage-addon').checked;
-    var hotel = document.getElementById('luggage-hotel-name').value.trim();
-    if (isLuggage && !hotel) {
-      alert('Please enter the name of your destination hotel or homestay for hands-free luggage delivery.');
-      document.getElementById('luggage-hotel-name').focus();
-      return;
-    }
+  function selectRentalPayment(method) {
+    rentalPaymentMethod = method === 'counter' ? 'counter' : 'razorpay';
+    var btnRzp = document.getElementById('rental-pay-razorpay');
+    var btnCtr = document.getElementById('rental-pay-counter');
+    var desc = document.getElementById('rental-pay-desc');
+    var labelEl = document.getElementById('rental-confirm-label');
+    var tokenText = (document.getElementById('fare-token-amt') && document.getElementById('fare-token-amt').textContent) || '₹130';
 
+    if (rentalPaymentMethod === 'razorpay') {
+      if (btnRzp) { btnRzp.style.borderColor = '#059669'; btnRzp.style.background = '#ECFDF5'; btnRzp.style.color = '#065F46'; }
+      if (btnCtr) { btnCtr.style.borderColor = '#CBD5E1'; btnCtr.style.background = '#FFFFFF'; btnCtr.style.color = '#64748B'; }
+      if (desc) {
+        desc.style.color = '#065F46';
+        desc.textContent = '⚡ Lock your bay instantly by paying the 20% token online via Razorpay (UPI / Cards).';
+      }
+      if (labelEl) {
+        labelEl.textContent = 'Lock Scooty • Pay 20% Token (';
+        var span = document.createElement('span');
+        span.id = 'btn-token-amt';
+        span.textContent = tokenText;
+        labelEl.appendChild(span);
+        labelEl.appendChild(document.createTextNode(')'));
+      }
+    } else {
+      if (btnCtr) { btnCtr.style.borderColor = '#D97706'; btnCtr.style.background = '#FFFBEB'; btnCtr.style.color = '#92400E'; }
+      if (btnRzp) { btnRzp.style.borderColor = '#CBD5E1'; btnRzp.style.background = '#FFFFFF'; btnRzp.style.color = '#64748B'; }
+      if (desc) {
+        desc.style.color = '#92400E';
+        desc.textContent = '🏪 Reserve bay now and pay the full amount directly at the rental counter.';
+      }
+      if (labelEl) {
+        labelEl.textContent = 'Reserve Scooty • Pay at Counter (Token ';
+        var span2 = document.createElement('span');
+        span2.id = 'btn-token-amt';
+        span2.textContent = tokenText;
+        labelEl.appendChild(span2);
+        labelEl.appendChild(document.createTextNode(')'));
+      }
+    }
+  }
+
+  function finalizeRentalVoucher(name, phone, isLuggage, hotel, tokenAmt, balanceAmt, payMethod, payId) {
     var vehicle = FLEET_DATA[SELECTED_BAY];
     var randomId = 'RYD-' + CURRENT_DESTINATION.substring(0,3).toUpperCase() + '-' + Math.floor(1000 + Math.random() * 9000);
-    var tokenAmt = document.getElementById('fare-token-amt').textContent;
-    var balanceAmt = document.getElementById('fare-counter-balance').textContent;
 
     // Populate Pass Modal
     document.getElementById('pass-booking-id').textContent = 'REF: ' + randomId;
     document.getElementById('pass-vname').textContent = vehicle.name + ' (Bay #' + SELECTED_BAY + ')';
     document.getElementById('pass-loc').textContent = document.getElementById('hub-title').textContent;
-    document.getElementById('pass-token-amt').textContent = tokenAmt;
-    document.getElementById('pass-luggage-status').textContent = isLuggage 
+    document.getElementById('pass-token-amt').textContent = payMethod === 'razorpay' ? (tokenAmt + ' Paid Online') : (tokenAmt + ' Due at Counter');
+    var balNote = document.getElementById('pass-balance-note');
+    if (balNote) balNote.textContent = '(Balance ' + balanceAmt + ' at counter)';
+    var payRefRow = document.getElementById('pass-pay-ref-row');
+    var payRefEl = document.getElementById('pass-pay-ref');
+    if (payRefRow && payRefEl) {
+      if (payId) {
+        payRefEl.textContent = payId;
+        payRefRow.style.display = 'block';
+      } else {
+        payRefRow.style.display = 'none';
+      }
+    }
+    document.getElementById('pass-luggage-status').textContent = isLuggage
       ? ('Active (' + BAG_COUNT + ' Bag' + (BAG_COUNT > 1 ? 's' : '') + ' to ' + hotel + ')')
       : 'Not Selected';
 
@@ -1249,6 +1315,8 @@
       luggage: isLuggage ? (BAG_COUNT + ' Bag(s) to ' + hotel) : 'None',
       token: tokenAmt,
       balance: balanceAmt,
+      paymentMethod: payMethod,
+      paymentId: payId || null,
       date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
     };
 
@@ -1264,9 +1332,10 @@
         targetBay.state = 'reserved';
         targetBay.renterName = name;
         targetBay.renterPhone = phone;
-        targetBay.tokenPaid = parseInt(tokenAmt.replace(/[^0-9]/g, '')) || 0;
-        targetBay.balanceDue = parseInt(balanceAmt.replace(/[^0-9]/g, '')) || 0;
+        targetBay.tokenPaid = payMethod === 'razorpay' ? (parseInt(tokenAmt.replace(/[^0-9]/g, ''), 10) || 0) : 0;
+        targetBay.balanceDue = parseInt(balanceAmt.replace(/[^0-9]/g, ''), 10) || 0;
         targetBay.luggage = isLuggage ? (BAG_COUNT + ' Bag(s) to ' + hotel) : 'None';
+        targetBay.paymentId = payId || null;
         localStorage.setItem('rydealot_vendor_bays', JSON.stringify(vendorBays));
       }
     } catch(e){}
@@ -1275,6 +1344,82 @@
 
     // Open Pass Modal
     document.getElementById('pass-modal-overlay').style.display = 'flex';
+  }
+
+  // 8. EXECUTE BOOKING (RAZORPAY 20% TOKEN CHECKOUT -> CONFIRM & GENERATE DIGITAL PASS)
+  function executeRentalBooking() {
+    var name = document.getElementById('renter-name').value.trim();
+    var phone = document.getElementById('renter-phone').value.trim();
+    var cleanPhone = phone.replace(/\D/g, '');
+    var dl = document.getElementById('renter-dl').value.trim();
+
+    if (!name) {
+      showRentalToast('👤 Please enter your full name as on your Driving License.');
+      document.getElementById('renter-name').focus();
+      return;
+    }
+    if (!cleanPhone || cleanPhone.length < 10) {
+      showRentalToast('📱 Please enter a valid 10-digit WhatsApp number for your digital pass.');
+      document.getElementById('renter-phone').focus();
+      return;
+    }
+    if (!dl) {
+      showRentalToast('🪪 Valid Driving License (DL) number is mandatory for scooter rentals.');
+      document.getElementById('renter-dl').focus();
+      return;
+    }
+
+    var isLuggage = document.getElementById('chk-luggage-addon').checked;
+    var hotel = document.getElementById('luggage-hotel-name').value.trim();
+    if (isLuggage && !hotel) {
+      showRentalToast('🏨 Please enter your destination hotel or homestay for hands-free luggage delivery.');
+      document.getElementById('luggage-hotel-name').focus();
+      return;
+    }
+
+    var vehicle = FLEET_DATA[SELECTED_BAY];
+    var tokenAmt = document.getElementById('fare-token-amt').textContent;
+    var balanceAmt = document.getElementById('fare-counter-balance').textContent;
+    var tokenNum = parseInt(tokenAmt.replace(/[^0-9]/g, ''), 10) || 0;
+
+    if (rentalPaymentMethod === 'razorpay') {
+      var confirmBtn = document.getElementById('btn-rental-confirm');
+      var confirmLabel = document.getElementById('rental-confirm-label');
+      if (confirmBtn) confirmBtn.disabled = true;
+      if (confirmLabel) confirmLabel.textContent = 'Opening Razorpay Token Checkout...';
+
+      if (!window.RydealotRazorpay) {
+        if (confirmBtn) confirmBtn.disabled = false;
+        selectRentalPayment(rentalPaymentMethod);
+        showRentalToast('Payment helper unavailable. Switch to Pay at Counter or refresh.');
+        return;
+      }
+
+      window.RydealotRazorpay.openCheckout({
+        service: 'rentals',
+        amountInr: tokenNum,
+        name: 'Rydealot Scooty Rentals',
+        description: vehicle.name + ' (Bay #' + SELECTED_BAY + ') • 20% Token',
+        customerName: name,
+        customerPhone: cleanPhone,
+        themeColor: '#059669',
+        onSuccess: function(response) {
+          if (confirmBtn) confirmBtn.disabled = false;
+          selectRentalPayment(rentalPaymentMethod);
+          var payId = (response && response.razorpay_payment_id) ? response.razorpay_payment_id : ('RZP_RNT_' + Date.now());
+          showRentalToast('✅ 20% Token paid! Generating your QR Rental Pass.');
+          finalizeRentalVoucher(name, cleanPhone, isLuggage, hotel, tokenAmt, balanceAmt, 'razorpay', payId);
+        },
+        onFailure: function() {
+          if (confirmBtn) confirmBtn.disabled = false;
+          selectRentalPayment(rentalPaymentMethod);
+        },
+        onNotify: function(msg) { showRentalToast(msg); }
+      });
+      return;
+    }
+
+    finalizeRentalVoucher(name, cleanPhone, isLuggage, hotel, tokenAmt, balanceAmt, 'counter', null);
   }
 
   function closePassModal() {
@@ -1314,32 +1459,67 @@
     } catch(e){}
   }
 
-  // 10. MY PASSES MODAL
+  // 10. MY PASSES MODAL (Safe DOM rendering)
   function openMyPassesModal() {
     var container = document.getElementById('passes-list-container');
-    container.innerHTML = '';
+    container.textContent = '';
     var list = [];
     try {
       list = JSON.parse(localStorage.getItem('rydealot_rental_passes') || '[]');
     } catch(e){}
 
     if (!list || list.length === 0) {
-      container.innerHTML = '<p style="text-align:center; color:#94a3b8; font-size:12px; margin-top:30px;">No rental passes booked yet.</p>';
+      var emptyMsg = document.createElement('p');
+      emptyMsg.style.cssText = 'text-align:center; color:#94a3b8; font-size:12px; margin-top:30px;';
+      emptyMsg.textContent = 'No rental passes booked yet.';
+      container.appendChild(emptyMsg);
     } else {
       list.forEach(function(p) {
         var item = document.createElement('div');
         item.style.cssText = 'background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:4px; font-size:12px;';
-        item.innerHTML = 
-          '<div style="display:flex; justify-content:space-between; font-weight:800; color:#064E3B;">' +
-            '<span>' + p.vehicle + '</span>' +
-            '<span style="font-family:monospace;">' + p.id + '</span>' +
-          '</div>' +
-          '<div style="font-size:11px; color:#64748b;">' + p.hub + ' • ' + p.date + '</div>' +
-          (p.luggage !== 'None' ? ('<div style="font-size:11px; color:#d97706; font-weight:700;">🧳 ' + p.luggage + '</div>') : '') +
-          '<div style="display:flex; justify-content:space-between; margin-top:4px; font-weight:700;">' +
-            '<span>Token: <b style="color:#059669;">' + p.token + '</b></span>' +
-            '<span style="color:#64748b;">Balance: ' + p.balance + '</span>' +
-          '</div>';
+
+        var topRow = document.createElement('div');
+        topRow.style.cssText = 'display:flex; justify-content:space-between; font-weight:800; color:#064E3B;';
+        var vSpan = document.createElement('span');
+        vSpan.textContent = p.vehicle || '';
+        var idSpan = document.createElement('span');
+        idSpan.style.fontFamily = 'monospace';
+        idSpan.textContent = p.id || '';
+        topRow.appendChild(vSpan);
+        topRow.appendChild(idSpan);
+        item.appendChild(topRow);
+
+        var hubRow = document.createElement('div');
+        hubRow.style.cssText = 'font-size:11px; color:#64748b;';
+        hubRow.textContent = (p.hub || '') + ' • ' + (p.date || '');
+        item.appendChild(hubRow);
+
+        if (p.luggage && p.luggage !== 'None') {
+          var lugRow = document.createElement('div');
+          lugRow.style.cssText = 'font-size:11px; color:#d97706; font-weight:700;';
+          lugRow.textContent = '🧳 ' + p.luggage;
+          item.appendChild(lugRow);
+        }
+
+        var bottomRow = document.createElement('div');
+        bottomRow.style.cssText = 'display:flex; justify-content:space-between; margin-top:4px; font-weight:700;';
+        var tokSpan = document.createElement('span');
+        tokSpan.textContent = 'Token: ' + (p.token || '') + (p.paymentMethod === 'razorpay' ? ' (Paid)' : ' (Counter)');
+        tokSpan.style.color = '#059669';
+        var balSpan = document.createElement('span');
+        balSpan.style.color = '#64748b';
+        balSpan.textContent = 'Balance: ' + (p.balance || '');
+        bottomRow.appendChild(tokSpan);
+        bottomRow.appendChild(balSpan);
+        item.appendChild(bottomRow);
+
+        if (p.paymentId) {
+          var refRow = document.createElement('div');
+          refRow.style.cssText = 'font-size:10px; color:#1E40AF; font-family:monospace;';
+          refRow.textContent = '⚡ Razorpay: ' + p.paymentId;
+          item.appendChild(refRow);
+        }
+
         container.appendChild(item);
       });
     }

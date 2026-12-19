@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Rydealot Carpooling • Shared Rides &amp; Intercity Cost-Sharing</title>
+<link rel="icon" href="logo.png" type="image/png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<script>
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    document.documentElement.classList.add('app-is-offline');
+  }
+</script>
+<style>
+  html.app-is-offline body > *:not(#rydealot-offline-overlay) { display: none !important; }
+</style>
+<script src="offline-detector.js"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
+<script src="razorpay-helper.js" defer></script>
+<style>
+  :root {
+    --bg: #F1F5F9;
+    --card: #FFFFFF;
+    --ink: #0F172A;
+    --ink-soft: #475569;
+    --ink-mute: #64748B;
+    --teal-deep: #115E59;
+    --teal: #0D9488;
+    --teal-soft: #CCFBF1;
+    --teal-border: #99F6E4;
+    --amber: #D97706;
+    --rose: #BE185D;
+    --rose-soft: #FCE7F3;
+    --line: #E2E8F0;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0F172A;
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+  }
+  .shell {
+    width: 100%;
+    max-width: 480px;
+    min-height: 100vh;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: 0 0 40px rgba(0,0,0,0.35);
+  }
+  .top-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(255,255,255,0.96);
+    backdrop-filter: blur(12px);
+    border-bottom: 1.5px solid var(--line);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .nav-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    text-decoration: none;
+    color: var(--teal-deep);
+    font-weight: 800;
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: #F0FDFA;
+    border: 1px solid var(--teal-border);
+  }
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand-wrap img { width: 26px; height: 26px; object-fit: contain; }
+  .brand-title { font-family: 'Manrope', sans-serif; font-size: 14.5px; font-weight: 900; color: var(--ink); line-height: 1.1; }
+  .brand-sub { font-size: 9.5px; font-weight: 800; color: var(--teal); letter-spacing: 0.4px; }
+  .sos-chip {
+    background: #FEE2E2;
+    color: #B91C1C;
+    border: 1px solid #FECACA;
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .tabs-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 10px 14px;
+    background: #FFFFFF;
+    border-bottom: 1px solid var(--line);
+  }
+  .tab-btn {
+    border: 1.5px solid var(--line);
+    background: #F8FAFC;
+    color: var(--ink-soft);
+    border-radius: 11px;
+    padding: 9px 6px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .tab-btn.active {
+    background: var(--teal-deep);
+    border-color: var(--teal-deep);
+    color: #FFFFFF;
+    box-shadow: 0 3px 10px rgba(17, 94, 89, 0.25);
+  }
+  .main {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 32px;
+  }
+  .card {
+    background: var(--card);
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px;
+    box-shadow: 0 2px 10px rgba(15,23,42,0.04);
+  }
+  .info-strip {
+    background: linear-gradient(135deg, #F0FDFA, #ECFDF5);
+    border: 1.5px solid var(--teal-border);
+    border-radius: 14px;
+    padding: 11px 13px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #115E59;
+    font-weight: 600;
+  }
+  .field-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ink-soft);
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+  }
+  .input, .select, .textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 11px;
+    border: 1.5px solid #CBD5E1;
+    background: #F8FAFC;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    outline: none;
+  }
+  .input:focus, .select:focus, .textarea:focus {
+    border-color: var(--teal);
+    background: #FFFFFF;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .chip-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .route-chip {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    color: #334155;
+    border-radius: 99px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .route-chip:hover { border-color: var(--teal); color: var(--teal-deep); background: #F0FDFA; }
+  .btn-primary {
+    width: 100%;
+    border: none;
+    background: linear-gradient(135deg, #0D9488, #0F766E);
+    color: #FFFFFF;
+    font-family: 'Manrope', sans-serif;
+    font-size: 13.5px;
+    font-weight: 900;
+    padding: 12px 14px;
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(13, 148, 136, 0.28);
+  }
+  .btn-secondary {
+    border: 1.5px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 8px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .ride-card {
+    background: #FFFFFF;
+    border: 1.5px solid var(--line);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ride-route {
+    font-family: 'Manrope', sans-serif;
+    font-size: 14.5px;
+    font-weight: 900;
+    color: var(--ink);
+  }
+  .price-pill {
+    font-family: 'Manrope', sans-serif;
+    font-size: 16px;
+    font-weight: 900;
+    color: #059669;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 99px;
+  }
+  .badge-teal { background: #CCFBF1; color: #115E59; }
+  .badge-blue { background: #DBEAFE; color: #1E40AF; }
+  .badge-rose { background: var(--rose-soft); color: var(--rose); }
+  .badge-amber { background: #FEF3C7; color: #92400E; }
+  .badge-slate { background: #F1F5F9; color: #475569; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(4px);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-card {
+    width: 100%;
+    max-width: 400px;
+    background: #FFFFFF;
+    border-radius: 18px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+  }
+  #carpool-inactive-screen {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 36px 24px;
+  }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(90px);
+    background: #0F172A;
+    color: #FFFFFF;
+    padding: 10px 16px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    z-index: 2000;
+    opacity: 0;
+    transition: all 0.25s ease;
+    max-width: 90%;
+    text-align: center;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top-nav">
+    <a href="index.html" class="nav-back"><i class="ti ti-arrow-left"></i> <span>Home</span></a>
+    <div class="brand-wrap">
+      <img src="logo.png" alt="Rydealot">
+      <div>
+        <div class="brand-title">Rydealot Carpool</div>
+        <div class="brand-sub">SHARED FUEL • OPEN TO ALL</div>
+      </div>
+    </div>
+    <a href="tel:112" class="sos-chip" title="Emergency Police / SOS">🆘 112</a>
+  </header>
+
+  <!-- PAUSED BY ADMIN SCREEN -->
+  <div id="carpool-inactive-screen">
+    <div style="font-size:52px; margin-bottom:10px;">🚗</div>
+    <h2 style="font-family:'Manrope',sans-serif; font-size:20px; font-weight:900; color:#0F172A; margin-bottom:8px;">Carpooling Paused</h2>
+    <p style="font-size:12.5px; color:#64748B; line-height:1.5; max-width:290px; margin-bottom:18px;">
+      Rydealot Carpooling is currently switched OFF by Admin. You can still book Express Rides, Sage Parcels, or Along With Cargo.
+    </p>
+    <a href="index.html" style="background:#0D9488; color:#fff; text-decoration:none; font-weight:800; font-size:13px; padding:11px 22px; border-radius:12px;">← Back to Rydealot</a>
+  </div>
+
+  <!-- ACTIVE CARPOOLING SHELL -->
+  <div id="carpool-active-shell">
+    <nav class="tabs-bar">
+      <button type="button" class="tab-btn active" id="cp-tab-find" onclick="switchCarpoolTab('find')">🔍 Find Ride</button>
+      <button type="button" class="tab-btn" id="cp-tab-offer" onclick="switchCarpoolTab('offer')">🚘 Offer Ride</button>
+      <button type="button" class="tab-btn" id="cp-tab-my" onclick="switchCarpoolTab('my')">🎫 My Trips</button>
+    </nav>
+
+    <main class="main">
+      <!-- TAB 1: FIND A RIDE -->
+      <section id="cp-panel-find" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="info-strip">
+          🚗 <strong>Shared Ride Cost-Sharing:</strong> Open to families, students, shop owners &amp; daily commuters—<strong>no corporate email required</strong>. Car owners split fuel costs directly with co-passengers (0% platform commission).
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Leaving From</label>
+              <input type="text" id="cp-search-from" class="input" placeholder="e.g. Hyderabad, Miyapur" oninput="renderFindRides()">
+            </div>
+            <div>
+              <label class="field-label">Going To</label>
+              <input type="text" id="cp-search-to" class="input" placeholder="e.g. Warangal, HITEC City" oninput="renderFindRides()">
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Travel Date (Optional)</label>
+              <input type="date" id="cp-search-date" class="input" onchange="renderFindRides()">
+            </div>
+            <div>
+              <label class="field-label">Seats Needed</label>
+              <select id="cp-search-seats" class="select" onchange="renderFindRides()">
+                <option value="1">1 Seat</option>
+                <option value="2">2 Seats</option>
+                <option value="3">3 Seats</option>
+                <option value="4">4 Seats</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="toggle-row" style="cursor:pointer;">
+            <div>
+              <div style="font-size:12px; font-weight:800; color:#BE185D;">👩 Women-Only Rides Filter</div>
+              <div style="font-size:10.5px; color:#64748B;">Show only rides marked Women-Only</div>
+            </div>
+            <input type="checkbox" id="cp-filter-women" onchange="renderFindRides()" style="width:18px; height:18px; accent-color:#BE185D;">
+          </label>
+
+          <div>
+            <div style="font-size:10.5px; font-weight:800; color:#64748B;">Popular Routes:</div>
+            <div class="chip-row">
+              <button type="button" class="route-chip" onclick="quickFilterRoute('Hyderabad', 'Warangal')">Hyderabad → Warangal</button>
+              <button type="button" class="route-chip" onclick="quickFilterRoute('Warangal', 'Hyderabad')">Warangal → Hyderabad</button>
+              <button type="button" class="route-chip" onclick="quickFilterRoute('Miyapur', 'HITEC City')">Miyapur → HITEC City</button>
+              <button type="button" class="route-chip" onclick="quickFilterRoute('', '')">All Rides</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:0 2px;">
+          <strong style="font-size:13px; color:var(--ink);" id="cp-results-heading">Available Shared Rides</strong>
+          <button type="button" class="btn-secondary" style="padding:5px 10px; font-size:11px;" onclick="loadCarpoolData()">↺ Refresh</button>
+        </div>
+
+        <div id="cp-rides-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </section>
+
+      <!-- TAB 2: OFFER A RIDE -->
+      <section id="cp-panel-offer" style="display:none; flex-direction:column; gap:12px;">
+        <div class="info-strip" id="cp-offer-policy-strip">
+          ⛽ <strong>Share Your Empty Seats:</strong> Already driving somewhere? Split fuel costs legally. Capped at <strong id="cp-cap-daily-label">4 rides/day</strong> &amp; <strong id="cp-cap-rate-label">₹5/km per seat</strong> so it stays non-commercial cost-sharing.
+          <div id="cp-penalty-policy-note" style="margin-top:5px; font-size:11px; color:#9A3412;">
+            🛡️ <strong>Reliability Protection ON:</strong> Cancelling a ride with confirmed passengers triggers a <strong id="cp-cooldown-hrs-label">24h</strong> posting cooldown &amp; lowers your reliability badge.
+          </div>
+        </div>
+
+        <div id="cp-driver-cooldown-banner" style="display:none; background:#FEF2F2; border:1.5px solid #FCA5A5; border-radius:12px; padding:11px 13px; color:#991B1B; font-size:12px; line-height:1.45;"></div>
+
+        <form id="cp-offer-form" class="card" style="display:flex; flex-direction:column; gap:10px;" onsubmit="publishCarpoolRide(event)">
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Leaving From *</label>
+              <input type="text" id="cp-offer-from" class="input" placeholder="e.g. Warangal" required>
+            </div>
+            <div>
+              <label class="field-label">Going To *</label>
+              <input type="text" id="cp-offer-to" class="input" placeholder="e.g. Hyderabad" required>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Date *</label>
+              <input type="date" id="cp-offer-date" class="input" required>
+            </div>
+            <div>
+              <label class="field-label">Departure Time *</label>
+              <input type="time" id="cp-offer-time" class="input" value="08:30" required>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Approx Distance (km) *</label>
+              <input type="number" id="cp-offer-km" class="input" value="145" min="2" max="1500" oninput="updateFuelShareHint()" required>
+            </div>
+            <div>
+              <label class="field-label">Fuel Share / Seat (₹) *</label>
+              <input type="number" id="cp-offer-price" class="input" value="250" min="10" oninput="updateFuelShareHint()" required>
+            </div>
+          </div>
+          <div id="cp-fuel-hint" style="font-size:11px; font-weight:700; color:#0F766E; background:#F0FDFA; border:1px solid #99F6E4; padding:7px 10px; border-radius:9px;">
+            ✅ Within non-commercial fuel-sharing cap (Max ₹725/seat for 145 km).
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Car Model *</label>
+              <input type="text" id="cp-offer-car" class="input" placeholder="e.g. Swift Dzire / Ertiga" required>
+            </div>
+            <div>
+              <label class="field-label">Car Number Plate *</label>
+              <input type="text" id="cp-offer-plate" class="input" placeholder="e.g. TS03AB1234" style="text-transform:uppercase; font-family:'IBM Plex Mono',monospace;" required>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Your Name *</label>
+              <input type="text" id="cp-offer-name" class="input" placeholder="Full Name" required>
+            </div>
+            <div>
+              <label class="field-label">Phone Number *</label>
+              <input type="tel" id="cp-offer-phone" class="input" placeholder="10-digit mobile" required>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label">Empty Seats Available</label>
+              <select id="cp-offer-seats" class="select">
+                <option value="1">1 Seat</option>
+                <option value="2">2 Seats</option>
+                <option value="3" selected>3 Seats</option>
+                <option value="4">4 Seats</option>
+                <option value="5">5 Seats</option>
+                <option value="6">6 Seats</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">AC Comfort</label>
+              <select id="cp-offer-ac" class="select">
+                <option value="true" selected>❄️ AC On</option>
+                <option value="false">🌬️ Non-AC</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="toggle-row" style="cursor:pointer;">
+            <div>
+              <div style="font-size:12px; font-weight:800; color:#BE185D;">👩 Women-Only Carpool</div>
+              <div style="font-size:10.5px; color:#64748B;">Only accept female co-passengers on this trip</div>
+            </div>
+            <input type="checkbox" id="cp-offer-women" style="width:18px; height:18px; accent-color:#BE185D;">
+          </label>
+
+          <label class="toggle-row" style="cursor:pointer;">
+            <div>
+              <div style="font-size:12px; font-weight:800; color:#0F766E;">🪪 Optional Govt ID Badge (Aadhaar / DL)</div>
+              <div style="font-size:10.5px; color:#64748B;">Optional — boosts co-passenger trust (No corporate email needed)</div>
+            </div>
+            <input type="checkbox" id="cp-offer-id-badge" style="width:18px; height:18px; accent-color:#0D9488;">
+          </label>
+
+          <div>
+            <label class="field-label">Trip Note (Optional)</label>
+            <textarea id="cp-offer-note" class="textarea" rows="2" placeholder="e.g. Family traveling, stopping near Uppal X Road, 1 small bag per seat"></textarea>
+          </div>
+
+          <button type="submit" class="btn-primary">🚘 Publish Carpool Ride</button>
+        </form>
+      </section>
+
+      <!-- TAB 3: MY CARPOOLS (REQUESTS & APPROVALS) -->
+      <section id="cp-panel-my" style="display:none; flex-direction:column; gap:14px;">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-family:'Manrope',sans-serif; font-size:14.5px; font-weight:900;">🎫 My Seat Requests (As Passenger)</h3>
+            <button type="button" class="btn-secondary" style="padding:4px 9px; font-size:11px;" onclick="loadCarpoolData()">↺ Sync</button>
+          </div>
+          <div id="cp-my-requests-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-family:'Manrope',sans-serif; font-size:14.5px; font-weight:900; margin-bottom:10px;">🚘 My Published Rides &amp; Incoming Approvals</h3>
+          <div id="cp-my-published-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- REQUEST SEAT MODAL -->
+<div class="modal-backdrop" id="cp-request-modal">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="font-family:'Manrope',sans-serif; font-size:16px; font-weight:900;">Request Carpool Seat</h3>
+      <button type="button" class="btn-secondary" style="padding:5px 10px;" onclick="closeRequestModal()">✕</button>
+    </div>
+    <div id="cp-req-ride-summary" style="background:#F0FDFA; border:1px solid #99F6E4; border-radius:12px; padding:10px 12px; font-size:12px; color:#115E59; line-height:1.45;"></div>
+    <input type="hidden" id="cp-req-ride-id">
+    <div>
+      <label class="field-label">Your Name *</label>
+      <input type="text" id="cp-req-name" class="input" placeholder="Enter your full name">
+    </div>
+    <div>
+      <label class="field-label">Mobile Number *</label>
+      <input type="tel" id="cp-req-phone" class="input" placeholder="10-digit mobile number">
+    </div>
+    <div>
+      <label class="field-label">Seats Needed</label>
+      <select id="cp-req-seats" class="select"></select>
+    </div>
+    <div>
+      <label class="field-label">Pickup Landmark / Note (Optional)</label>
+      <input type="text" id="cp-req-note" class="input" placeholder="e.g. Joining near Kazipet Bus Stand, 1 backpack">
+    </div>
+    <div id="cp-req-fee-policy-box" style="font-size:11px; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:8px 10px; line-height:1.45;">
+      💡 The car owner reviews &amp; approves your request first (mutual approval). Fuel share is paid directly to the car owner via Cash/UPI.
+    </div>
+    <button type="button" class="btn-primary" onclick="submitSeatRequest()">Send Seat Request →</button>
+  </div>
+</div>
+
+<!-- IN-APP CONFIRMATION / MATCH-FEE MODAL -->
+<div class="modal-backdrop" id="cp-action-modal">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 id="cp-action-modal-title" style="font-family:'Manrope',sans-serif; font-size:16px; font-weight:900;">Confirm Action</h3>
+      <button type="button" class="btn-secondary" style="padding:5px 10px;" onclick="closeActionModal()">✕</button>
+    </div>
+    <div id="cp-action-modal-body" style="font-size:12.5px; color:#334155; line-height:1.5;"></div>
+    <div style="display:flex; gap:8px;">
+      <button type="button" class="btn-secondary" style="flex:1;" onclick="closeActionModal()">Back</button>
+      <button type="button" id="cp-action-modal-confirm" class="btn-primary" style="flex:1.4;">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="cp-toast"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
+
+  var carpoolRides = [];
+  var carpoolRequests = [];
+  var carpoolDrivers = {};
+  var carpoolConfig = {
+    maxDailyRides: 4,
+    maxRatePerKm: 5,
+    matchFeeEnabled: false,
+    matchFee: 25,
+    penaltyEnabled: true,
+    cooldownHours: 24,
+    penaltyPoints: 20
+  };
+  var currentUser = { name: '', phone: '' };
+  var pendingModalAction = null;
+
+  function normalizePhone(phone) {
+    var d = String(phone || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+  }
+
+  function activeMatchFeePerSeat() {
+    return (carpoolConfig.matchFeeEnabled && Number(carpoolConfig.matchFee) > 0) ? Math.round(Number(carpoolConfig.matchFee)) : 0;
+  }
+
+  function openActionModal(title, bodyHtml, confirmLabel, confirmBg, onConfirm) {
+    var modal = document.getElementById('cp-action-modal');
+    var tEl = document.getElementById('cp-action-modal-title');
+    var bEl = document.getElementById('cp-action-modal-body');
+    var cBtn = document.getElementById('cp-action-modal-confirm');
+    if (!modal || !tEl || !bEl || !cBtn) return;
+    tEl.textContent = title;
+    bEl.innerHTML = bodyHtml;
+    cBtn.textContent = confirmLabel || 'Confirm';
+    cBtn.style.background = confirmBg || 'linear-gradient(135deg, #0D9488, #0F766E)';
+    pendingModalAction = onConfirm;
+    cBtn.onclick = function() {
+      var fn = pendingModalAction;
+      closeActionModal();
+      if (typeof fn === 'function') fn();
+    };
+    modal.style.display = 'flex';
+  }
+
+  window.closeActionModal = function() {
+    var modal = document.getElementById('cp-action-modal');
+    if (modal) modal.style.display = 'none';
+    pendingModalAction = null;
+  };
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function(c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function showToast(msg) {
+    var t = document.getElementById('cp-toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function() { t.classList.remove('show'); }, 3500);
+  }
+
+  function applyConfigLabels() {
+    var capDailyEl = document.getElementById('cp-cap-daily-label');
+    var capRateEl = document.getElementById('cp-cap-rate-label');
+    var penNote = document.getElementById('cp-penalty-policy-note');
+    var cdLabel = document.getElementById('cp-cooldown-hrs-label');
+    if (capDailyEl) capDailyEl.textContent = carpoolConfig.maxDailyRides + ' rides/day';
+    if (capRateEl) capRateEl.textContent = '₹' + carpoolConfig.maxRatePerKm + '/km per seat';
+    if (cdLabel) cdLabel.textContent = (carpoolConfig.cooldownHours || 24) + 'h';
+    if (penNote) penNote.style.display = carpoolConfig.penaltyEnabled ? 'block' : 'none';
+    updateDriverCooldownBanner();
+  }
+
+  function updateDriverCooldownBanner() {
+    var banner = document.getElementById('cp-driver-cooldown-banner');
+    if (!banner) return;
+    if (!carpoolConfig.penaltyEnabled) {
+      banner.style.display = 'none';
+      return;
+    }
+    var phoneInput = document.getElementById('cp-offer-phone');
+    var key = normalizePhone((phoneInput && phoneInput.value) || currentUser.phone);
+    var prof = key ? carpoolDrivers[key] : null;
+    if (prof && prof.cooldownUntil) {
+      var remMs = new Date(prof.cooldownUntil).getTime() - Date.now();
+      if (remMs > 0) {
+        var hrsLeft = Math.max(1, Math.ceil(remMs / 3600000));
+        banner.innerHTML = '<strong>⏳ Posting Cooldown Active (' + hrsLeft + 'h left)</strong><br>' +
+          'Your reliability score is <strong>' + (prof.reliabilityScore || 0) + '%</strong> due to a recent confirmed ride cancellation. You can publish new rides once the cooldown expires.';
+        banner.style.display = 'block';
+        return;
+      }
+    }
+    banner.style.display = 'none';
+  }
+
+  function loadUserAndConfig() {
+    try {
+      var sess = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}');
+      currentUser.name = sess.name || localStorage.getItem('ridelot_user_name') || localStorage.getItem('ridelot_rider_name') || '';
+      currentUser.phone = sess.phone || localStorage.getItem('ridelot_user_phone') || localStorage.getItem('ridelot_rider_phone') || '';
+    } catch (e) {}
+
+    try {
+      var cfg = JSON.parse(localStorage.getItem('rydealot_carpool_config') || '{}');
+      if (cfg.maxDailyRides) carpoolConfig.maxDailyRides = Number(cfg.maxDailyRides);
+      if (cfg.maxRatePerKm) carpoolConfig.maxRatePerKm = Number(cfg.maxRatePerKm);
+      if (typeof cfg.matchFeeEnabled === 'boolean') carpoolConfig.matchFeeEnabled = cfg.matchFeeEnabled;
+      if (typeof cfg.matchFee === 'number') carpoolConfig.matchFee = Number(cfg.matchFee);
+      if (typeof cfg.penaltyEnabled === 'boolean') carpoolConfig.penaltyEnabled = cfg.penaltyEnabled;
+      if (cfg.cooldownHours) carpoolConfig.cooldownHours = Number(cfg.cooldownHours);
+      if (cfg.penaltyPoints) carpoolConfig.penaltyPoints = Number(cfg.penaltyPoints);
+    } catch (e) {}
+
+    applyConfigLabels();
+
+    if (document.getElementById('cp-offer-name') && !document.getElementById('cp-offer-name').value) {
+      document.getElementById('cp-offer-name').value = currentUser.name;
+    }
+    if (document.getElementById('cp-offer-phone') && !document.getElementById('cp-offer-phone').value) {
+      document.getElementById('cp-offer-phone').value = currentUser.phone;
+    }
+    var today = new Date().toISOString().slice(0, 10);
+    if (document.getElementById('cp-offer-date') && !document.getElementById('cp-offer-date').value) {
+      document.getElementById('cp-offer-date').value = today;
+    }
+  }
+
+  async function checkCarpoolAdminSwitch() {
+    var enabled = true;
+    try {
+      var raw = localStorage.getItem('rydealot_services_config');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (typeof parsed.carpool === 'boolean') enabled = parsed.carpool;
+      }
+    } catch (e) {}
+
+    applyCarpoolGate(enabled);
+
+    try {
+      var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/platform_services?id=eq.default');
+      if (!res.ok) return;
+      var rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        var r = Object.assign({}, rows[0]);
+        if (rows[0].json_data) {
+          try {
+            var extra = typeof rows[0].json_data === 'string' ? JSON.parse(rows[0].json_data) : rows[0].json_data;
+            if (extra && typeof extra === 'object') r = Object.assign({}, r, extra);
+          } catch (e) {}
+        }
+        if (typeof r.carpool_enabled === 'boolean') {
+          enabled = r.carpool_enabled;
+          applyCarpoolGate(enabled);
+        } else if (r.carpool_enabled === 0 || r.carpool_enabled === '0' || r.carpool_enabled === 'false') {
+          enabled = false;
+          applyCarpoolGate(enabled);
+        } else if (r.carpool_enabled === 1 || r.carpool_enabled === '1' || r.carpool_enabled === 'true') {
+          enabled = true;
+          applyCarpoolGate(enabled);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function applyCarpoolGate(enabled) {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1') enabled = true;
+    var inactive = document.getElementById('carpool-inactive-screen');
+    var active = document.getElementById('carpool-active-shell');
+    if (inactive) inactive.style.display = enabled ? 'none' : 'flex';
+    if (active) active.style.display = enabled ? 'block' : 'none';
+  }
+
+  window.switchCarpoolTab = function(tab) {
+    ['find', 'offer', 'my'].forEach(function(key) {
+      var btn = document.getElementById('cp-tab-' + key);
+      var panel = document.getElementById('cp-panel-' + key);
+      if (btn) btn.classList.toggle('active', key === tab);
+      if (panel) panel.style.display = (key === tab) ? 'flex' : 'none';
+    });
+    if (tab === 'my') renderMyCarpools();
+    if (tab === 'offer') updateFuelShareHint();
+  };
+
+  window.quickFilterRoute = function(fromVal, toVal) {
+    document.getElementById('cp-search-from').value = fromVal;
+    document.getElementById('cp-search-to').value = toVal;
+    renderFindRides();
+  };
+
+  window.updateFuelShareHint = function() {
+    var km = Math.max(1, Number(document.getElementById('cp-offer-km').value) || 20);
+    var price = Math.max(0, Number(document.getElementById('cp-offer-price').value) || 0);
+    var maxAllowed = Math.max(30, Math.round(km * carpoolConfig.maxRatePerKm));
+    var hint = document.getElementById('cp-fuel-hint');
+    if (!hint) return;
+    if (price > maxAllowed) {
+      hint.style.background = '#FEF2F2';
+      hint.style.borderColor = '#FECACA';
+      hint.style.color = '#B91C1C';
+      hint.textContent = '⚠️ Exceeds fuel-sharing cap! Max allowed for ' + km + ' km is ₹' + maxAllowed + '/seat (₹' + carpoolConfig.maxRatePerKm + '/km).';
+    } else {
+      hint.style.background = '#F0FDFA';
+      hint.style.borderColor = '#99F6E4';
+      hint.style.color = '#0F766E';
+      hint.textContent = '✅ Within non-commercial fuel-sharing cap (Max ₹' + maxAllowed + '/seat for ' + km + ' km).';
+    }
+  };
+
+  function saveLocalMirror() {
+    try {
+      localStorage.setItem('rydealot_carpool_rides', JSON.stringify(carpoolRides));
+      localStorage.setItem('rydealot_carpool_requests', JSON.stringify(carpoolRequests));
+    } catch (e) {}
+  }
+
+  window.loadCarpoolData = async function() {
+    var loadedFromApi = false;
+    try {
+      var res = await fetch('/api/carpool/data');
+      if (res.ok) {
+        var data = await res.json();
+        carpoolRides = Array.isArray(data.rides) ? data.rides : [];
+        carpoolRequests = Array.isArray(data.requests) ? data.requests : [];
+        carpoolDrivers = (data.drivers && typeof data.drivers === 'object') ? data.drivers : {};
+        if (data.config && typeof data.config === 'object') {
+          carpoolConfig = Object.assign({}, carpoolConfig, data.config);
+          try { localStorage.setItem('rydealot_carpool_config', JSON.stringify(carpoolConfig)); } catch (e) {}
+          applyConfigLabels();
+        }
+        loadedFromApi = true;
+        saveLocalMirror();
+      }
+    } catch (e) {}
+
+    if (!loadedFromApi) {
+      try { carpoolRides = JSON.parse(localStorage.getItem('rydealot_carpool_rides') || '[]'); } catch (e) { carpoolRides = []; }
+      try { carpoolRequests = JSON.parse(localStorage.getItem('rydealot_carpool_requests') || '[]'); } catch (e) { carpoolRequests = []; }
+    }
+
+    updateDriverCooldownBanner();
+    renderFindRides();
+    renderMyCarpools();
+  };
+
+  window.renderFindRides = function() {
+    var listEl = document.getElementById('cp-rides-list');
+    var headingEl = document.getElementById('cp-results-heading');
+    if (!listEl) return;
+
+    var fromQ = (document.getElementById('cp-search-from').value || '').trim().toLowerCase();
+    var toQ = (document.getElementById('cp-search-to').value || '').trim().toLowerCase();
+    var dateQ = (document.getElementById('cp-search-date').value || '').trim();
+    var seatsQ = parseInt(document.getElementById('cp-search-seats').value, 10) || 1;
+    var womenOnlyQ = document.getElementById('cp-filter-women').checked;
+
+    var filtered = carpoolRides.filter(function(r) {
+      if (r.status !== 'active') return false;
+      if ((parseInt(r.seatsLeft, 10) || 0) < seatsQ) return false;
+      if (fromQ && String(r.from || '').toLowerCase().indexOf(fromQ) === -1) return false;
+      if (toQ && String(r.to || '').toLowerCase().indexOf(toQ) === -1) return false;
+      if (dateQ && r.date && r.date !== dateQ) return false;
+      if (womenOnlyQ && !r.womenOnly) return false;
+      return true;
+    });
+
+    if (headingEl) {
+      headingEl.textContent = filtered.length + ' Shared Ride' + (filtered.length === 1 ? '' : 's') + ' Available';
+    }
+
+    if (!filtered.length) {
+      listEl.innerHTML =
+        '<div class="card" style="text-align:center; padding:26px 16px;">' +
+          '<div style="font-size:34px; margin-bottom:6px;">🚗</div>' +
+          '<div style="font-weight:800; font-size:14px; color:#0F172A; margin-bottom:4px;">No matching rides right now</div>' +
+          '<div style="font-size:12px; color:#64748B; margin-bottom:14px;">Driving this route yourself? Post your empty seats and split fuel costs.</div>' +
+          '<button type="button" class="btn-primary" style="max-width:220px; margin:0 auto;" onclick="switchCarpoolTab(\'offer\')">🚘 Offer a Carpool Ride</button>' +
+        '</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(function(r) {
+      var relScore = typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100;
+      var relClass = relScore >= 85 ? 'badge-teal' : (relScore >= 60 ? 'badge-amber' : 'badge-rose');
+      var relLabel = '🛡️ ' + relScore + '% Reliable' + ((r.driverConfirmedCancels || 0) > 0 ? (' (' + r.driverConfirmedCancels + ' cancel)') : '');
+      var badges = '<span class="badge ' + relClass + '">' + relLabel + '</span>' +
+        ' <span class="badge badge-teal">📱 Phone Verified</span>';
+      if (r.idVerified) badges += ' <span class="badge badge-blue">🪪 Govt ID Verified</span>';
+      if (r.womenOnly) badges += ' <span class="badge badge-rose">👩 Women Only</span>';
+      if (r.ac !== false) badges += ' <span class="badge badge-slate">❄️ AC</span>';
+      var liveFee = activeMatchFeePerSeat();
+      var matchFeeNote = liveFee > 0 ? (' + ₹' + liveFee + ' match fee on approval') : ' • ₹0 platform fee';
+
+      return '<div class="ride-card">' +
+        '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">' +
+          '<div>' +
+            '<div class="ride-route">' + escapeHtml(r.from) + ' → ' + escapeHtml(r.to) + '</div>' +
+            '<div style="font-size:11.5px; color:#64748B; font-weight:600; margin-top:2px;">📅 ' + escapeHtml(r.date || 'Today') + ' • 🕒 ' + escapeHtml(r.time || '') + ' • ' + (r.distanceKm || 0) + ' km</div>' +
+          '</div>' +
+          '<div style="text-align:right; flex-shrink:0;">' +
+            '<div class="price-pill">₹' + (r.pricePerSeat || 0) + '</div>' +
+            '<div style="font-size:10px; color:#64748B; font-weight:700;">per seat' + matchFeeNote + '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + badges + '</div>' +
+
+        '<div style="display:flex; justify-content:space-between; align-items:center; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:11px; padding:9px 11px;">' +
+          '<div>' +
+            '<div style="font-size:12.5px; font-weight:800; color:#0F172A;">👤 ' + escapeHtml(r.driverName) + '</div>' +
+            '<div style="font-size:11px; color:#475569; margin-top:1px;">🚗 ' + escapeHtml(r.carModel) + ' • <span style="font-family:\'IBM Plex Mono\',monospace; font-weight:700;">' + escapeHtml(r.carPlate) + '</span></div>' +
+          '</div>' +
+          '<div style="text-align:right;">' +
+            '<span class="badge badge-amber">' + (r.seatsLeft || 0) + ' seat' + ((r.seatsLeft || 0) === 1 ? '' : 's') + ' left</span>' +
+          '</div>' +
+        '</div>' +
+
+        (r.note ? '<div style="font-size:11.5px; color:#475569; background:#FFFBEB; border:1px solid #FDE68A; border-radius:9px; padding:7px 10px;">💬 ' + escapeHtml(r.note) + '</div>' : '') +
+
+        '<button type="button" class="btn-primary" style="padding:10px;" onclick="openRequestModal(\'' + escapeHtml(r.id) + '\')">Request Seat (₹' + (r.pricePerSeat || 0) + '/seat)</button>' +
+      '</div>';
+    }).join('');
+  };
+
+  window.publishCarpoolRide = async function(ev) {
+    ev.preventDefault();
+    var fromVal = (document.getElementById('cp-offer-from').value || '').trim();
+    var toVal = (document.getElementById('cp-offer-to').value || '').trim();
+    var dateVal = document.getElementById('cp-offer-date').value;
+    var timeVal = document.getElementById('cp-offer-time').value;
+    var kmVal = Math.max(1, Number(document.getElementById('cp-offer-km').value) || 20);
+    var priceVal = Math.max(10, Math.round(Number(document.getElementById('cp-offer-price').value) || 50));
+    var carVal = (document.getElementById('cp-offer-car').value || '').trim();
+    var plateVal = (document.getElementById('cp-offer-plate').value || '').trim().toUpperCase();
+    var nameVal = (document.getElementById('cp-offer-name').value || '').trim();
+    var phoneVal = (document.getElementById('cp-offer-phone').value || '').trim();
+    var seatsVal = parseInt(document.getElementById('cp-offer-seats').value, 10) || 3;
+    var acVal = document.getElementById('cp-offer-ac').value === 'true';
+    var womenVal = document.getElementById('cp-offer-women').checked;
+    var idBadgeVal = document.getElementById('cp-offer-id-badge').checked;
+    var noteVal = (document.getElementById('cp-offer-note').value || '').trim();
+
+    if (!fromVal || !toVal || !carVal || !plateVal || !nameVal || !phoneVal) {
+      showToast('Please fill all required ride details.');
+      return;
+    }
+
+    // 1. Enforce Fuel-Cost Cap (non-commercial protection)
+    var maxAllowed = Math.max(30, Math.round(kmVal * carpoolConfig.maxRatePerKm));
+    if (priceVal > maxAllowed) {
+      showToast('Max fuel share for ' + kmVal + ' km is ₹' + maxAllowed + '/seat (₹' + carpoolConfig.maxRatePerKm + '/km).');
+      return;
+    }
+
+    // 2. Enforce Daily Ride Cap per Driver (non-commercial protection)
+    var todayTripsByDriver = carpoolRides.filter(function(r) {
+      return r.driverPhone === phoneVal && r.date === dateVal && r.status !== 'cancelled';
+    }).length;
+    if (todayTripsByDriver >= carpoolConfig.maxDailyRides) {
+      showToast('Daily limit reached: max ' + carpoolConfig.maxDailyRides + ' carpool rides/day allowed per car owner.');
+      return;
+    }
+
+    var payload = {
+      id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      from: fromVal,
+      to: toVal,
+      distanceKm: kmVal,
+      date: dateVal,
+      time: timeVal,
+      carModel: carVal,
+      carPlate: plateVal,
+      totalSeats: seatsVal,
+      seatsLeft: seatsVal,
+      pricePerSeat: priceVal,
+      womenOnly: womenVal,
+      ac: acVal,
+      idVerified: idBadgeVal,
+      driverName: nameVal,
+      driverPhone: phoneVal,
+      note: noteVal,
+      status: 'active',
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      var res = await fetch('/api/carpool/rides', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      var data = await res.json().catch(function() { return {}; });
+      if (!res.ok) {
+        showToast(data.error || 'Could not publish carpool ride.');
+        await loadCarpoolData();
+        return;
+      }
+      payload = data;
+    } catch (e) {}
+
+    carpoolRides.unshift(payload);
+    currentUser.name = nameVal;
+    currentUser.phone = phoneVal;
+    saveLocalMirror();
+
+    document.getElementById('cp-offer-note').value = '';
+    showToast('✅ Carpool ride published! Passengers can now request seats.');
+    renderFindRides();
+    switchCarpoolTab('my');
+  };
+
+  window.openRequestModal = function(rideId) {
+    var ride = carpoolRides.find(function(r) { return r.id === rideId; });
+    if (!ride) return;
+    var liveFee = activeMatchFeePerSeat();
+    var relScore = typeof ride.driverReliabilityScore === 'number' ? ride.driverReliabilityScore : 100;
+
+    document.getElementById('cp-req-ride-id').value = ride.id;
+    document.getElementById('cp-req-ride-summary').innerHTML =
+      '<strong>' + escapeHtml(ride.from) + ' → ' + escapeHtml(ride.to) + '</strong><br>' +
+      '📅 ' + escapeHtml(ride.date) + ' • 🕒 ' + escapeHtml(ride.time) + '<br>' +
+      '🚗 ' + escapeHtml(ride.driverName) + ' (🛡️ ' + relScore + '% Reliable • ' + escapeHtml(ride.carModel) + ' • ' + escapeHtml(ride.carPlate) + ')<br>' +
+      '⛽ <strong>₹' + ride.pricePerSeat + ' / seat</strong>' +
+      (liveFee > 0 ? (' • 💳 <strong>₹' + liveFee + '/seat Match Fee</strong> (after approval)') : ' • ✅ <strong>₹0 Platform Fee</strong>') +
+      (ride.womenOnly ? ' • <strong style="color:#BE185D;">👩 Women Only</strong>' : '');
+
+    var policyBox = document.getElementById('cp-req-fee-policy-box');
+    if (policyBox) {
+      if (liveFee > 0) {
+        policyBox.innerHTML =
+          '<strong>💳 Contact-Unlock Match Fee (₹' + liveFee + '/seat):</strong><br>' +
+          '• <strong>₹0 charged now</strong> — pay only after the car owner approves your seats to reveal their Phone &amp; Boarding PIN.<br>' +
+          '• <strong>Strictly Non-Refundable</strong> once driver contact details are unlocked (prevents off-app misuse).<br>' +
+          '• Car owners who cancel confirmed rides face a reliability penalty &amp; posting cooldown. Fuel share is paid directly via Cash/UPI.';
+      } else {
+        policyBox.innerHTML =
+          '💡 The car owner reviews &amp; approves your request first (mutual approval). <strong>₹0 platform match fee</strong> right now — fuel share is paid directly to the car owner via Cash/UPI.';
+      }
+    }
+
+    document.getElementById('cp-req-name').value = currentUser.name || '';
+    document.getElementById('cp-req-phone').value = currentUser.phone || '';
+    document.getElementById('cp-req-note').value = '';
+
+    var seatSel = document.getElementById('cp-req-seats');
+    seatSel.innerHTML = '';
+    var maxS = Math.max(1, parseInt(ride.seatsLeft, 10) || 1);
+    for (var i = 1; i <= maxS; i++) {
+      var opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = i + ' Seat' + (i > 1 ? 's' : '') + ' (₹' + (i * ride.pricePerSeat) + ' fuel' + (liveFee > 0 ? (' + ₹' + (i * liveFee) + ' match fee') : '') + ')';
+      seatSel.appendChild(opt);
+    }
+
+    document.getElementById('cp-request-modal').style.display = 'flex';
+  };
+
+  window.closeRequestModal = function() {
+    document.getElementById('cp-request-modal').style.display = 'none';
+  };
+
+  window.submitSeatRequest = async function() {
+    var rideId = document.getElementById('cp-req-ride-id').value;
+    var pName = (document.getElementById('cp-req-name').value || '').trim();
+    var pPhone = (document.getElementById('cp-req-phone').value || '').trim();
+    var seats = parseInt(document.getElementById('cp-req-seats').value, 10) || 1;
+    var note = (document.getElementById('cp-req-note').value || '').trim();
+
+    if (!pName || !pPhone) {
+      showToast('Please enter your name and mobile number.');
+      return;
+    }
+
+    var ride = carpoolRides.find(function(r) { return r.id === rideId; });
+    if (!ride) return;
+
+    var liveFee = activeMatchFeePerSeat();
+    var reqPayload = {
+      id: 'cpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      rideId: ride.id,
+      route: ride.from + ' → ' + ride.to,
+      date: ride.date,
+      time: ride.time,
+      driverName: ride.driverName,
+      driverPhone: ride.driverPhone,
+      carModel: ride.carModel,
+      carPlate: ride.carPlate,
+      pricePerSeat: ride.pricePerSeat,
+      passengerName: pName,
+      passengerPhone: pPhone,
+      seats: seats,
+      totalShare: seats * ride.pricePerSeat,
+      matchFeePerSeat: liveFee,
+      matchFeeDue: liveFee * seats,
+      matchFeePaid: 0,
+      matchFeeStatus: liveFee > 0 ? 'pending_approval' : 'free',
+      pickupNote: note,
+      pin: String(Math.floor(1000 + Math.random() * 9000)),
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      var res = await fetch('/api/carpool/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqPayload)
+      });
+      if (res.ok) {
+        reqPayload = await res.json();
+      }
+    } catch (e) {}
+
+    carpoolRequests.unshift(reqPayload);
+    currentUser.name = pName;
+    currentUser.phone = pPhone;
+    saveLocalMirror();
+    closeRequestModal();
+    showToast('✅ Seat request sent (₹0 charged now)! Waiting for car owner approval.');
+    switchCarpoolTab('my');
+  };
+
+  window.payMatchFeeToUnlock = async function(reqId) {
+    var rq = carpoolRequests.find(function(item) { return item.id === reqId; });
+    if (!rq) return;
+    var feeDue = Math.max(0, Number(rq.matchFeeDue) || 0);
+    if (feeDue <= 0) {
+      await loadCarpoolData();
+      return;
+    }
+
+    var finalizeServerUnlock = async function(rzpResp) {
+      try {
+        var res = await fetch('/api/carpool/requests/' + encodeURIComponent(reqId) + '/pay-match-fee', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            razorpay_order_id: (rzpResp && rzpResp.razorpay_order_id) || '',
+            razorpay_payment_id: (rzpResp && rzpResp.razorpay_payment_id) || '',
+            razorpay_signature: (rzpResp && rzpResp.razorpay_signature) || ''
+          })
+        });
+        var data = await res.json().catch(function() { return {}; });
+        if (!res.ok) {
+          showToast(data.error || 'Could not confirm match fee payment.');
+          return;
+        }
+        await loadCarpoolData();
+        showToast('🔓 Match Fee ₹' + feeDue + ' paid! Car owner phone & Boarding PIN unlocked.');
+      } catch (e) {
+        showToast('Network error confirming match fee. Please try again.');
+      }
+    };
+
+    // Check if Razorpay live/test checkout is configured
+    var hasRazorpay = false;
+    if (window.RydealotRazorpay && typeof window.Razorpay !== 'undefined') {
+      try {
+        var pCfg = await window.RydealotRazorpay.fetchServerPaymentConfig();
+        var adminKey = '';
+        try { adminKey = (JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}').rzpKey || '').trim(); } catch (e) {}
+        if (pCfg.razorpayKeyId || adminKey || pCfg.ridesKeyId) hasRazorpay = true;
+      } catch (e) {}
+    }
+
+    openActionModal(
+      '🔓 Unlock Match Contact (₹' + feeDue + ')',
+      '<div style="background:#F0FDFA; border:1px solid #99F6E4; border-radius:10px; padding:10px; margin-bottom:10px;">' +
+        '<strong>' + escapeHtml(rq.route) + '</strong><br>' +
+        'Car Owner: <strong>' + escapeHtml(rq.driverName) + '</strong> (' + escapeHtml(rq.carModel) + ')<br>' +
+        'Platform Match Fee: <strong>₹' + feeDue + '</strong> (' + rq.seats + ' seat' + (rq.seats > 1 ? 's' : '') + ')' +
+      '</div>' +
+      '<div style="font-size:11.5px; color:#475569; line-height:1.45;">' +
+        '⚠️ <strong>Strictly Non-Refundable:</strong> Once paid and the car owner\'s phone number &amp; Boarding PIN are revealed, this ₹' + feeDue + ' contact-unlock fee cannot be refunded.<br>' +
+        '🛡️ Car owners who cancel confirmed rides receive a lower reliability score &amp; posting cooldown.<br>' +
+        '⛽ Fuel share (₹' + rq.totalShare + ') is paid directly to the car owner during the trip.' +
+      '</div>',
+      'Pay ₹' + feeDue + ' & Unlock',
+      'linear-gradient(135deg, #0D9488, #0F766E)',
+      function() {
+        if (hasRazorpay) {
+          window.RydealotRazorpay.openCheckout({
+            service: 'carpool',
+            requestId: reqId,
+            amountInr: feeDue,
+            name: 'Rydealot Carpool',
+            description: 'Seat Match Fee: ' + rq.route,
+            customerName: rq.passengerName,
+            customerPhone: rq.passengerPhone,
+            themeColor: '#0D9488',
+            onNotify: function(m) { showToast(m); },
+            onSuccess: function(resp) { finalizeServerUnlock(resp); },
+            onFailure: function() {}
+          });
+        } else {
+          finalizeServerUnlock({});
+        }
+      }
+    );
+  };
+
+  window.requestPassengerCancel = function(reqId) {
+    var rq = carpoolRequests.find(function(item) { return item.id === reqId; });
+    if (!rq) return;
+    if (rq.status === 'approved' && rq.matchFeeStatus === 'paid' && (Number(rq.matchFeePaid) || 0) > 0) {
+      openActionModal(
+        'Cancel Confirmed Seat?',
+        '<div style="background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; padding:10px; color:#991B1B;">' +
+          '⚠️ <strong>Match Fee Non-Refundable:</strong> Because the car owner already approved your seats and contact details were unlocked, your <strong>₹' + rq.matchFeePaid + '</strong> match fee will not be refunded.' +
+        '</div>',
+        'Yes, Cancel Seat',
+        'linear-gradient(135deg, #DC2626, #B91C1C)',
+        function() { updateRequestStatus(reqId, 'cancelled'); }
+      );
+      return;
+    }
+    updateRequestStatus(reqId, 'cancelled');
+  };
+
+  window.updateRequestStatus = async function(reqId, nextStatus) {
+    try {
+      var res = await fetch('/api/carpool/requests/' + encodeURIComponent(reqId), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      });
+      if (res.ok) {
+        var data = await res.json().catch(function() { return {}; });
+        await loadCarpoolData();
+        if (nextStatus === 'approved') {
+          var feeDue = (data.request && Number(data.request.matchFeeDue)) || 0;
+          showToast(feeDue > 0
+            ? ('✅ Seat approved! Passenger will pay ₹' + feeDue + ' match fee to unlock contact.')
+            : '✅ Seat approved! Boarding PIN shared.');
+        } else if (data.penaltyApplied) {
+          showToast('⚠️ Confirmed seat cancelled. ' + (carpoolConfig.cooldownHours || 24) + 'h cooldown applied & reliability score updated.');
+        } else {
+          showToast('Request marked ' + nextStatus + '.');
+        }
+        return;
+      }
+    } catch (e) {}
+
+    var rq = carpoolRequests.find(function(item) { return item.id === reqId; });
+    if (!rq) return;
+    var ride = carpoolRides.find(function(r) { return r.id === rq.rideId; });
+    if (nextStatus === 'approved' && rq.status !== 'approved') {
+      if (ride && ride.seatsLeft >= rq.seats) ride.seatsLeft -= rq.seats;
+      else { showToast('Not enough seats left.'); return; }
+    } else if ((nextStatus === 'cancelled' || nextStatus === 'declined') && rq.status === 'approved') {
+      if (ride) ride.seatsLeft = Math.min(ride.totalSeats, ride.seatsLeft + rq.seats);
+    }
+    rq.status = nextStatus;
+    saveLocalMirror();
+    renderFindRides();
+    renderMyCarpools();
+    showToast(nextStatus === 'approved' ? '✅ Seat approved!' : ('Request marked ' + nextStatus + '.'));
+  };
+
+  window.cancelPublishedRide = function(rideId) {
+    var ride = carpoolRides.find(function(r) { return r.id === rideId; });
+    if (!ride) return;
+    var approvedCount = carpoolRequests.filter(function(rq) { return rq.rideId === rideId && rq.status === 'approved'; }).length;
+
+    var doCancel = async function() {
+      var penaltyInfo = null;
+      try {
+        var res = await fetch('/api/carpool/rides/' + encodeURIComponent(rideId), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'cancelled' })
+        });
+        if (res.ok) {
+          var data = await res.json().catch(function() { return {}; });
+          penaltyInfo = data.penaltyApplied || null;
+        }
+      } catch (e) {}
+
+      await loadCarpoolData();
+      if (penaltyInfo) {
+        showToast('⚠️ Ride cancelled. ' + (carpoolConfig.cooldownHours || 24) + 'h posting cooldown applied (Reliability: ' + penaltyInfo.reliabilityScore + '%).');
+      } else {
+        showToast('Carpool ride cancelled.');
+      }
+    };
+
+    if (approvedCount > 0 && carpoolConfig.penaltyEnabled) {
+      openActionModal(
+        '⚠️ Confirmed Passenger Penalty Warning',
+        '<div style="background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; padding:10px; color:#991B1B; line-height:1.5;">' +
+          'You already confirmed <strong>' + approvedCount + ' passenger request(s)</strong> on <strong>' + escapeHtml(ride.from) + ' → ' + escapeHtml(ride.to) + '</strong>.<br><br>' +
+          'Cancelling now will:<br>' +
+          '• Deduct <strong>-' + (carpoolConfig.penaltyPoints || 20) + ' pts</strong> from your public reliability badge<br>' +
+          '• Place a <strong>' + (carpoolConfig.cooldownHours || 24) + '-hour posting cooldown</strong> on your account' +
+        '</div>',
+        'Cancel Ride Anyway',
+        'linear-gradient(135deg, #DC2626, #B91C1C)',
+        doCancel
+      );
+      return;
+    }
+
+    doCancel();
+  };
+
+  function renderMyCarpools() {
+    var reqBox = document.getElementById('cp-my-requests-list');
+    var pubBox = document.getElementById('cp-my-published-list');
+    if (!reqBox || !pubBox) return;
+
+    var myPhone = normalizePhone(currentUser.phone);
+    var myReqs = myPhone
+      ? carpoolRequests.filter(function(rq) { return normalizePhone(rq.passengerPhone) === myPhone; })
+      : carpoolRequests;
+
+    if (!myReqs.length) {
+      reqBox.innerHTML = '<div style="font-size:12px; color:#64748B; text-align:center; padding:12px;">You have not requested any carpool seats yet.</div>';
+    } else {
+      reqBox.innerHTML = myReqs.map(function(rq) {
+        var stColor = rq.status === 'approved' ? 'badge-teal' : (rq.status === 'pending' ? 'badge-amber' : 'badge-rose');
+        var needsUnlock = rq.status === 'approved' && (rq.contactLocked || (rq.matchFeeStatus === 'awaiting_payment' && (Number(rq.matchFeeDue) || 0) > 0));
+        var isUnlocked = rq.status === 'approved' && !needsUnlock;
+        var waMsg = encodeURIComponent('I am sharing a Rydealot Carpool ride: ' + rq.route + ' on ' + (rq.date || '') + ' ' + (rq.time || '') + '. Car: ' + (rq.carModel || '') + ' (' + (rq.carPlate || '') + '), Driver: ' + (rq.driverName || '') + ' (' + (rq.driverPhone || '') + ').');
+
+        var statusBody = '';
+        if (needsUnlock) {
+          statusBody =
+            '<div style="background:#FFFBEB; border:1.5px solid #FCD34D; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:7px;">' +
+              '<div style="font-size:12px; font-weight:800; color:#92400E;">🎉 Car Owner Approved Your Seat!</div>' +
+              '<div style="font-size:11px; color:#78350F; line-height:1.4;">Pay the <strong>₹' + (rq.matchFeeDue || 0) + ' Contact-Unlock Fee</strong> to reveal the car owner\'s phone number &amp; 4-digit Boarding PIN. <strong>Strictly non-refundable once unlocked.</strong></div>' +
+              '<button type="button" class="btn-primary" style="padding:9px; font-size:12px;" onclick="payMatchFeeToUnlock(\'' + escapeHtml(rq.id) + '\')">🔓 Pay ₹' + (rq.matchFeeDue || 0) + ' &amp; Unlock Contact</button>' +
+              '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA;" onclick="requestPassengerCancel(\'' + escapeHtml(rq.id) + '\')">Cancel Before Paying (₹0)</button>' +
+            '</div>';
+        } else if (isUnlocked) {
+          statusBody =
+            '<div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:9px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center;">' +
+              '<span style="font-size:11.5px; font-weight:800; color:#065F46;">🔐 Boarding PIN:</span>' +
+              '<strong style="font-family:\'IBM Plex Mono\',monospace; font-size:16px; letter-spacing:2px; color:#047857;">' + escapeHtml(rq.pin) + '</strong>' +
+            '</div>' +
+            (rq.matchFeeStatus === 'paid' && (Number(rq.matchFeePaid) || 0) > 0
+              ? '<div style="font-size:11px; color:#047857; font-weight:700;">✅ Match Fee Paid: ₹' + rq.matchFeePaid + ' • Contact Unlocked (Non-Refundable)</div>'
+              : '') +
+            '<div style="display:flex; gap:6px; flex-wrap:wrap;">' +
+              '<a href="tel:' + escapeHtml(rq.driverPhone) + '" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center;">📞 Call Driver</a>' +
+              '<a href="https://wa.me/?text=' + waMsg + '" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center; color:#15803D; border-color:#86EFAC; background:#F0FDF4;">📲 Share Trip</a>' +
+            '</div>' +
+            '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA; font-size:11px;" onclick="requestPassengerCancel(\'' + escapeHtml(rq.id) + '\')">Cancel My Seat</button>';
+        } else if (rq.status === 'pending') {
+          statusBody =
+            ((Number(rq.matchFeeDue) || 0) > 0
+              ? '<div style="font-size:11px; color:#0F766E;">💳 ₹0 charged now • ₹' + rq.matchFeeDue + ' contact-unlock fee due only after approval.</div>'
+              : '') +
+            '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA;" onclick="requestPassengerCancel(\'' + escapeHtml(rq.id) + '\')">Cancel Request</button>';
+        } else if (rq.matchFeeStatus === 'paid_non_refundable') {
+          statusBody =
+            '<div style="background:#FEF2F2; border:1px solid #FECACA; border-radius:9px; padding:8px 10px; font-size:11px; color:#991B1B;">' +
+              '⚠️ ' + escapeHtml(rq.refundNote || 'Contact-unlock fee is non-refundable once driver phone & PIN are revealed.') +
+            '</div>';
+        }
+
+        return '<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:11px; display:flex; flex-direction:column; gap:7px;">' +
+          '<div style="display:flex; justify-content:space-between; align-items:center;">' +
+            '<strong style="font-size:13px;">' + escapeHtml(rq.route) + '</strong>' +
+            '<span class="badge ' + stColor + '">' + escapeHtml(String(rq.status).replace(/_/g, ' ').toUpperCase()) + '</span>' +
+          '</div>' +
+          '<div style="font-size:11.5px; color:#475569;">📅 ' + escapeHtml(rq.date || '') + ' ' + escapeHtml(rq.time || '') + ' • ' + rq.seats + ' seat(s) • <strong>₹' + rq.totalShare + '</strong> fuel share</div>' +
+          '<div style="font-size:11.5px; color:#334155;">🚗 ' + escapeHtml(rq.driverName) + ' • ' + escapeHtml(rq.carModel) + ' (' + escapeHtml(rq.carPlate) + ')</div>' +
+          statusBody +
+        '</div>';
+      }).join('');
+    }
+
+    var myRides = myPhone
+      ? carpoolRides.filter(function(r) { return normalizePhone(r.driverPhone) === myPhone; })
+      : carpoolRides;
+
+    if (!myRides.length) {
+      pubBox.innerHTML = '<div style="font-size:12px; color:#64748B; text-align:center; padding:12px;">No published carpool rides yet. Tap "Offer Ride" to share empty seats.</div>';
+    } else {
+      pubBox.innerHTML = myRides.map(function(r) {
+        var incoming = carpoolRequests.filter(function(rq) { return rq.rideId === r.id; });
+        var reqHtml = incoming.length
+          ? incoming.map(function(rq) {
+              var stColor = rq.status === 'approved' ? 'badge-teal' : (rq.status === 'pending' ? 'badge-amber' : 'badge-rose');
+              var waitingFee = rq.status === 'approved' && (rq.contactLocked || (rq.matchFeeStatus === 'awaiting_payment' && (Number(rq.matchFeeDue) || 0) > 0));
+              var approvedLine = waitingFee
+                ? '<div style="font-size:11px; color:#B45309; font-weight:700;">⏳ Approved — Waiting for passenger to pay ₹' + (rq.matchFeeDue || 0) + ' match fee to unlock Phone &amp; PIN</div>'
+                : '<div style="font-size:11px; color:#047857; font-weight:700;">✅ Confirmed • Boarding PIN: <strong>' + escapeHtml(rq.pin) + '</strong> • <a href="tel:' + escapeHtml(rq.passengerPhone) + '" style="color:#0D9488;">Call Passenger</a></div>';
+
+              return '<div style="background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; padding:9px; margin-top:6px; display:flex; flex-direction:column; gap:6px;">' +
+                '<div style="display:flex; justify-content:space-between; align-items:center;">' +
+                  '<span style="font-size:12px; font-weight:800;">👤 ' + escapeHtml(rq.passengerName) + ' (' + rq.seats + ' seat' + (rq.seats > 1 ? 's' : '') + ')</span>' +
+                  '<span class="badge ' + stColor + '">' + escapeHtml(String(rq.status).replace(/_/g, ' ').toUpperCase()) + '</span>' +
+                '</div>' +
+                '<div style="font-size:11px; color:#475569;">' + (waitingFee ? '🔒 Contact unlocks after match fee' : ('📞 ' + escapeHtml(rq.passengerPhone))) + (rq.pickupNote ? (' • 💬 ' + escapeHtml(rq.pickupNote)) : '') + '</div>' +
+                (rq.status === 'pending'
+                  ? '<div style="display:flex; gap:6px;">' +
+                      '<button type="button" class="btn-primary" style="padding:7px; font-size:11.5px; flex:1;" onclick="updateRequestStatus(\'' + escapeHtml(rq.id) + '\', \'approved\')">✅ Approve Seat</button>' +
+                      '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA; flex:1;" onclick="updateRequestStatus(\'' + escapeHtml(rq.id) + '\', \'declined\')">✕ Decline</button>' +
+                    '</div>'
+                  : (rq.status === 'approved' ? approvedLine : '')) +
+              '</div>';
+            }).join('')
+          : '<div style="font-size:11px; color:#64748B; margin-top:4px;">No passenger requests yet for this ride.</div>';
+
+        var score = typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100;
+        return '<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:11px;">' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">' +
+            '<strong style="font-size:13px;">' + escapeHtml(r.from) + ' → ' + escapeHtml(r.to) + '</strong>' +
+            '<span class="badge ' + (r.status === 'active' ? 'badge-teal' : 'badge-rose') + '">' + escapeHtml(String(r.status).toUpperCase()) + '</span>' +
+          '</div>' +
+          '<div style="font-size:11.5px; color:#475569; margin-top:2px;">📅 ' + escapeHtml(r.date) + ' ' + escapeHtml(r.time) + ' • ' + r.seatsLeft + '/' + r.totalSeats + ' seats open • ₹' + r.pricePerSeat + '/seat • 🛡️ ' + score + '%</div>' +
+          reqHtml +
+          (r.status === 'active'
+            ? '<button type="button" class="btn-secondary" style="margin-top:8px; width:100%; color:#B91C1C; border-color:#FECACA;" onclick="cancelPublishedRide(\'' + escapeHtml(r.id) + '\')">Cancel This Ride</button>'
+            : '') +
+        '</div>';
+      }).join('');
+    }
+  }
+
+  var offerPhoneEl = document.getElementById('cp-offer-phone');
+  if (offerPhoneEl) {
+    offerPhoneEl.addEventListener('input', updateDriverCooldownBanner);
+  }
+
+  window.addEventListener('storage', function(e) {
+    if (e.key === 'rydealot_services_config') checkCarpoolAdminSwitch();
+    if (e.key === 'rydealot_carpool_config') {
+      loadUserAndConfig();
+      renderFindRides();
+      renderMyCarpools();
+    }
+  });
+
+  loadUserAndConfig();
+  checkCarpoolAdminSwitch();
+  loadCarpoolData();
+})();
+</script>
+</body>
+</html>

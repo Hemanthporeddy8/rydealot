@@ -9,12 +9,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-  <script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-  <script src="supermaps-adapter.js"></script>
+  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+  <link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+  <script src="supermaps/vendor/maplibre-gl.js"></script>
+  <script src="supermaps/vendor/pmtiles.js"></script>
+  <script src="supermaps/vendor/basemaps.js"></script>
+  <script src="supermaps-adapter.js?v=6"></script>
   <!-- Instant Offline Guard: Prevents page flash when offline -->
   <script>
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -354,7 +354,9 @@
 
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_URL = CLOUDFLARE_D1_WORKER;
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
   var activeTrackId = null;
@@ -576,7 +578,7 @@
     // Draw route line with Multi-Provider Failover
     var rCoords = pLng + ',' + pLat + ';' + dLng + ',' + dLat;
     var rEndpoints = [
-      'https://rydealot-supermaps-api.rydealotmaps.workers.dev/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson',
+      ((typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname)) ? (window.location.origin + '/api/supermaps') : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev') + '/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson',
       'https://routing.openstreetmap.de/routed-car/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson',
       'https://router.project-osrm.org/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson'
     ];

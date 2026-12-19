@@ -7,12 +7,39 @@
 (function(window) {
   'use strict';
 
-  var SUPERMAPS_PMTILES_URL = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/pmtiles/india.pmtiles';
+  var SUPERMAPS_USE_PROXY = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname));
+  var SUPERMAPS_API_BASE = SUPERMAPS_USE_PROXY
+    ? (window.location.origin + '/api/supermaps')
+    : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
+  var SUPERMAPS_PMTILES_URL = SUPERMAPS_API_BASE + '/api/v1/pmtiles/india.pmtiles';
+  var SUPERMAPS_VECTOR_TILES_URL = SUPERMAPS_USE_PROXY
+    ? 'supermaps://vector/{z}/{x}/{y}.pbf'
+    : '';
 
-  // 1. Initialize PMTiles Protocol once
+  // 1. Initialize Supermaps Main-Thread & PMTiles Protocols once
   var _protocolInitialized = false;
   function initProtocol() {
     if (_protocolInitialized) return;
+    if (typeof maplibregl !== 'undefined' && typeof maplibregl.addProtocol === 'function') {
+      try {
+        maplibregl.addProtocol('supermaps', async function(params, abortController) {
+          var relPath = params.url.replace(/^supermaps:\/\//, '');
+          var tileUrl = SUPERMAPS_API_BASE + '/' + relPath;
+          var res = await fetch(tileUrl, {
+            credentials: 'same-origin',
+            signal: abortController ? abortController.signal : undefined
+          });
+          if (res.status === 204 || res.status === 404) {
+            return { data: new ArrayBuffer(0) };
+          }
+          if (!res.ok) {
+            throw new Error('Tile HTTP ' + res.status);
+          }
+          var data = await res.arrayBuffer();
+          return { data: data };
+        });
+      } catch (e) {}
+    }
     if (typeof pmtiles !== 'undefined' && typeof maplibregl !== 'undefined') {
       try {
         var protocol = new pmtiles.Protocol();
@@ -69,15 +96,24 @@
       ];
     }
 
+    var assetOrigin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '';
     return {
       version: 8,
-      glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-      sprite: 'https://protomaps.github.io/basemaps-assets/sprites/v4/' + (isDark ? 'dark' : 'light'),
+      glyphs: assetOrigin + '/supermaps/vendor/fonts/{fontstack}/{range}.pbf',
+      sprite: assetOrigin + '/supermaps/vendor/sprites/v4/' + (isDark ? 'dark' : 'light'),
       sources: {
-        protomaps: {
-          type: 'vector',
-          url: 'pmtiles://' + SUPERMAPS_PMTILES_URL
-        }
+        protomaps: SUPERMAPS_USE_PROXY
+          ? {
+              type: 'vector',
+              tiles: [SUPERMAPS_VECTOR_TILES_URL],
+              minzoom: 0,
+              maxzoom: 14,
+              bounds: [68.1, 7.9, 97.4, 35.5]
+            }
+          : {
+              type: 'vector',
+              url: 'pmtiles://' + SUPERMAPS_PMTILES_URL
+            }
       },
       layers: layers
     };
@@ -203,7 +239,7 @@
 
     var self = this;
     var newStyle = getSupermapsVectorStyle(theme);
-    this._map.setStyle(newStyle);
+    this._map.setStyle(newStyle, { diff: false });
 
     // Re-add active polylines when new style completes loading
     this._map.once('style.load', function() {

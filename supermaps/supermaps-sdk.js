@@ -19,7 +19,10 @@
   class SupermapsSDK {
     constructor(options = {}) {
       this.apiKey = options.apiKey || 'smp_live_public';
-      this.endpoint = (options.endpoint || 'https://rydealot-supermaps-api.rydealotmaps.workers.dev').replace(/\/+$/, '');
+      const defaultEndpoint = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+        ? `${window.location.origin}/api/supermaps`
+        : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
+      this.endpoint = (options.endpoint || defaultEndpoint).replace(/\/+$/, '');
       this.appName = options.appName || 'rydealot';
       this.isRecording = false;
       this.recordedBreadcrumbs = [];

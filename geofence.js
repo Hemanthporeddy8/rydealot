@@ -6,7 +6,9 @@
   'use strict';
 
   var STORAGE_KEY = 'rydealot_geofence_config';
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_URL = CLOUDFLARE_D1_WORKER;
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
 
@@ -119,25 +121,13 @@
     try {
       var remoteData = null;
 
-      // 1. Plan B Cloudflare D1 Worker (High reliability edge gateway)
+      // Plan B Cloudflare D1 Worker (proxied same-origin on Express for reliable delivery)
       try {
         var d1Res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/platform_services?id=eq.geofence');
         if (d1Res.ok) {
           remoteData = await d1Res.json();
         }
       } catch(e) {}
-
-      // 2. If D1 didn't return, fallback to Supabase Plan A
-      if (!remoteData || !remoteData.length) {
-        try {
-          var sbRes = await fetch(SUPABASE_URL + '/rest/v1/platform_services?id=eq.geofence', {
-            headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }
-          });
-          if (sbRes.ok) {
-            remoteData = await sbRes.json();
-          }
-        } catch(e) {}
-      }
 
       if (remoteData && remoteData[0]) {
         var row = remoteData[0];

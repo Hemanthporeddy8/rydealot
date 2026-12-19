@@ -10,7 +10,9 @@
   // Master Configuration (Easily switchable for standalone Captain App extraction)
   var CONFIG = {
     // 1. Cloudflare Edge RAM Gateway (Sub-20ms memory broadcast, 0 D1 writes)
-    edgeApiUrl: 'https://rydealot-api.rydealotoffical.workers.dev',
+    edgeApiUrl: (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+      ? (window.location.origin + '/api/d1')
+      : 'https://rydealot-api.rydealotoffical.workers.dev',
     edgeWsUrl: 'wss://rydealot-api.rydealotoffical.workers.dev',
 
     // 2. Telemetry Dynamics & Battery Safeguards

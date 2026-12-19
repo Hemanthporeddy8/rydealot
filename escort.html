@@ -10,6 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="razorpay-helper.js"></script>
   <style>
     :root {
       --bg: #07090e;
@@ -494,9 +496,41 @@
         </div>
       </div>
 
+      <!-- Payment Method Selector -->
+      <div style="background:var(--card); border:1px solid var(--card-border); border-radius:16px; padding:12px 14px; margin-bottom:14px;">
+        <div style="font-size:0.72rem; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.6px; margin-bottom:8px;">
+          💳 Guardian Payment Method
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" id="escort-pay-razorpay" onclick="selectEscortPayment('razorpay')" style="padding:9px 10px; border-radius:10px; font-size:0.78rem; font-weight:800; border:1.5px solid var(--cyan); background:var(--cyan-glow); color:#e0f2fe; cursor:pointer;">
+            ⚡ Razorpay Online
+          </button>
+          <button type="button" id="escort-pay-ride" onclick="selectEscortPayment('ride_fare')" style="padding:9px 10px; border-radius:10px; font-size:0.78rem; font-weight:700; border:1px solid var(--card-border); background:#090d16; color:var(--text-muted); cursor:pointer;">
+            🚕 Add to Ride Fare
+          </button>
+        </div>
+        <div id="escort-pay-desc" style="font-size:0.75rem; color:#7dd3fc; margin-top:8px; font-weight:600;">
+          ⚡ Instant shield activation via Razorpay UPI / Cards (₹29).
+        </div>
+      </div>
+
+      <!-- Active Guardian Confirmation Card (Hidden until activated) -->
+      <div id="escort-active-banner" style="display:none; background:rgba(16,185,129,0.12); border:1.5px solid var(--emerald); border-radius:16px; padding:14px; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+          <span style="font-size:0.85rem; font-weight:900; color:#34d399;">🛡️ Night Safety Guardian Active</span>
+          <span id="escort-active-ref" style="font-family:'IBM Plex Mono',monospace; font-size:0.7rem; background:rgba(6,182,212,0.18); color:#67e8f9; padding:2px 8px; border-radius:99px;">ACTIVE</span>
+        </div>
+        <div id="escort-active-summary" style="font-size:0.78rem; color:#e2e8f0; line-height:1.45;">
+          Plan 1 (AI Ride Observer) activated.
+        </div>
+        <div style="font-size:0.72rem; color:#94a3b8; margin-top:6px;">
+          • Fuel status pre-verified (Zero mid-trip stops) • 50m corridor route observation active
+        </div>
+      </div>
+
       <!-- Activate Button -->
-      <button type="button" class="btn-activate-guardian" onclick="activateNightGuardian()">
-        <span>🛡️ Activate Night Safety Guardian</span>
+      <button type="button" id="btn-activate-escort" class="btn-activate-guardian" onclick="activateNightGuardian()">
+        <span id="escort-activate-label">⚡ Pay ₹29 via Razorpay &amp; Activate Plan 1</span>
       </button>
 
       <!-- Link to Standby Escort Captain App -->
@@ -513,6 +547,64 @@
 
   <script>
     let activePlan = 'awake'; // 'awake' (₹29) or 'vip' (₹49)
+    let escortPaymentMethod = 'razorpay'; // 'razorpay' | 'ride_fare'
+    let escortToastTimer = null;
+
+    function getActivePlanMeta() {
+      if (activePlan === 'vip') {
+        return { id: 'vip', label: 'Plan 2 (AI + Standby Rider)', shortLabel: 'Plan 2', price: 49 };
+      }
+      return { id: 'awake', label: 'Plan 1 (AI Ride Observer)', shortLabel: 'Plan 1', price: 29 };
+    }
+
+    function showEscortToast(msg) {
+      let toast = document.getElementById('escort-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'escort-toast';
+        toast.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#0f172a; color:#f8fafc; border:1px solid #334155; padding:11px 18px; border-radius:14px; font-size:12.5px; font-weight:700; box-shadow:0 12px 30px rgba(0,0,0,0.45); z-index:9999; max-width:90vw; text-align:center; transition:opacity 0.2s;';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      toast.style.opacity = '1';
+      if (escortToastTimer) clearTimeout(escortToastTimer);
+      escortToastTimer = setTimeout(function() {
+        toast.style.opacity = '0';
+        setTimeout(function() { toast.style.display = 'none'; }, 220);
+      }, 3200);
+    }
+
+    function updateEscortPaymentUI() {
+      const meta = getActivePlanMeta();
+      const btnRzp = document.getElementById('escort-pay-razorpay');
+      const btnRide = document.getElementById('escort-pay-ride');
+      const desc = document.getElementById('escort-pay-desc');
+      const ctaLabel = document.getElementById('escort-activate-label');
+
+      if (escortPaymentMethod === 'razorpay') {
+        if (btnRzp) { btnRzp.style.borderColor = 'var(--cyan)'; btnRzp.style.background = 'var(--cyan-glow)'; btnRzp.style.color = '#e0f2fe'; }
+        if (btnRide) { btnRide.style.borderColor = 'var(--card-border)'; btnRide.style.background = '#090d16'; btnRide.style.color = 'var(--text-muted)'; }
+        if (desc) {
+          desc.style.color = '#7dd3fc';
+          desc.textContent = '⚡ Instant shield activation via Razorpay UPI / Cards (₹' + meta.price + ').';
+        }
+        if (ctaLabel) ctaLabel.textContent = '⚡ Pay ₹' + meta.price + ' via Razorpay & Activate ' + meta.shortLabel;
+      } else {
+        if (btnRide) { btnRide.style.borderColor = 'var(--gold)'; btnRide.style.background = 'var(--gold-glow)'; btnRide.style.color = '#fef3c7'; }
+        if (btnRzp) { btnRzp.style.borderColor = 'var(--card-border)'; btnRzp.style.background = '#090d16'; btnRzp.style.color = 'var(--text-muted)'; }
+        if (desc) {
+          desc.style.color = '#fcd34d';
+          desc.textContent = '🚕 ₹' + meta.price + ' Guardian fee will be added to your active ride fare.';
+        }
+        if (ctaLabel) ctaLabel.textContent = '🛡️ Activate ' + meta.shortLabel + ' • Add ₹' + meta.price + ' to Ride Fare';
+      }
+    }
+
+    function selectEscortPayment(method) {
+      escortPaymentMethod = method === 'ride_fare' ? 'ride_fare' : 'razorpay';
+      updateEscortPaymentUI();
+    }
 
     function selectGuardianPlan(plan) {
       activePlan = plan;
@@ -521,10 +613,15 @@
       document.getElementById('sim-plan-badge').textContent = plan === 'awake' ? 'Plan 1 Active' : 'Plan 2 Active';
       
       const screen = document.getElementById('sim-screen-output');
-      screen.innerHTML = `
-        <div class="sim-status-active">🟢 Switched to ${plan === 'awake' ? 'Plan 1 (AI Observer)' : 'Plan 2 (AI + Standby Rider)'}</div>
-        <div>Ready to observe cab route and detect anomalies locally.</div>
-      `;
+      screen.textContent = '';
+      const line1 = document.createElement('div');
+      line1.className = 'sim-status-active';
+      line1.textContent = '🟢 Switched to ' + (plan === 'awake' ? 'Plan 1 (AI Observer)' : 'Plan 2 (AI + Standby Rider)');
+      const line2 = document.createElement('div');
+      line2.textContent = 'Ready to observe cab route and detect anomalies locally.';
+      screen.appendChild(line1);
+      screen.appendChild(line2);
+      updateEscortPaymentUI();
     }
 
     function simulateScenario(type) {
@@ -586,10 +683,81 @@
       }
     }
 
-    function activateNightGuardian() {
-      const planName = activePlan === 'awake' ? 'Plan 1 (AI Ride Observer - ₹29)' : 'Plan 2 (AI + Standby Rider Dispatch - ₹49)';
-      alert(`🛡️ Rydealot Night Safety Guardian Activated!\n\nSelected: ${planName}\n\n• Fuel status pre-verified (Zero mid-trip stops)\n• 50m corridor tracking active on driver phone for ₹0 server bill.`);
+    function completeEscortActivation(meta, payMethod, payId) {
+      const record = {
+        plan: meta.id,
+        label: meta.label,
+        price: meta.price,
+        paymentMethod: payMethod,
+        paymentId: payId || null,
+        activatedAt: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem('rydealot_active_escort_plan', JSON.stringify(record));
+      } catch (e) {}
+
+      const banner = document.getElementById('escort-active-banner');
+      const refEl = document.getElementById('escort-active-ref');
+      const summaryEl = document.getElementById('escort-active-summary');
+      if (refEl) {
+        refEl.textContent = payId ? ('PAID • ' + payId.slice(0, 12)) : 'BILLED WITH RIDE';
+      }
+      if (summaryEl) {
+        summaryEl.textContent = meta.label + ' (₹' + meta.price + ') is now armed for your night ride.';
+      }
+      if (banner) {
+        banner.style.display = 'block';
+        banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      showEscortToast('🛡️ ' + meta.shortLabel + ' Night Safety Guardian Activated!');
     }
+
+    function activateNightGuardian() {
+      const meta = getActivePlanMeta();
+
+      if (escortPaymentMethod === 'razorpay') {
+        const btn = document.getElementById('btn-activate-escort');
+        const label = document.getElementById('escort-activate-label');
+        if (btn) btn.disabled = true;
+        if (label) label.textContent = '⚡ Opening Razorpay Checkout...';
+
+        let sess = {};
+        try { sess = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}'); } catch (e) {}
+
+        if (!window.RydealotRazorpay) {
+          if (btn) btn.disabled = false;
+          updateEscortPaymentUI();
+          showEscortToast('Payment helper unavailable. Switch to Add to Ride Fare or refresh.');
+          return;
+        }
+
+        window.RydealotRazorpay.openCheckout({
+          service: 'escort',
+          amountInr: meta.price,
+          name: 'Rydealot Night Safety Guardian',
+          description: meta.label,
+          customerName: sess.name || 'Rydealot Passenger',
+          customerPhone: sess.phone || '',
+          themeColor: '#06B6D4',
+          onSuccess: function(response) {
+            if (btn) btn.disabled = false;
+            updateEscortPaymentUI();
+            const payId = (response && response.razorpay_payment_id) ? response.razorpay_payment_id : ('RZP_ESC_' + Date.now());
+            completeEscortActivation(meta, 'razorpay', payId);
+          },
+          onFailure: function() {
+            if (btn) btn.disabled = false;
+            updateEscortPaymentUI();
+          },
+          onNotify: function(msg) { showEscortToast(msg); }
+        });
+        return;
+      }
+
+      completeEscortActivation(meta, 'ride_fare', null);
+    }
+
+    updateEscortPaymentUI();
   </script>
 </body>
 </html>

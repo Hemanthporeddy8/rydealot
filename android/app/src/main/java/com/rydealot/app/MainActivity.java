@@ -23,11 +23,16 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest;
+import com.google.android.gms.auth.api.identity.Identity;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.google.android.gms.auth.api.signin.GoogleSignInClient;
@@ -54,6 +59,33 @@ public class MainActivity extends AppCompatActivity {
     private String pendingGeoOrigin;
     private PermissionRequest pendingMediaRequest;
     private long backPressedTime = 0;
+
+    private final ActivityResultLauncher<IntentSenderRequest> phoneHintLauncher =
+        registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            result -> {
+                try {
+                    String phoneNumber = Identity.getSignInClient(MainActivity.this)
+                            .getPhoneNumberFromIntent(result.getData());
+                    if (phoneNumber != null && !phoneNumber.isEmpty() && webView != null) {
+                        JSONObject obj = new JSONObject();
+                        obj.put("phone", phoneNumber);
+                        final String js = "if(window.handleNativePhoneHintResult){window.handleNativePhoneHintResult(" + obj.toString() + ");}";
+                        webView.post(() -> webView.evaluateJavascript(js, null));
+                    } else if (webView != null) {
+                        webView.post(() -> webView.evaluateJavascript("if(window.handleNativePhoneHintFallback){window.handleNativePhoneHintFallback('empty');}", null));
+                    }
+                } catch (Exception e) {
+                    if (webView != null) {
+                        final String reason = (e instanceof ApiException)
+                                ? String.valueOf(((ApiException) e).getStatusCode())
+                                : "cancelled";
+                        final String jsErr = "if(window.handleNativePhoneHintFallback){window.handleNativePhoneHintFallback(" + JSONObject.quote(reason) + ");}";
+                        webView.post(() -> webView.evaluateJavascript(jsErr, null));
+                    }
+                }
+            }
+        );
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -351,6 +383,31 @@ public class MainActivity extends AppCompatActivity {
                     Intent signInIntent = googleSignInClient.getSignInIntent();
                     startActivityForResult(signInIntent, RC_GOOGLE_SIGN_IN);
                 });
+            });
+        }
+
+        @JavascriptInterface
+        public void startPhoneNumberHint() {
+            runOnUiThread(() -> {
+                GetPhoneNumberHintIntentRequest request = GetPhoneNumberHintIntentRequest.builder().build();
+                Identity.getSignInClient(MainActivity.this)
+                    .getPhoneNumberHintIntent(request)
+                    .addOnSuccessListener(pendingIntent -> {
+                        try {
+                            phoneHintLauncher.launch(
+                                new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build()
+                            );
+                        } catch (Exception e) {
+                            if (webView != null) {
+                                webView.post(() -> webView.evaluateJavascript("if(window.handleNativePhoneHintFallback){window.handleNativePhoneHintFallback('launch_error');}", null));
+                            }
+                        }
+                    })
+                    .addOnFailureListener(e -> {
+                        if (webView != null) {
+                            webView.post(() -> webView.evaluateJavascript("if(window.handleNativePhoneHintFallback){window.handleNativePhoneHintFallback('unavailable');}", null));
+                        }
+                    });
             });
         }
     }

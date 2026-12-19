@@ -3,12 +3,19 @@
 // Powered by Self-Hosted india.pmtiles (2.42 GB) • Zero OpenStreetMap
 // =========================================================================
 
+const SUPERMAPS_USE_PROXY = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname));
+const SUPERMAPS_API_BASE = SUPERMAPS_USE_PROXY
+  ? `${window.location.origin}/api/supermaps`
+  : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
+
 const CONFIG = {
   // Proprietary Vector Archive Streamed via Supermaps Edge Proxy (Zero CORS / Zero D1 writes)
-  PMTILES_SOURCE: 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/pmtiles/india.pmtiles',
-  D1_WORKER: 'https://rydealot-supermaps-api.rydealotmaps.workers.dev',
-  OSRM_ROUTING: 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/route/v1/driving/',
-  DEFAULT_LNG_LAT: [78.4867, 17.3850], // Hyderabad [lng, lat]
+  PMTILES_SOURCE: `${SUPERMAPS_API_BASE}/api/v1/pmtiles/india.pmtiles`,
+  VECTOR_TILES_URL: 'supermaps://vector/{z}/{x}/{y}.pbf',
+  D1_WORKER: SUPERMAPS_API_BASE,
+  OSRM_ROUTING: `${SUPERMAPS_API_BASE}/route/v1/driving/`,
+  DEFAULT_LNG_LAT: [78.4867, 17.3850], // Hyderabad fallback only when no saved/IP/GPS location exists
+  INDIA_OVERVIEW_LNG_LAT: [78.9629, 20.5937], // Wide India center before first location lock
   INDIA_BOUNDS: [
     [68.1, 7.9],  // Southwest [lng, lat]
     [97.4, 35.5]  // Northeast [lng, lat]
@@ -18,22 +25,27 @@ const CONFIG = {
 
 // --- PROGRAMMATIC AUTO-UPDATE & STALE CACHE EVAPORATOR ---
 // Ensures mobile phones & desktop browsers automatically discard old code with ZERO user friction.
-const SUPERMAPS_BUILD = 'v3.6.0';
-(function runAutoUpdater() {
+const SUPERMAPS_BUILD = 'v4.0';
+(async function runAutoUpdater() {
   try {
     const cachedBuild = localStorage.getItem('supermaps_build_version');
     if (cachedBuild && cachedBuild !== SUPERMAPS_BUILD) {
       console.log(`[Supermaps Auto-Updater] New build detected: ${SUPERMAPS_BUILD} (was ${cachedBuild}). Refreshing...`);
       localStorage.setItem('supermaps_build_version', SUPERMAPS_BUILD);
+      const cleanupTasks = [];
       if ('caches' in window) {
-        caches.keys().then(names => Promise.all(names.map(n => caches.delete(n)))).catch(() => {});
+        cleanupTasks.push(
+          caches.keys().then(names => Promise.all(names.map(n => caches.delete(n)))).catch(() => {})
+        );
       }
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(regs => {
-          regs.forEach(r => r.unregister());
-        }).catch(() => {});
+        cleanupTasks.push(
+          navigator.serviceWorker.getRegistrations().then(regs =>
+            Promise.all(regs.map(r => r.unregister().catch(() => {})))
+          ).catch(() => {})
+        );
       }
-      // Instant reload to load fresh scripts
+      await Promise.all(cleanupTasks);
       window.location.reload();
       return;
     }
@@ -46,10 +58,14 @@ let map = null;
 let userMarker = null;
 let destMarker = null;
 let currentHeading = 0;
-let userLngLat = CONFIG.DEFAULT_LNG_LAT;
+let userLngLat = null;
 let hasRealGpsLock = false;
+let hasSavedLastLocation = false;
+let isApproximateLocation = false;
+let lastLocationCityLabel = '';
 let isNavigating = false;
 let tapToSelectMode = false;
+let tapToSetMyLocationMode = false;
 let mainGpsWatchId = null;
 let userInteractedWithMap = false;
 let hasDoorstepCentered = false;
@@ -75,122 +91,145 @@ let _selectedFeedbackRating = 5;
 let _currentDestinationFeedbackMeta = null;
 
 // ── THEME DEFINITIONS ──────────────────────────────────────────────────────────
-// Official Protomaps flavor palettes. Guaranteed 100% valid MapLibre layers with zero validation errors.
+// Curated 2-theme system (Dark & Light) using full Protomaps v5 flavor tokens.
 const THEMES = {
-  gold: {
-    key: 'gold',
-    name: 'Rydealot Gold',
+  dark: {
+    key: 'dark',
+    name: 'Dark Mode',
     badge: 'DEFAULT',
-    description: 'Signature black & gold. Your brand, your map.',
+    description: 'Crisp midnight slate, rich roads & high-contrast night navigation.',
     isDark: true,
     flavor: (bm) => Object.assign({}, bm.DARK, {
-      background: '#0a0b0e',
-      earth: '#0e1017',
-      water: '#101622',
-      park_a: '#0f1712',
-      buildings: '#151821',
+      background: '#11161f',
+      earth: '#171d28',
+      water: '#0e2a47',
+      park_a: '#1a3529',
+      park_b: '#1f3f31',
+      wood_a: '#173025',
+      wood_b: '#1c382c',
+      scrub_a: '#1b3128',
+      scrub_b: '#20382e',
+      hospital: '#2d1f2d',
+      school: '#222b3d',
+      industrial: '#1c2330',
+      pedestrian: '#232c3d',
+      aerodrome: '#1b2434',
+      runway: '#334155',
+      buildings: '#334155',
+      pier: '#243044',
+      boundaries: '#64748b',
+      railway: '#475569',
+      other: '#3d4e66',
+      minor_service: '#3d4e66',
+      minor_service_casing: '#0e131b',
+      minor_a: '#526582',
+      minor_b: '#465873',
+      minor_casing: '#0e131b',
+      link: '#f59e0b',
+      link_casing: '#451a03',
+      major: '#6d87ab',
+      major_casing_early: '#0f172a',
+      major_casing_late: '#0f172a',
       highway: '#f59e0b',
-      major: '#d97706',
-      minor: '#452a0a',
-      link: '#b45309',
-      roads_label_major: '#fef3c7',
-      roads_label_minor: '#fde68a'
+      highway_casing_early: '#78350f',
+      highway_casing_late: '#78350f',
+      tunnel_minor: '#2d3b4e',
+      tunnel_major: '#475569',
+      tunnel_highway: '#b45309',
+      bridges_other: '#465873',
+      bridges_minor: '#586f8f',
+      bridges_link: '#fbbf24',
+      bridges_major: '#7a95ba',
+      bridges_highway: '#fcd34d',
+      bridges_highway_casing: '#92400e',
+      bridges_major_casing: '#0f172a',
+      roads_label_major: '#ffffff',
+      roads_label_major_halo: '#0b0f17',
+      roads_label_minor: '#e2e8f0',
+      roads_label_minor_halo: '#0b0f17',
+      city_label: '#ffffff',
+      city_label_halo: '#090d14',
+      subplace_label: '#f1f5f9',
+      subplace_label_halo: '#090d14',
+      state_label: '#cbd5e1',
+      state_label_halo: '#090d14',
+      country_label: '#e2e8f0',
+      ocean_label: '#7dd3fc',
+      address_label: '#cbd5e1',
+      address_label_halo: '#0b0f17'
     })
   },
 
-  autonight: {
-    key: 'autonight',
-    name: 'Auto Night',
-    badge: 'RIDER MODE',
-    description: 'Max contrast for bike/auto night riding.',
-    isDark: true,
-    flavor: (bm) => Object.assign({}, bm.DARK, {
-      background: '#000000',
-      earth: '#030303',
-      water: '#000814',
-      park_a: '#000803',
-      buildings: '#0a0a0a',
-      highway: '#f97316',
-      major: '#fbbf24',
-      minor: '#3d1d03',
-      link: '#ea580c',
-      roads_label_major: '#fff7ed',
-      roads_label_minor: '#fed7aa'
-    })
-  },
-
-  neon: {
-    key: 'neon',
-    name: 'Neon Bazaar',
-    badge: 'FESTIVAL',
-    description: 'Electric neon lights. Like a night bazaar from above.',
-    isDark: true,
-    flavor: (bm) => Object.assign({}, bm.DARK, {
-      background: '#05020c',
-      earth: '#090514',
-      water: '#05001f',
-      park_a: '#05140b',
-      buildings: '#120b24',
-      highway: '#a855f7',
-      major: '#ec4899',
-      minor: '#3b074d',
-      link: '#9333ea',
-      roads_label_major: '#fdf2f8',
-      roads_label_minor: '#f0abfc'
-    })
-  },
-
-  chai: {
-    key: 'chai',
-    name: 'Chai Tapri',
-    badge: 'WARM',
-    description: 'Earthy & warm. Like a chai stall hand-drawn board.',
+  light: {
+    key: 'light',
+    name: 'Light Mode',
+    badge: 'DAYLIGHT',
+    description: 'Clean daylight clarity for bright sun & daytime driving.',
     isDark: false,
     flavor: (bm) => Object.assign({}, bm.LIGHT, {
-      background: '#f4ede2',
-      earth: '#fbf8f3',
-      water: '#c2d5e3',
-      park_a: '#dbe8d3',
-      buildings: '#eae1d3',
-      highway: '#8b2500',
-      major: '#c2440e',
-      minor: '#ddb896',
-      link: '#b85c20',
-      roads_label_major: '#431407',
-      roads_label_minor: '#7c2d12'
-    })
-  },
-
-  heritage: {
-    key: 'heritage',
-    name: 'Heritage',
-    badge: 'VINTAGE',
-    description: 'Old Survey of India parchment style. Classic & unique.',
-    isDark: false,
-    flavor: (bm) => Object.assign({}, bm.LIGHT, {
-      background: '#ebdcb9',
-      earth: '#f3e8cf',
-      water: '#bccad6',
-      park_a: '#d5dec8',
-      buildings: '#dfceaa',
-      highway: '#3d1f0a',
-      major: '#5c3317',
-      minor: '#c2a578',
-      link: '#6b3a20',
-      roads_label_major: '#261205',
-      roads_label_minor: '#4a2511'
+      background: '#eef2f6',
+      earth: '#f4f5f7',
+      water: '#a8d5f2',
+      park_a: '#cdeac0',
+      park_b: '#d7eed0',
+      wood_a: '#c2e4b5',
+      wood_b: '#cce8c0',
+      buildings: '#e2e7ee',
+      hospital: '#fde8e8',
+      school: '#eef2ff',
+      industrial: '#eaedf2',
+      boundaries: '#94a3b8',
+      railway: '#cbd5e1',
+      other: '#ffffff',
+      minor_service: '#ffffff',
+      minor_service_casing: '#d8dee9',
+      minor_a: '#ffffff',
+      minor_b: '#ffffff',
+      minor_casing: '#cfd8e3',
+      link: '#fbbf24',
+      link_casing: '#d97706',
+      major: '#ffffff',
+      major_casing_early: '#b8c4d4',
+      major_casing_late: '#b8c4d4',
+      highway: '#f59e0b',
+      highway_casing_early: '#b45309',
+      highway_casing_late: '#b45309',
+      bridges_highway: '#fbbf24',
+      bridges_highway_casing: '#b45309',
+      roads_label_major: '#0f172a',
+      roads_label_major_halo: '#ffffff',
+      roads_label_minor: '#334155',
+      roads_label_minor_halo: '#ffffff',
+      city_label: '#0f172a',
+      city_label_halo: '#ffffff',
+      subplace_label: '#334155',
+      subplace_label_halo: '#ffffff',
+      state_label: '#475569',
+      state_label_halo: '#ffffff',
+      ocean_label: '#0284c7'
     })
   }
 };
 
-// Active theme — load from localStorage or default to Gold
-let activeThemeKey = localStorage.getItem('rydealot_map_theme') || 'gold';
-function getActiveTheme() { return THEMES[activeThemeKey] || THEMES.gold; }
+// Normalize legacy theme keys saved in localStorage (gold/autonight/neon -> dark, chai/heritage -> light)
+function resolveThemeKey(rawKey) {
+  if (rawKey === 'light' || rawKey === 'chai' || rawKey === 'heritage') return 'light';
+  return 'dark';
+}
 
-// 2. VECTOR STYLE BUILDER (Powered by Your 2.42 GB File)
+// Active theme — load from localStorage or default to Dark
+let activeThemeKey = resolveThemeKey(localStorage.getItem('rydealot_map_theme'));
+try { localStorage.setItem('rydealot_map_theme', activeThemeKey); } catch (e) {}
+function getActiveTheme() { return THEMES[activeThemeKey] || THEMES.dark; }
+
+// Track map layer click listeners so theme reloads never register duplicate handlers
+const _boundClickLayers = new Set();
+
+// 2. VECTOR STYLE BUILDER (Local Vendor Assets + On-Device OPFS/IDB Vector Tiles)
 function buildVectorStyle() {
   const theme = getActiveTheme();
   const spriteName = theme.isDark ? 'dark' : 'light';
+  const assetOrigin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '';
 
   let vectorLayers = [];
   if (typeof basemaps !== 'undefined' && basemaps.layers && typeof theme.flavor === 'function') {
@@ -200,12 +239,15 @@ function buildVectorStyle() {
 
   return {
     version: 8,
-    glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-    sprite: `https://protomaps.github.io/basemaps-assets/sprites/v4/${spriteName}`,
+    glyphs: `${assetOrigin}/supermaps/vendor/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${assetOrigin}/supermaps/vendor/sprites/v4/${spriteName}`,
     sources: {
       protomaps: {
         type: 'vector',
-        url: `pmtiles://${CONFIG.PMTILES_SOURCE}`
+        tiles: ['supermaps://vector/{z}/{x}/{y}.pbf'],
+        minzoom: 0,
+        maxzoom: 14,
+        bounds: [68.1, 7.9, 97.4, 35.5]
       }
     },
     layers: vectorLayers
@@ -216,16 +258,51 @@ function buildVectorStyle() {
 function applyThemeOverrides() {
   const theme = getActiveTheme();
   document.body.classList.toggle('daylight-theme', !theme.isDark);
+  if (window.Rydo3DMascot) {
+    window.Rydo3DMascot.setTheme(theme.isDark);
+  }
 }
+
+// Sync 3D Rydo Navigation Mascot (Car / Bike / Walk + Path Bearing)
+function syncRydo3DMascot(lngLat = userLngLat, bearingDeg = null, opts = {}) {
+  const mascot = window.Rydo3DMascot;
+  if (!mascot || !map) return;
+  if (opts.forceAttach || (map.isStyleLoaded && map.isStyleLoaded())) {
+    mascot.attachToMap(map);
+  }
+  mascot.setMode(activeVehicleMode);
+  mascot.setTheme(getActiveTheme().isDark);
+  mascot.setNavigationState(isNavigating, isPowerSaverActive);
+  if (lngLat && Array.isArray(lngLat)) {
+    const isLastSeenFlag = typeof opts.isLastSeen === 'boolean' ? opts.isLastSeen : !hasRealGpsLock;
+    mascot.setPose(lngLat, bearingDeg, { isLastSeen: isLastSeenFlag });
+  }
+  const domIcon = document.getElementById('nav-arrow-icon');
+  if (domIcon) {
+    domIcon.style.opacity = mascot._hasRenderedFrame ? '0' : '1';
+    domIcon.style.pointerEvents = mascot._hasRenderedFrame ? 'none' : 'auto';
+  }
+}
+
+window.addEventListener('rydo3dmascot:ready', () => {
+  if (!map) return;
+  const routeCoords = (_pendingRouteGeometry && _pendingRouteGeometry.coordinates) || (_activeNavRoute && _activeNavRoute.coordinates) || null;
+  if (routeCoords && window.Rydo3DMascot) {
+    window.Rydo3DMascot.setRoutePath(routeCoords);
+  }
+  syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock });
+});
 
 // Set a new theme — saves to localStorage, reloads map style
 function setMapTheme(themeKey) {
-  if (!THEMES[themeKey]) return;
-  activeThemeKey = themeKey;
-  localStorage.setItem('rydealot_map_theme', themeKey);
+  const resolved = resolveThemeKey(themeKey);
+  if (!THEMES[resolved]) return;
+  activeThemeKey = resolved;
+  localStorage.setItem('rydealot_map_theme', resolved);
   _styleReloadPending = true;
-  if (map) map.setStyle(buildVectorStyle());
+  if (map) map.setStyle(buildVectorStyle(), { diff: false });
   updateThemePickerSelection();
+  closeThemePicker();
 }
 
 // Open/close theme picker panel
@@ -267,7 +344,65 @@ function hideSplashLoader() {
   }
 }
 
+let _remotePmtilesArchive = null;
+function getRemotePmtilesArchive() {
+  if (!_remotePmtilesArchive && typeof pmtiles !== 'undefined') {
+    _remotePmtilesArchive = new pmtiles.PMTiles(CONFIG.PMTILES_SOURCE);
+  }
+  return _remotePmtilesArchive;
+}
+
 function initMapEngine() {
+  // Register Main-Thread Supermaps Vector Tile Protocol:
+  // 1. Check local OPFS/IndexedDB downloaded city pack (<1ms, zero network)
+  // 2. Fall back to same-origin Express proxy or direct remote PMTiles outside city packs
+  if (typeof maplibregl !== 'undefined' && typeof maplibregl.addProtocol === 'function') {
+    maplibregl.addProtocol('supermaps', async (params, abortController) => {
+      const relPath = params.url.replace(/^supermaps:\/\//, '');
+      const m = relPath.match(/^vector\/(\d+)\/(\d+)\/(\d+)\.pbf/);
+      if (m && window.SupermapsPackEngine) {
+        const z = parseInt(m[1], 10);
+        const x = parseInt(m[2], 10);
+        const y = parseInt(m[3], 10);
+        const localData = await window.SupermapsPackEngine.getLocalVectorTile(z, x, y);
+        if (localData && localData.byteLength > 0) {
+          return { data: localData };
+        }
+      }
+
+      if (!SUPERMAPS_USE_PROXY && m) {
+        const archive = getRemotePmtilesArchive();
+        if (archive) {
+          try {
+            const tile = await archive.getZxy(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+            return { data: (tile && tile.data) ? tile.data : new ArrayBuffer(0) };
+          } catch (e) {
+            return { data: new ArrayBuffer(0) };
+          }
+        }
+      }
+
+      const tileUrl = `${SUPERMAPS_API_BASE}/${relPath}`;
+      try {
+        const res = await fetch(tileUrl, {
+          credentials: 'same-origin',
+          signal: abortController ? abortController.signal : undefined
+        });
+        if (res.status === 204 || res.status === 404) {
+          return { data: new ArrayBuffer(0) };
+        }
+        if (!res.ok) {
+          return { data: new ArrayBuffer(0) };
+        }
+        const data = await res.arrayBuffer();
+        return { data };
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        return { data: new ArrayBuffer(0) };
+      }
+    });
+  }
+
   // Register PMTiles Protocol with MapLibre GL
   if (typeof pmtiles !== 'undefined') {
     const protocol = new pmtiles.Protocol();
@@ -277,24 +412,51 @@ function initMapEngine() {
   // Apply saved theme class to body immediately (before map loads)
   document.body.classList.toggle('daylight-theme', !getActiveTheme().isDark);
 
-  // Location Memory: Open directly at user's last visited city/location (No Hyderabad jump!)
-  let initialCenter = CONFIG.DEFAULT_LNG_LAT;
-  try {
-    const savedLoc = localStorage.getItem('supermaps_last_location');
-    if (savedLoc) {
-      const parsed = JSON.parse(savedLoc);
-      if (Array.isArray(parsed) && parsed.length === 2 && !isNaN(parsed[0]) && !isNaN(parsed[1])) {
-        initialCenter = parsed;
-        userLngLat = parsed;
-        const isDefault = (Math.abs(parsed[0] - CONFIG.DEFAULT_LNG_LAT[0]) < 0.005 && Math.abs(parsed[1] - CONFIG.DEFAULT_LNG_LAT[1]) < 0.005);
-        if (!isDefault) {
-          hasRealGpsLock = true;
+  const isWithinIndiaBounds = (lng, lat) => (
+    typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat) &&
+    lat > 5 && lat < 40 && lng > 65 && lng < 100
+  );
+
+  const readSavedLastLocation = () => {
+    try {
+      const savedLoc = localStorage.getItem('supermaps_last_location');
+      if (savedLoc) {
+        const parsed = JSON.parse(savedLoc);
+        if (Array.isArray(parsed) && parsed.length === 2 && isWithinIndiaBounds(Number(parsed[0]), Number(parsed[1]))) {
+          return [Number(parsed[0]), Number(parsed[1])];
         }
       }
-    }
-  } catch (e) {}
+      // Fallback: inherit last known pickup/ride coordinates saved by main Rydealot app
+      for (const k of ['rydealot_lot_state', 'rydealot_active_booking']) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const obj = JSON.parse(raw);
+        if (obj && isWithinIndiaBounds(Number(obj.lng), Number(obj.lat))) {
+          return [Number(obj.lng), Number(obj.lat)];
+        }
+      }
+    } catch (e) {}
+    return null;
+  };
+
+  // Location Memory: Open directly at user's last-seen location (no Hyderabad jump!)
+  let initialCenter = CONFIG.INDIA_OVERVIEW_LNG_LAT;
+  let initialZoom = 4.8;
+  const savedLastCoords = readSavedLastLocation();
+  if (savedLastCoords) {
+    initialCenter = savedLastCoords;
+    initialZoom = 15;
+    userLngLat = savedLastCoords;
+    hasSavedLastLocation = true;
+    isApproximateLocation = true;
+  }
+
+  if (window.SupermapsPackEngine) {
+    window.SupermapsPackEngine.init(userLngLat || CONFIG.DEFAULT_LNG_LAT);
+  }
 
   // Deep Link Priority: If URL contains doorstep coordinates, open directly centered on destination!
+  let hasDeepLinkCenter = false;
   try {
     let rawHash = window.location.hash || '';
     if (rawHash.startsWith('#')) rawHash = rawHash.substring(1);
@@ -302,22 +464,24 @@ function initMapEngine() {
     if (!p.get('lat') || !p.get('lng')) p = new URLSearchParams(window.location.search);
     const pLat = parseFloat(p.get('lat'));
     const pLng = parseFloat(p.get('lng'));
-    if (!isNaN(pLat) && !isNaN(pLng) && pLat > 5 && pLat < 40 && pLng > 65 && pLng < 100) {
+    if (isWithinIndiaBounds(pLng, pLat)) {
       initialCenter = [pLng, pLat];
+      initialZoom = 15;
+      hasDeepLinkCenter = true;
     }
   } catch (e) {}
 
-  // Create Vector Map (Strictly Bounded to India, Flat 2D Top-Down, Zero 3D Tilt Overhead)
+  // Create Vector Map (Bounded to India, starts flat 2D for browsing and tilts smoothly into 3D POV during navigation)
   map = new maplibregl.Map({
     container: 'map-viewport',
     center: initialCenter,
-    zoom: 14,
+    zoom: initialZoom,
     minZoom: 4.2,
     pitch: 0,
-    maxPitch: 0,
-    dragRotate: false,
-    touchPitch: false,
-    pitchWithRotate: false,
+    maxPitch: 65,
+    dragRotate: true,
+    touchPitch: true,
+    pitchWithRotate: true,
     maxBounds: CONFIG.INDIA_BOUNDS,
     style: buildVectorStyle(),
     attributionControl: false,
@@ -326,9 +490,17 @@ function initMapEngine() {
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2) // Cap to 2.0 to eliminate 3X retina lag on Android
   });
 
+  // Pin saved last-seen location immediately until live GPS takes over
+  if (userLngLat) {
+    createUserMarker(userLngLat, true);
+  }
+
   // Smoothly fade out splash screen as soon as map canvas is painted
   map.once('load', hideSplashLoader);
   map.once('idle', hideSplashLoader);
+  map.on('error', (e) => {
+    if (e && e.error) console.warn('[Supermaps Map]', e.error.message || e.error);
+  });
   setTimeout(hideSplashLoader, 1500); // Fast safety fallback
 
   // Navigation controls
@@ -341,19 +513,26 @@ function initMapEngine() {
   map.on('pitchstart', () => { userInteractedWithMap = true; });
   map.on('touchstart', () => { userInteractedWithMap = true; });
 
-  // Map click handler (Accidental tap lock: only sets destination if user clicked Tap-to-Select)
+  // Map click handler (handles tap-to-set-my-location and tap-to-select-destination)
   map.on('click', (e) => {
     closeBottomPanel();
     document.getElementById('search-dropdown').style.display = 'none';
+    if (tapToSetMyLocationMode) {
+      tapToSetMyLocationMode = false;
+      if (map && map.getCanvas()) map.getCanvas().style.cursor = '';
+      applyManualUserLocation(e.lngLat.lng, e.lngLat.lat, 'Pinned Location');
+      return;
+    }
     if (tapToSelectMode && !isNavigating) {
       handleMapDestinationClick(e.lngLat);
       toggleTapToSelect(false); // Automatically lock selection after dropping pin
     }
   });
 
-  // Initial load — apply theme overrides + GIS overlays + flyovers + shortcuts + check deep-link URL params
+  // Initial load — apply theme overrides + 3D mascot + GIS overlays + flyovers + shortcuts + check deep-link URL params
   map.on('load', () => {
     applyThemeOverrides();
+    syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock });
     renderAdminGisOverlays();
     renderFlyoverOverlays();
     loadCommunityShortcuts();
@@ -366,13 +545,20 @@ function initMapEngine() {
     renderAdminGisOverlays();
     renderFlyoverOverlays();
     loadCommunityShortcuts();
-    if (_styleReloadPending && _pendingRouteGeometry) {
-      if (_currentRoutes && _currentRoutes.length > 0) {
-        renderAlternativeRoutes(_currentRoutes, activeVehicleMode, _activeRouteIndex);
-      } else {
-        renderRouteOnMap(_pendingRouteGeometry);
+    if (_styleReloadPending) {
+      const routeGeom = (isNavigating && _activeNavRoute) || _pendingRouteGeometry || _activeNavRoute;
+      if (isNavigating && routeGeom) {
+        const activeRoute = (_currentRoutes && _currentRoutes[_activeRouteIndex]) || null;
+        renderAlternativeRoutes([activeRoute || { geometry: routeGeom, distance: 0 }], activeVehicleMode, 0, false);
+        const pills = document.getElementById('alt-routes-selector');
+        if (pills) pills.style.display = 'none';
+      } else if (_currentRoutes && _currentRoutes.length > 0 && routeGeom) {
+        renderAlternativeRoutes(_currentRoutes, activeVehicleMode, _activeRouteIndex, false);
+      } else if (routeGeom) {
+        renderRouteOnMap(routeGeom, false);
       }
     }
+    syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock, forceAttach: true });
     _styleReloadPending = false;
   });
 
@@ -386,6 +572,18 @@ function initMapEngine() {
     }
   });
 
+  // Zero-Server Location Resolution (No ipapi.co / external IP lookup dependency)
+  const tryIpLocationFallback = () => {
+    if (userLngLat || hasRealGpsLock) {
+      if (userLngLat) createUserMarker(userLngLat, !hasRealGpsLock);
+      showLocationPermissionBanner(hasSavedLastLocation ? 'last_seen' : 'none');
+      hideSplashLoader();
+      return;
+    }
+    showLocationPermissionBanner('none');
+    hideSplashLoader();
+  };
+
   // Track User GPS Location with Progressive Satellite Lock (< 60m)
   if ('geolocation' in navigator) {
     // 1. Instant coarse estimate (Wi-Fi / Cell tower) for zero-wait display
@@ -393,14 +591,20 @@ function initMapEngine() {
       (pos) => {
         userLngLat = [pos.coords.longitude, pos.coords.latitude];
         hasRealGpsLock = true;
+        hasSavedLastLocation = true;
+        isApproximateLocation = false;
         try { localStorage.setItem('supermaps_last_location', JSON.stringify(userLngLat)); } catch(e){}
+        if (window.SupermapsPackEngine) {
+          window.SupermapsPackEngine.ensureCityForLocation(userLngLat[0], userLngLat[1]);
+        }
         const accuracyMeters = pos.coords.accuracy;
 
         if (!userInteractedWithMap && !activeDestination) {
           map.flyTo({ center: userLngLat, zoom: 15 });
         }
-        createUserMarker(userLngLat);
+        createUserMarker(userLngLat, false);
         drawAccuracyCircle(userLngLat, accuracyMeters);
+        dismissLocationPermissionBanner();
         hideSplashLoader();
 
         if (accuracyMeters < 60) {
@@ -414,16 +618,14 @@ function initMapEngine() {
         }
       },
       (err) => {
-        // GPS denied or unavailable — stay at default and let user drop pin
-        createUserMarker(userLngLat);
-        showLocationPermissionBanner();
-        hideSplashLoader();
+        // GPS denied or unavailable — keep pinned at last-seen spot (or try real IP city) without jumping to Hyderabad
+        tryIpLocationFallback();
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
 
     // 2. High-Accuracy Satellite GPS Watcher (< 60m)
-    // Snaps from coarse cell tower to exact doorstep when satellites acquire lock
+    // Snaps from coarse cell tower / last-seen to exact doorstep when satellites acquire lock
     let hasSatelliteLock = false;
     mainGpsWatchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -435,9 +637,12 @@ function initMapEngine() {
           if (accuracy < 60) hasSatelliteLock = true;
           userLngLat = newCoords;
           hasRealGpsLock = true;
+          hasSavedLastLocation = true;
+          isApproximateLocation = false;
           try { localStorage.setItem('supermaps_last_location', JSON.stringify(userLngLat)); } catch(e){}
-          createUserMarker(userLngLat);
+          createUserMarker(userLngLat, false);
           drawAccuracyCircle(userLngLat, accuracy);
+          dismissLocationPermissionBanner();
 
           // Only auto-center camera on doorstep ONCE on initial lock if user hasn't panned/zoomed away and no destination is set
           if (!isNavigating && !userInteractedWithMap && !hasDoorstepCentered && !activeDestination) {
@@ -453,8 +658,7 @@ function initMapEngine() {
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
   } else {
-    createUserMarker(userLngLat);
-    hideSplashLoader();
+    tryIpLocationFallback();
   }
 }
 
@@ -479,19 +683,46 @@ function cacheSafetyBuffer5Km(lngLat) {
   }
 }
 
-// 3. USER VEHICLE NAVIGATION MARKER
-function createUserMarker(lngLat) {
+// 3. USER VEHICLE NAVIGATION MARKER (supports "last seen" state before live GPS lock)
+function createUserMarker(lngLat, isLastSeen = false) {
+  if (!lngLat || !Array.isArray(lngLat) || lngLat.length < 2) return;
+
+  const badgeHtml = isLastSeen
+    ? `<div id="nav-last-seen-pill" style="position:absolute; top:-22px; left:50%; transform:translateX(-50%); background:rgba(15,23,42,0.92); color:#fbbf24; border:1px solid rgba(245,158,11,0.55); font-size:9px; font-weight:800; letter-spacing:0.04em; padding:2px 6px; border-radius:6px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,0.45); pointer-events:none;">LAST SEEN</div>`
+    : '';
+  const iconBg = isLastSeen ? '#f59e0b' : '#06b6d4';
+  const iconGlow = isLastSeen ? '0 0 14px rgba(245,158,11,0.85)' : '0 0 16px #06b6d4';
+
   if (userMarker) {
     userMarker.setLngLat(lngLat);
+    const existingIcon = document.getElementById('nav-arrow-icon');
+    const existingWrapper = document.getElementById('nav-arrow-wrapper');
+    if (existingIcon) {
+      existingIcon.style.background = iconBg;
+      existingIcon.style.boxShadow = iconGlow;
+      existingIcon.style.opacity = (window.Rydo3DMascot && window.Rydo3DMascot._hasRenderedFrame) ? '0' : '1';
+    }
+    if (existingWrapper) {
+      const oldPill = document.getElementById('nav-last-seen-pill');
+      if (isLastSeen && !oldPill) {
+        existingWrapper.insertAdjacentHTML('afterbegin', badgeHtml);
+      } else if (!isLastSeen && oldPill) {
+        oldPill.remove();
+      }
+    }
+    syncRydo3DMascot(lngLat, null, { isLastSeen });
     return;
   }
 
   const el = document.createElement('div');
   el.id = 'nav-arrow-wrapper';
+  el.style.position = 'relative';
   el.style.width = '28px';
   el.style.height = '28px';
+  const hideDomCircle = (window.Rydo3DMascot && window.Rydo3DMascot._hasRenderedFrame) ? 'opacity:0; pointer-events:none;' : '';
   el.innerHTML = `
-    <div id="nav-arrow-icon" style="width: 28px; height: 28px; background: #06b6d4; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 16px #06b6d4; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.12s linear;">
+    ${badgeHtml}
+    <div id="nav-arrow-icon" style="width: 28px; height: 28px; background: ${iconBg}; border: 3px solid #fff; border-radius: 50%; box-shadow: ${iconGlow}; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.12s linear, background 0.25s ease, opacity 0.2s ease; ${hideDomCircle}">
       <div style="width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 10px solid #fff; margin-top: -3px;"></div>
     </div>
   `;
@@ -499,6 +730,7 @@ function createUserMarker(lngLat) {
   userMarker = new maplibregl.Marker({ element: el })
     .setLngLat(lngLat)
     .addTo(map);
+  syncRydo3DMascot(lngLat, null, { isLastSeen });
 }
 
 let _lastCompassTime = 0;
@@ -582,29 +814,137 @@ function drawAccuracyCircle(lngLat, accuracyMeters) {
   }
 }
 
-function showLocationPermissionBanner() {
+function dismissLocationPermissionBanner() {
+  const existing = document.getElementById('location-permission-banner');
+  if (existing) existing.remove();
+}
+
+function applyManualUserLocation(lng, lat, label = 'Selected Area') {
+  userLngLat = [lng, lat];
+  hasRealGpsLock = true;
+  hasSavedLastLocation = true;
+  isApproximateLocation = false;
+  try { localStorage.setItem('supermaps_last_location', JSON.stringify(userLngLat)); } catch (e) {}
+  if (window.SupermapsPackEngine) {
+    window.SupermapsPackEngine.ensureCityForLocation(lng, lat);
+  }
+  createUserMarker(userLngLat, false);
+  drawAccuracyCircle(userLngLat, 45);
+  map.flyTo({ center: userLngLat, zoom: 16 });
+  dismissLocationPermissionBanner();
+  document.getElementById('manual-loc-panel')?.remove();
+  showSupermapsToast(`Location set to ${label}`, '📍', 'success');
+  if (activeDestination && !isNavigating) {
+    calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name, false, activeDestination);
+  }
+}
+
+function requestUserLocationPermission() {
+  if (!('geolocation' in navigator)) {
+    showSupermapsToast('GPS is not supported on this device. Please set location manually.', '📍', 'info');
+    openManualLocationSetter();
+    return;
+  }
+
+  const allowBtn = document.getElementById('btn-allow-gps-loc');
+  if (allowBtn) {
+    allowBtn.disabled = true;
+    allowBtn.textContent = 'Requesting GPS...';
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userLngLat = [pos.coords.longitude, pos.coords.latitude];
+      hasRealGpsLock = true;
+      hasSavedLastLocation = true;
+      isApproximateLocation = false;
+      try { localStorage.setItem('supermaps_last_location', JSON.stringify(userLngLat)); } catch (e) {}
+      createUserMarker(userLngLat, false);
+      drawAccuracyCircle(userLngLat, pos.coords.accuracy);
+      map.flyTo({ center: userLngLat, zoom: 16 });
+      dismissLocationPermissionBanner();
+      document.getElementById('manual-loc-panel')?.remove();
+      showSupermapsToast('Live GPS location enabled!', '📍', 'success');
+      if (activeDestination && !isNavigating) {
+        calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name, false, activeDestination);
+      }
+    },
+    (err) => {
+      if (allowBtn) {
+        allowBtn.disabled = false;
+        allowBtn.textContent = '📍 Allow Location';
+      }
+      if (err && err.code === 1) {
+        showSupermapsToast('Location permission blocked in browser. Enable it in site settings or set manually.', '⚠️', 'info');
+      } else {
+        showSupermapsToast('Could not lock GPS signal right now. Try setting your location manually.', '⚠️', 'info');
+      }
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+  );
+}
+
+function enableTapToSetMyLocation() {
+  document.getElementById('manual-loc-panel')?.remove();
+  dismissLocationPermissionBanner();
+  tapToSelectMode = false;
+  tapToSetMyLocationMode = true;
+  if (map && map.getCanvas()) map.getCanvas().style.cursor = 'crosshair';
+  showSupermapsToast('Tap anywhere on the map to set your current location', '📌', 'info');
+}
+
+function showLocationPermissionBanner(mode = 'none', cityLabel = '') {
+  if (document.getElementById('location-permission-banner')) return;
+
+  let titleText = 'Share your location';
+  let subtitleText = 'Allow live GPS for turn-by-turn routes, or pick your area manually.';
+  if (mode === 'last_seen') {
+    titleText = 'Pinned at your last seen spot';
+    subtitleText = 'Waiting for live GPS. Turn on location for exact tracking, or pick a new area.';
+  } else if (mode === 'approx') {
+    titleText = cityLabel ? `Centered near ${cityLabel}` : 'Approximate area shown';
+    subtitleText = 'Allow live GPS for your exact doorstep location, or set your spot manually.';
+  }
+
   const banner = document.createElement('div');
+  banner.id = 'location-permission-banner';
   banner.style.cssText = `
-    position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
-    z-index: 3000; background: rgba(239,68,68,0.95); color: #fff;
-    padding: 10px 16px; border-radius: 14px; font-size: 0.82rem; font-weight: 700;
-    max-width: 340px; width: calc(100% - 32px); text-align: center;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.4); font-family: 'Plus Jakarta Sans', sans-serif;
+    position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+    z-index: 3000; background: var(--bg-surface-glass); backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px); color: var(--text-main);
+    border: 1.5px solid var(--border-gold); padding: 14px 16px; border-radius: 18px;
+    max-width: 360px; width: calc(100% - 28px);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55); font-family: 'Plus Jakarta Sans', sans-serif;
   `;
   banner.innerHTML = `
-    Location access denied or unavailable.<br>
-    <button onclick="this.parentElement.remove(); openManualLocationSetter()" style="margin-top:8px; background:#fff; color:#ef4444; border:none; padding:7px 16px; border-radius:8px; font-weight:800; font-size:0.8rem; cursor:pointer; font-family:inherit;">
-      Set Location Manually
-    </button>
-    <button onclick="this.parentElement.remove()" style="margin-top:8px; margin-left:6px; background:rgba(255,255,255,0.2); color:#fff; border:none; padding:7px 12px; border-radius:8px; font-weight:700; font-size:0.8rem; cursor:pointer; font-family:inherit;">
-      Dismiss
-    </button>
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:10px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div style="width:36px; height:36px; border-radius:11px; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.4); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1.1rem;">📍</div>
+        <div style="text-align:left;">
+          <div id="loc-banner-title" style="font-size:0.88rem; font-weight:800; color:var(--text-main); line-height:1.25;"></div>
+          <div id="loc-banner-subtitle" style="font-size:0.75rem; font-weight:500; color:var(--text-muted); margin-top:2px;"></div>
+        </div>
+      </div>
+      <button type="button" onclick="dismissLocationPermissionBanner()" title="Dismiss" style="background:transparent; border:none; color:var(--text-muted); font-size:0.95rem; cursor:pointer; padding:2px 4px; line-height:1;">✕</button>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button type="button" id="btn-allow-gps-loc" onclick="requestUserLocationPermission()" style="flex:1.15; background:linear-gradient(135deg,#f59e0b,#d97706); color:#000; border:none; padding:9px 12px; border-radius:11px; font-weight:800; font-size:0.8rem; cursor:pointer; font-family:inherit; box-shadow:0 4px 12px rgba(245,158,11,0.3);">
+        📍 Allow Location
+      </button>
+      <button type="button" onclick="dismissLocationPermissionBanner(); openManualLocationSetter()" style="flex:1; background:rgba(255,255,255,0.08); color:var(--text-main); border:1px solid var(--border-color); padding:9px 12px; border-radius:11px; font-weight:700; font-size:0.8rem; cursor:pointer; font-family:inherit;">
+        🔍 Set Manually
+      </button>
+    </div>
   `;
+  const titleEl = banner.querySelector('#loc-banner-title');
+  const subtitleEl = banner.querySelector('#loc-banner-subtitle');
+  if (titleEl) titleEl.textContent = titleText;
+  if (subtitleEl) subtitleEl.textContent = subtitleText;
   document.body.appendChild(banner);
 }
 
 // ── MANUAL LOCATION SETTER ───────────────────────────────────────────────────
-// User types their location name, selects from suggestions, location pin moves
+// Allows requesting live GPS, tapping the map, or searching any Indian city/street
 function openManualLocationSetter() {
   const existing = document.getElementById('manual-loc-panel');
   if (existing) { existing.remove(); return; }
@@ -612,23 +952,34 @@ function openManualLocationSetter() {
   const panel = document.createElement('div');
   panel.id = 'manual-loc-panel';
   panel.style.cssText = `
-    position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
-    z-index: 3000; background: var(--bg-surface); border: 1.5px solid var(--accent-gold);
-    border-radius: 18px; padding: 16px; width: calc(100% - 32px); max-width: 400px;
-    box-shadow: 0 16px 40px rgba(0,0,0,0.7); font-family: 'Plus Jakarta Sans', sans-serif;
+    position: fixed; top: 74px; left: 50%; transform: translateX(-50%);
+    z-index: 3100; background: var(--bg-surface); border: 1.5px solid var(--border-gold);
+    border-radius: 20px; padding: 16px; width: calc(100% - 28px); max-width: 410px;
+    box-shadow: 0 20px 48px rgba(0,0,0,0.72); font-family: 'Plus Jakarta Sans', sans-serif;
   `;
   panel.innerHTML = `
-    <div style="font-size:0.9rem; font-weight:800; color:var(--accent-gold); margin-bottom:10px;">Set My Location</div>
-    <input id="manual-loc-input" type="text" placeholder="Type your location (e.g. Kazipet, Warangal)"
-      style="width:100%; background:rgba(255,255,255,0.06); border:1px solid var(--border-color); border-radius:10px;
-             padding:10px 12px; color:var(--text-main); font-size:0.9rem; font-family:inherit; outline:none;"
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+      <div>
+        <div style="font-size:0.95rem; font-weight:800; color:var(--text-main);">Set Your Location</div>
+        <div style="font-size:0.74rem; color:var(--text-muted); margin-top:1px;">Allow live GPS, search your area, or tap directly on the map</div>
+      </div>
+      <button type="button" onclick="document.getElementById('manual-loc-panel').remove()" style="background:rgba(255,255,255,0.08); border:1px solid var(--border-color); color:var(--text-muted); width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:0.85rem;">✕</button>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <button type="button" onclick="requestUserLocationPermission()" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; background:rgba(6,182,212,0.14); border:1px solid rgba(6,182,212,0.45); color:#22d3ee; padding:9px 10px; border-radius:11px; font-weight:800; font-size:0.78rem; cursor:pointer; font-family:inherit;">
+        <span>📍</span><span>Use Live GPS</span>
+      </button>
+      <button type="button" onclick="enableTapToSetMyLocation()" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fbbf24; padding:9px 10px; border-radius:11px; font-weight:800; font-size:0.78rem; cursor:pointer; font-family:inherit;">
+        <span>📌</span><span>Tap on Map</span>
+      </button>
+    </div>
+
+    <input id="manual-loc-input" type="text" placeholder="Search street, colony, village, or city..."
+      style="width:100%; background:rgba(255,255,255,0.06); border:1.5px solid var(--border-color); border-radius:12px;
+             padding:10px 13px; color:var(--text-main); font-size:0.88rem; font-family:inherit; outline:none;"
       oninput="searchManualLocation(this.value)">
-    <div id="manual-loc-results" style="margin-top:8px; max-height:200px; overflow-y:auto;"></div>
-    <button onclick="document.getElementById('manual-loc-panel').remove()"
-      style="margin-top:10px; width:100%; background:rgba(255,255,255,0.06); border:1px solid var(--border-color);
-             color:var(--text-muted); padding:8px; border-radius:10px; cursor:pointer; font-family:inherit; font-size:0.82rem;">
-      Cancel
-    </button>
+    <div id="manual-loc-results" style="margin-top:8px; max-height:210px; overflow-y:auto;"></div>
   `;
   document.body.appendChild(panel);
   document.getElementById('manual-loc-input').focus();
@@ -637,56 +988,263 @@ function openManualLocationSetter() {
 let _manualLocTimer = null;
 function searchManualLocation(query) {
   clearTimeout(_manualLocTimer);
-  if (query.length < 2) return;
+  const resultsEl = document.getElementById('manual-loc-results');
+  if (!query || query.trim().length < 2) {
+    if (resultsEl) resultsEl.innerHTML = '';
+    return;
+  }
   _manualLocTimer = setTimeout(async () => {
-    const resultsEl = document.getElementById('manual-loc-results');
-    if (!resultsEl) return;
-    resultsEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; padding:8px;">Searching...</div>';
-    try {
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&bbox=68.1,7.9,97.4,35.5&limit=5&lang=en`;
-      const res = await fetch(url);
-      const data = await res.json();
-      resultsEl.innerHTML = '';
-      (data.features || []).forEach(f => {
-        const name = [f.properties.name, f.properties.city, f.properties.state].filter(Boolean).join(', ');
-        const div = document.createElement('div');
-        div.style.cssText = 'padding:10px 12px; border-bottom:1px solid var(--border-color); cursor:pointer; font-size:0.85rem; color:var(--text-main); border-radius:8px;';
-        div.textContent = name;
-        div.onmouseenter = () => div.style.background = 'rgba(245,158,11,0.1)';
-        div.onmouseleave = () => div.style.background = '';
-        div.onclick = () => {
-          const lng = f.geometry.coordinates[0];
-          const lat = f.geometry.coordinates[1];
-          userLngLat = [lng, lat];
-          createUserMarker(userLngLat);
-          drawAccuracyCircle(userLngLat, 50); // 50m circle for manual = high confidence
-          map.flyTo({ center: userLngLat, zoom: 16 });
-          document.getElementById('manual-loc-panel')?.remove();
-        };
-        resultsEl.appendChild(div);
-      });
-    } catch (e) {
-      resultsEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; padding:8px;">Search failed. Try again.</div>';
+    const el = document.getElementById('manual-loc-results');
+    if (!el) return;
+    el.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; padding:8px;">Searching...</div>';
+
+    let items = [];
+    const bias = getSearchBiasCoord();
+    if (window.SupermapsPackEngine) {
+      const localPackHits = window.SupermapsPackEngine.searchLocalCityPlaces(query.trim(), bias, 6);
+      items = localPackHits.map(p => ({
+        title: String(p.display_name || '').split(',')[0].trim(),
+        subtitle: String(p.display_name || '').split(',').slice(1).map(s => s.trim()).join(', '),
+        lng: p.lon,
+        lat: p.lat
+      }));
     }
-  }, 350);
+
+    if (items.length < 4 && navigator.onLine) {
+      try {
+        const url = `/api/geo/photon?q=${encodeURIComponent(query.trim())}&bbox=68.1,7.9,97.4,35.5&limit=6`;
+        const res = await fetch(url);
+        const data = res.ok ? await res.json() : { features: [] };
+        const photonItems = (data.features || []).map(f => ({
+          title: f.properties.name || f.properties.street || f.properties.city || 'Location',
+          subtitle: [f.properties.street, f.properties.city || f.properties.county, f.properties.state].filter(Boolean).join(', '),
+          lng: f.geometry.coordinates[0],
+          lat: f.geometry.coordinates[1]
+        }));
+        items = [...items, ...photonItems].slice(0, 6);
+      } catch (e) {}
+    }
+
+    if (items.length === 0 && navigator.onLine) {
+      try {
+        const nomUrl = `/api/geo/search?q=${encodeURIComponent(query.trim())}&limit=5`;
+        const res2 = await fetch(nomUrl);
+        const rows = res2.ok ? await res2.json() : [];
+        items = (rows || []).map(r => {
+          const parts = (r.display_name || '').split(',');
+          return {
+            title: parts[0].trim(),
+            subtitle: parts.slice(1, 4).map(s => s.trim()).filter(Boolean).join(', '),
+            lng: parseFloat(r.lon),
+            lat: parseFloat(r.lat)
+          };
+        });
+      } catch (e) {}
+    }
+
+    el.innerHTML = '';
+    if (items.length === 0) {
+      el.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; padding:10px 8px;">No places found. Try adding your city name or tap "Tap on Map".</div>';
+      return;
+    }
+
+    items.forEach(item => {
+      const div = document.createElement('div');
+      div.style.cssText = 'padding:10px 12px; border-bottom:1px solid var(--border-color); cursor:pointer; border-radius:8px; transition:background 0.15s;';
+      const titleEl = document.createElement('div');
+      titleEl.style.cssText = 'font-size:0.86rem; font-weight:700; color:var(--text-main);';
+      titleEl.textContent = item.title;
+      div.appendChild(titleEl);
+      if (item.subtitle) {
+        const subEl = document.createElement('div');
+        subEl.style.cssText = 'font-size:0.74rem; color:var(--text-muted); margin-top:2px;';
+        subEl.textContent = item.subtitle;
+        div.appendChild(subEl);
+      }
+      div.onmouseenter = () => { div.style.background = 'rgba(245,158,11,0.12)'; };
+      div.onmouseleave = () => { div.style.background = ''; };
+      div.onclick = () => applyManualUserLocation(item.lng, item.lat, item.title);
+      el.appendChild(div);
+    });
+  }, 300);
 }
 
 
-// 4. GOOGLE MAPS STYLE "FROM / TO" DIRECTIONS & 1-TAP MAP ROUTING
+// 4. GOOGLE MAPS STYLE SEARCH, AUTOCOMPLETE & "FROM / TO" DIRECTIONS
 let originLngLat = null; // null defaults to user GPS
 let debounceTimer = null;
+let _searchAbortController = null;
+let _lastSearchResults = [];
+let _lastSearchTarget = 'search';
+let _searchHighlightIndex = -1;
+const RECENT_SEARCHES_KEY = 'supermaps_recent_searches';
+
+function updateSearchClearButton() {
+  const input = document.getElementById('search-input');
+  const clearBtn = document.getElementById('btn-clear-search');
+  if (!clearBtn || !input) return;
+  clearBtn.style.display = input.value.trim().length > 0 ? 'inline-flex' : 'none';
+}
+
+function hideSearchDropdown() {
+  const dropdown = document.getElementById('search-dropdown');
+  if (dropdown) dropdown.style.display = 'none';
+  _searchHighlightIndex = -1;
+}
+
+function getSearchBiasCoord() {
+  if (Array.isArray(userLngLat) && userLngLat.length === 2 && Number.isFinite(userLngLat[0]) && Number.isFinite(userLngLat[1])) {
+    return userLngLat;
+  }
+  if (map && typeof map.getCenter === 'function') {
+    const c = map.getCenter();
+    if (c && Number.isFinite(c.lng) && Number.isFinite(c.lat)) {
+      return [c.lng, c.lat];
+    }
+  }
+  return null;
+}
+
+function formatPlaceDistance(lat, lon) {
+  const bias = getSearchBiasCoord();
+  if (!bias || !Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+  const km = calculateDistanceKm(bias[1], bias[0], lat, lon);
+  if (!Number.isFinite(km) || km > 2500) return '';
+  if (km < 1) return `${Math.max(10, Math.round(km * 1000))} m`;
+  return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+}
+
+function getRecentSearches() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(p => p && p.display_name && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
+      : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRecentSearch(place) {
+  try {
+    const lat = Number(place.lat);
+    const lon = Number(place.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const title = String(place.display_name || '').split(',')[0].trim();
+    if (!title) return;
+    const existing = getRecentSearches().filter(item => {
+      const sameTitle = String(item.display_name || '').split(',')[0].trim().toLowerCase() === title.toLowerCase();
+      const near = Math.abs(Number(item.lat) - lat) < 0.002 && Math.abs(Number(item.lon) - lon) < 0.002;
+      return !(sameTitle && near);
+    });
+    const entry = {
+      lat,
+      lon,
+      display_name: String(place.display_name || title),
+      type: String(place.type || 'recent'),
+      _source: 'recent'
+    };
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify([entry, ...existing].slice(0, 6)));
+  } catch (e) {}
+}
+
+function buildSearchSvgIcon(kind) {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.1');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  if (kind === 'gps') {
+    const c = document.createElementNS(svgNS, 'circle');
+    c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '3');
+    const p = document.createElementNS(svgNS, 'path');
+    p.setAttribute('d', 'M12 2v3m0 14v3M2 12h3m14 0h3');
+    svg.appendChild(c); svg.appendChild(p);
+  } else if (kind === 'recent') {
+    const c = document.createElementNS(svgNS, 'circle');
+    c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '9');
+    const p = document.createElementNS(svgNS, 'path');
+    p.setAttribute('d', 'M12 7v5l3 2');
+    svg.appendChild(c); svg.appendChild(p);
+  } else if (kind === 'shop') {
+    const p = document.createElementNS(svgNS, 'path');
+    p.setAttribute('d', 'M3 9l1.5-5h15L21 9M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M9 20v-6h6v6');
+    svg.appendChild(p);
+  } else {
+    const p = document.createElementNS(svgNS, 'path');
+    p.setAttribute('d', 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z');
+    const c = document.createElementNS(svgNS, 'circle');
+    c.setAttribute('cx', '12'); c.setAttribute('cy', '9'); c.setAttribute('r', '2.5');
+    svg.appendChild(p); svg.appendChild(c);
+  }
+  return svg;
+}
+
+function buildGpsOriginRow() {
+  const item = document.createElement('div');
+  item.className = 'search-item search-item-gps';
+
+  const iconWrap = document.createElement('div');
+  iconWrap.className = 'search-item-icon gps';
+  iconWrap.appendChild(buildSearchSvgIcon('gps'));
+
+  const info = document.createElement('div');
+  info.className = 'search-item-info';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'search-item-name';
+  titleEl.style.color = '#06b6d4';
+  titleEl.textContent = 'Use Current Location (GPS)';
+  const metaEl = document.createElement('div');
+  metaEl.className = 'search-item-meta';
+  metaEl.textContent = 'Use device live GPS coordinates as starting point';
+  info.appendChild(titleEl);
+  info.appendChild(metaEl);
+
+  const right = document.createElement('div');
+  right.className = 'search-item-right';
+  const badge = document.createElement('span');
+  badge.className = 'search-item-badge gps';
+  badge.textContent = 'LIVE GPS';
+  right.appendChild(badge);
+
+  item.appendChild(iconWrap);
+  item.appendChild(info);
+  item.appendChild(right);
+  item.onclick = () => restoreGPSLocationAsOrigin();
+  return item;
+}
 
 function clearSearchInput() {
-  document.getElementById('search-input').value = '';
-  document.getElementById('search-dropdown').style.display = 'none';
+  const input = document.getElementById('search-input');
+  if (input) input.value = '';
+  if (_searchAbortController) {
+    _searchAbortController.abort();
+    _searchAbortController = null;
+  }
+  _lastSearchResults = [];
+  updateSearchClearButton();
+  hideSearchDropdown();
+
+  const dirCard = document.getElementById('directions-card');
+  const isDirectionsOpen = dirCard && dirCard.style.display !== 'none';
+  if (!isDirectionsOpen && !isNavigating) {
+    closeBottomPanel();
+    clearActiveRoute(true, true);
+    activeDestination = null;
+  }
 }
 
 function restoreGPSLocationAsOrigin() {
   originLngLat = null; // null defaults to device GPS userLngLat
   const fromInput = document.getElementById('dir-from-input');
   if (fromInput) fromInput.value = 'Your Location (GPS)';
-  const dropdown = document.getElementById('search-dropdown');
-  if (dropdown) dropdown.style.display = 'none';
+  hideSearchDropdown();
 
   if (activeDestination) {
     calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name);
@@ -699,21 +1257,7 @@ function showGpsPromptDropdown(targetType) {
   dropdown.innerHTML = '';
 
   if (targetType === 'from') {
-    const item = document.createElement('div');
-    item.className = 'search-item';
-    item.style.cssText = 'background: rgba(6,182,212,0.12); border-left: 3px solid #06b6d4; cursor:pointer;';
-    item.innerHTML = `
-      <div class="search-item-info">
-        <div class="search-item-name" style="color:#06b6d4; font-weight:700; display:flex; align-items:center; gap:6px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
-          Use Current Location (GPS)
-        </div>
-        <div class="search-item-meta">Use device live GPS coordinates as starting point</div>
-      </div>
-      <span class="search-item-badge" style="background:#06b6d4; color:#fff; border-color:#06b6d4;">LIVE GPS</span>
-    `;
-    item.onclick = () => restoreGPSLocationAsOrigin();
-    dropdown.appendChild(item);
+    dropdown.appendChild(buildGpsOriginRow());
     dropdown.style.display = 'block';
   }
 }
@@ -721,6 +1265,93 @@ function showGpsPromptDropdown(targetType) {
 function handleDirectionInputFocus(targetType) {
   if (targetType === 'from') {
     showGpsPromptDropdown('from');
+  }
+}
+
+function handleSearchInputFocus() {
+  const input = document.getElementById('search-input');
+  const query = input ? input.value.trim() : '';
+  if (query.length === 0) {
+    const recents = getRecentSearches();
+    const dropdown = document.getElementById('search-dropdown');
+    if (dropdown && recents.length > 0) {
+      renderSearchResults(recents, dropdown, 'search', { headerText: 'Recent Searches' });
+    }
+    return;
+  }
+  if (query.length >= 2) {
+    if (_lastSearchTarget === 'search' && _lastSearchResults.length > 0) {
+      const dropdown = document.getElementById('search-dropdown');
+      if (dropdown) dropdown.style.display = 'block';
+    } else {
+      fetchPlaceSuggestions(query, 'search');
+    }
+  }
+}
+
+function updateSearchHighlight(items) {
+  items.forEach((el, idx) => {
+    el.classList.toggle('active', idx === _searchHighlightIndex);
+  });
+  if (_searchHighlightIndex >= 0 && items[_searchHighlightIndex]) {
+    items[_searchHighlightIndex].scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function handleSearchKeydown(event) {
+  const dropdown = document.getElementById('search-dropdown');
+  const items = dropdown ? Array.from(dropdown.querySelectorAll('.search-item[data-idx]')) : [];
+
+  if (event.key === 'Escape') {
+    hideSearchDropdown();
+    if (event.target) event.target.blur();
+    return;
+  }
+
+  if (event.key === 'ArrowDown' && items.length > 0) {
+    event.preventDefault();
+    _searchHighlightIndex = (_searchHighlightIndex + 1) % items.length;
+    updateSearchHighlight(items);
+    return;
+  }
+
+  if (event.key === 'ArrowUp' && items.length > 0) {
+    event.preventDefault();
+    _searchHighlightIndex = _searchHighlightIndex <= 0 ? items.length - 1 : _searchHighlightIndex - 1;
+    updateSearchHighlight(items);
+    return;
+  }
+
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    clearTimeout(debounceTimer);
+    if (_searchHighlightIndex >= 0 && items[_searchHighlightIndex]) {
+      items[_searchHighlightIndex].click();
+      return;
+    }
+    const query = event.target ? event.target.value.trim() : '';
+    if (query.length < 2) return;
+    if (dropdown && dropdown.style.display !== 'none' && _lastSearchTarget === 'search' && _lastSearchResults.length > 0) {
+      selectSuggestedPlace(_lastSearchResults[0], 'search');
+      return;
+    }
+    fetchPlaceSuggestions(query, 'search', { selectTopOnFinish: true });
+  }
+}
+
+function openDirectionsFromSearchBar() {
+  hideSearchDropdown();
+  const toInput = document.getElementById('dir-to-input');
+  if (activeDestination && activeDestination.name && Number.isFinite(activeDestination.lng) && Number.isFinite(activeDestination.lat)) {
+    if (toInput) toInput.value = activeDestination.name;
+    closeBottomPanel();
+    toggleDirectionsMode(true);
+    calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name);
+    return;
+  }
+  toggleDirectionsMode(true);
+  if (toInput) {
+    setTimeout(() => toInput.focus(), 60);
   }
 }
 
@@ -737,6 +1368,9 @@ function clearDirectionInput(which) {
 }
 
 function handlePlaceInput(event, targetType) {
+  if (targetType === 'search') {
+    updateSearchClearButton();
+  }
   const query = event.target.value.trim();
   clearTimeout(debounceTimer);
 
@@ -745,167 +1379,352 @@ function handlePlaceInput(event, targetType) {
     return;
   }
 
+  if (targetType === 'search' && query.length === 0) {
+    handleSearchInputFocus();
+    if (getRecentSearches().length === 0) hideSearchDropdown();
+    return;
+  }
+
   if (query.length < 2) {
-    document.getElementById('search-dropdown').style.display = 'none';
+    hideSearchDropdown();
     return;
   }
 
   debounceTimer = setTimeout(() => {
     fetchPlaceSuggestions(query, targetType);
-  }, 350);
+  }, 280);
 }
 
-async function fetchPlaceSuggestions(query, targetType) {
+function findMatchingLocalPlaces(query) {
+  const needle = query.toLowerCase();
+  const localPool = [
+    ...(Array.isArray(verifiedShops) ? verifiedShops : []),
+    ...(Array.isArray(_categoryPoiDb) ? _categoryPoiDb : [])
+  ];
+  const out = [];
+  const seen = new Set();
+  for (const spot of localPool) {
+    if (!spot || !spot.name) continue;
+    const lat = Number(spot.latitude !== undefined ? spot.latitude : spot.lat);
+    const lon = Number(spot.longitude !== undefined ? spot.longitude : spot.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const hay = `${spot.name} ${spot.tagline || ''} ${spot.address || ''} ${spot.category || ''}`.toLowerCase();
+    if (!hay.includes(needle)) continue;
+    const key = `${spot.name.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      lat,
+      lon,
+      display_name: [spot.name, spot.address || spot.tagline || 'Verified Local Spot'].filter(Boolean).join(', '),
+      type: spot.category || 'shop',
+      phone: spot.phone || '',
+      whatsapp: spot.whatsapp || '',
+      _source: 'shop'
+    });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+async function fetchPlaceSuggestions(query, targetType, opts = {}) {
   const dropdown = document.getElementById('search-dropdown');
-  dropdown.innerHTML = '<div style="padding:12px 16px; font-size:0.85rem; color:var(--text-muted);">Searching...</div>';
+  if (!dropdown) return;
+
+  if (_searchAbortController) {
+    _searchAbortController.abort();
+  }
+  const controller = new AbortController();
+  _searchAbortController = controller;
+
+  dropdown.innerHTML = '';
+  const statusEl = document.createElement('div');
+  statusEl.className = 'search-dropdown-status';
+  statusEl.textContent = 'Searching places...';
+  dropdown.appendChild(statusEl);
   dropdown.style.display = 'block';
 
-  // --- PRIMARY: Photon (komoot) — better partial/fuzzy matching for Indian place names ---
-  // Bounding box restricted to India [lng_min, lat_min, lng_max, lat_max]
   const INDIA_BBOX = '68.1,7.9,97.4,35.5';
-  try {
-    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&bbox=${INDIA_BBOX}&limit=8&lang=en`;
-    const res = await fetch(photonUrl);
-    const geojson = await res.json();
+  const bias = getSearchBiasCoord();
+  const packMatches = window.SupermapsPackEngine
+    ? window.SupermapsPackEngine.searchLocalCityPlaces(query, bias, 8)
+    : [];
+  const localMatches = [...findMatchingLocalPlaces(query), ...packMatches];
+  const searchCacheKey = `q:${query.toLowerCase().trim()}:${bias ? `${bias[1].toFixed(2)},${bias[0].toFixed(2)}` : 'in'}`;
+  let remoteResults = [];
 
-    if (geojson.features && geojson.features.length > 0) {
-      renderSearchResults(geojson.features.map(f => ({
-        lat: f.geometry.coordinates[1],
-        lon: f.geometry.coordinates[0],
-        display_name: [
-          f.properties.name,
-          f.properties.street,
-          f.properties.city || f.properties.county,
-          f.properties.state,
-          'India'
-        ].filter(Boolean).join(', '),
-        type: f.properties.osm_value || f.properties.type || 'place',
-        _source: 'photon'
-      })), dropdown, targetType);
-      return;
+  if (localMatches.length < 4 && window.SupermapsPackEngine) {
+    const cachedSearch = await window.SupermapsPackEngine.vaultGet('search', searchCacheKey);
+    if (Array.isArray(cachedSearch) && cachedSearch.length > 0) {
+      remoteResults = cachedSearch;
     }
-  } catch (e) {
-    // Photon failed — fall through to Nominatim
   }
 
-  // --- FALLBACK: Nominatim (stricter but more precise for exact names) ---
-  try {
-    const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&accept-language=te,hi,en&q=${encodeURIComponent(query)}&limit=8&addressdetails=1`;
-    const res2 = await fetch(nomUrl, { headers: { 'User-Agent': 'RydealotSupermaps/1.0 contact@rydealot.com' } });
-    const results = await res2.json();
+  // --- PRIMARY: Photon (komoot) with local India proximity bias (only when local packs don't already cover query) ---
+  if (localMatches.length < 4 && remoteResults.length === 0 && navigator.onLine) {
+    try {
+      let photonUrl = `/api/geo/photon?q=${encodeURIComponent(query)}&bbox=${INDIA_BBOX}&limit=8`;
+      if (bias) {
+        photonUrl += `&lat=${encodeURIComponent(bias[1].toFixed(5))}&lon=${encodeURIComponent(bias[0].toFixed(5))}`;
+      }
+      const res = await fetch(photonUrl, { signal: controller.signal });
+      const geojson = res.ok ? await res.json() : { features: [] };
 
-    if (results && results.length > 0) {
-      renderSearchResults(results.map(r => ({
-        lat: r.lat,
-        lon: r.lon,
-        display_name: r.display_name,
-        type: r.type || r.class || 'place',
-        _source: 'nominatim'
-      })), dropdown, targetType);
-      return;
+      if (geojson.features && geojson.features.length > 0) {
+        remoteResults = geojson.features.map(f => ({
+          lat: f.geometry.coordinates[1],
+          lon: f.geometry.coordinates[0],
+          display_name: [
+            f.properties.name,
+            f.properties.street,
+            f.properties.city || f.properties.county,
+            f.properties.state,
+            'India'
+          ].filter(Boolean).join(', '),
+          type: f.properties.osm_value || f.properties.type || 'place',
+          _source: 'photon'
+        }));
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
     }
-  } catch (e) {
-    // both failed
   }
 
-  let gpsPromptHtml = '';
+  // --- FALLBACK: Nominatim when Photon & local packs return empty ---
+  if (localMatches.length === 0 && remoteResults.length === 0 && navigator.onLine) {
+    try {
+      let nomUrl = `/api/geo/search?q=${encodeURIComponent(query)}&limit=8`;
+      if (bias) {
+        const vb = [
+          (bias[0] - 1.2).toFixed(4),
+          (bias[1] + 1.2).toFixed(4),
+          (bias[0] + 1.2).toFixed(4),
+          (bias[1] - 1.2).toFixed(4)
+        ].join(',');
+        nomUrl += `&viewbox=${encodeURIComponent(vb)}`;
+      }
+      const res2 = await fetch(nomUrl, { signal: controller.signal });
+      const results = res2.ok ? await res2.json() : [];
+      if (results && results.length > 0) {
+        remoteResults = results.map(r => ({
+          lat: parseFloat(r.lat),
+          lon: parseFloat(r.lon),
+          display_name: r.display_name,
+          type: r.type || r.class || 'place',
+          _source: 'nominatim'
+        }));
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+
+  if (remoteResults.length > 0 && window.SupermapsPackEngine) {
+    window.SupermapsPackEngine.vaultSet('search', searchCacheKey, remoteResults);
+  }
+
+  if (controller.signal.aborted) return;
+
+  // Merge local verified spots + city pack places + remote results cleanly without duplicates
+  const combined = [];
+  const seenRemote = new Set();
+  for (const r of [...localMatches, ...remoteResults]) {
+    const key = `${String(r.display_name || '').split(',')[0].trim().toLowerCase()}|${Number(r.lat).toFixed(2)}`;
+    if (!seenRemote.has(key)) {
+      seenRemote.add(key);
+      combined.push(r);
+    }
+  }
+
+  if (combined.length > 0) {
+    if (opts.selectTopOnFinish) {
+      selectSuggestedPlace(combined[0], targetType);
+      return;
+    }
+    renderSearchResults(combined, dropdown, targetType);
+    return;
+  }
+
+  dropdown.innerHTML = '';
   if (targetType === 'from') {
-    gpsPromptHtml = `
-      <div class="search-item" onclick="restoreGPSLocationAsOrigin()" style="background: rgba(6,182,212,0.12); border-left: 3px solid #06b6d4; cursor:pointer;">
-        <div class="search-item-info">
-          <div class="search-item-name" style="color:#06b6d4; font-weight:700; display:flex; align-items:center; gap:6px;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
-            Use Current Location (GPS)
-          </div>
-          <div class="search-item-meta">Use device live GPS coordinates as starting point</div>
-        </div>
-        <span class="search-item-badge" style="background:#06b6d4; color:#fff; border-color:#06b6d4;">LIVE GPS</span>
-      </div>`;
+    dropdown.appendChild(buildGpsOriginRow());
   }
-
-  dropdown.innerHTML = `
-    ${gpsPromptHtml}
-    <div style="padding:14px 16px;">
-      <div style="font-size:0.88rem; font-weight:700; color:var(--text-main); margin-bottom:4px;">No results for "${query}"</div>
-      <div style="font-size:0.78rem; color:var(--text-muted);">Try adding city name — e.g. "Erragattugutta Warangal" — or tap on the map to drop a pin.</div>
-    </div>`;
+  const emptyWrap = document.createElement('div');
+  emptyWrap.className = 'search-dropdown-empty';
+  const emptyTitle = document.createElement('div');
+  emptyTitle.className = 'search-dropdown-empty-title';
+  emptyTitle.textContent = `No results for "${query}"`;
+  const emptySub = document.createElement('div');
+  emptySub.className = 'search-dropdown-empty-sub';
+  emptySub.textContent = 'Try adding your city or town name (e.g. "Kazipet Warangal"), or tap on the map to drop a pin.';
+  emptyWrap.appendChild(emptyTitle);
+  emptyWrap.appendChild(emptySub);
+  dropdown.appendChild(emptyWrap);
+  _lastSearchResults = [];
+  _searchHighlightIndex = -1;
 }
 
-function renderSearchResults(places, dropdown, targetType) {
+function renderSearchResults(places, dropdown, targetType, opts = {}) {
   dropdown.innerHTML = '';
+  _lastSearchResults = places;
+  _lastSearchTarget = targetType;
+  _searchHighlightIndex = -1;
 
   if (targetType === 'from') {
-    const gpsItem = document.createElement('div');
-    gpsItem.className = 'search-item';
-    gpsItem.style.cssText = 'background: rgba(6,182,212,0.12); border-left: 3px solid #06b6d4; cursor:pointer;';
-    gpsItem.innerHTML = `
-      <div class="search-item-info">
-        <div class="search-item-name" style="color:#06b6d4; font-weight:700; display:flex; align-items:center; gap:6px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
-          Use Current Location (GPS)
-        </div>
-        <div class="search-item-meta">Use device live GPS coordinates as starting point</div>
-      </div>
-      <span class="search-item-badge" style="background:#06b6d4; color:#fff; border-color:#06b6d4;">LIVE GPS</span>
-    `;
-    gpsItem.onclick = () => restoreGPSLocationAsOrigin();
-    dropdown.appendChild(gpsItem);
+    dropdown.appendChild(buildGpsOriginRow());
   }
 
-  places.forEach(place => {
-    const parts = place.display_name.split(',');
-    const title = parts[0].trim();
-    const subtitle = parts.slice(1, 4).map(s => s.trim()).filter(Boolean).join(', ');
+  if (opts.headerText) {
+    const hdr = document.createElement('div');
+    hdr.className = 'search-dropdown-header';
+    hdr.textContent = opts.headerText;
+    dropdown.appendChild(hdr);
+  }
+
+  places.forEach((place, idx) => {
+    const parts = String(place.display_name || '').split(',');
+    const title = (parts[0] || '').trim() || 'Selected Location';
+    const subtitle = parts.slice(1, 4).map(s => s.trim()).filter(Boolean).join(', ') || 'India';
+    const distLabel = formatPlaceDistance(Number(place.lat), Number(place.lon));
 
     const item = document.createElement('div');
     item.className = 'search-item';
-    item.innerHTML = `
-      <div class="search-item-info">
-        <div class="search-item-name">${title}</div>
-        <div class="search-item-meta">${subtitle}</div>
-      </div>
-      <span class="search-item-badge">${place.type}</span>
-    `;
+    item.setAttribute('data-idx', String(idx));
+
+    const iconWrap = document.createElement('div');
+    const iconKind = place._source === 'shop' ? 'shop' : (place._source === 'recent' ? 'recent' : 'pin');
+    iconWrap.className = `search-item-icon${iconKind === 'shop' ? ' shop' : ''}`;
+    iconWrap.appendChild(buildSearchSvgIcon(iconKind));
+
+    const info = document.createElement('div');
+    info.className = 'search-item-info';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'search-item-name';
+    nameEl.textContent = title;
+    const metaEl = document.createElement('div');
+    metaEl.className = 'search-item-meta';
+    metaEl.textContent = subtitle;
+    info.appendChild(nameEl);
+    info.appendChild(metaEl);
+
+    const right = document.createElement('div');
+    right.className = 'search-item-right';
+    if (distLabel) {
+      const distEl = document.createElement('span');
+      distEl.className = 'search-item-dist';
+      distEl.textContent = distLabel;
+      right.appendChild(distEl);
+    }
+    const badge = document.createElement('span');
+    badge.className = 'search-item-badge';
+    badge.textContent = String(place.type || 'place').replace(/_/g, ' ');
+    right.appendChild(badge);
+
+    item.appendChild(iconWrap);
+    item.appendChild(info);
+    item.appendChild(right);
     item.onclick = () => selectSuggestedPlace(place, targetType);
     dropdown.appendChild(item);
   });
+
+  dropdown.style.display = 'block';
 }
 
 function selectSuggestedPlace(place, targetType) {
-  const dropdown = document.getElementById('search-dropdown');
-  dropdown.style.display = 'none';
+  hideSearchDropdown();
 
   const lat = parseFloat(place.lat);
   const lng = parseFloat(place.lon);
-  const shortName = place.display_name.split(',')[0];
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  const parts = String(place.display_name || '').split(',');
+  const shortName = (parts[0] || '').trim() || 'Selected Location';
+  const subtitle = parts.slice(1, 4).map(s => s.trim()).filter(Boolean).join(', ') || 'India';
 
   if (targetType === 'from') {
     originLngLat = [lng, lat];
-    document.getElementById('dir-from-input').value = shortName;
+    const fromInput = document.getElementById('dir-from-input');
+    if (fromInput) fromInput.value = shortName;
     if (activeDestination) {
       calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name);
     }
-  } else {
-    // Target is 'to' or 'search'
-    document.getElementById('dir-to-input').value = shortName;
-    toggleDirectionsMode(true);
-
-    if (destMarker) destMarker.remove();
-    const el = document.createElement('div');
-    el.innerHTML = '<div style="width:16px;height:16px;background:#f59e0b;border:3px solid #fff;border-radius:50%;box-shadow:0 0 12px rgba(245,158,11,0.7);transform:translate(-8px,-8px);"></div>';
-    destMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
-
-    map.flyTo({ center: [lng, lat], zoom: 14 });
-    calculateActiveRoute(lng, lat, shortName);
+    return;
   }
+
+  saveRecentSearch(place);
+
+  if (destMarker) destMarker.remove();
+  const el = document.createElement('div');
+  el.innerHTML = '<div style="width:16px;height:16px;background:#f59e0b;border:3px solid #fff;border-radius:50%;box-shadow:0 0 12px rgba(245,158,11,0.7);transform:translate(-8px,-8px);"></div>';
+  destMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
+
+  if (targetType === 'search') {
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = shortName;
+    updateSearchClearButton();
+
+    clearActiveRoute(false, true);
+    activeDestination = { lng, lat, name: shortName, clue: '', img: '' };
+    if (map) {
+      map.flyTo({ center: [lng, lat], zoom: 14.5 });
+    }
+
+    const distLabel = formatPlaceDistance(lat, lng);
+    const titleEl = document.getElementById('place-title');
+    const subEl = document.getElementById('place-subtitle');
+    if (titleEl) titleEl.textContent = shortName;
+    if (subEl) subEl.textContent = distLabel ? `${subtitle} • ${distLabel} away` : subtitle;
+
+    const callBtn = document.getElementById('btn-call-place');
+    if (callBtn) {
+      callBtn.style.display = place.phone ? 'flex' : 'none';
+      callBtn.onclick = () => { if (place.phone) window.location.href = `tel:${place.phone}`; };
+    }
+    const waBtn = document.getElementById('btn-wa-place');
+    if (waBtn) {
+      const waNum = place.whatsapp || '';
+      waBtn.style.display = waNum ? 'flex' : 'none';
+      waBtn.onclick = () => { if (waNum) window.open(`https://wa.me/${encodeURIComponent(waNum)}?text=Hi`, '_blank', 'noopener'); };
+    }
+    const navBtn = document.getElementById('btn-start-nav');
+    if (navBtn) {
+      navBtn.onclick = () => {
+        closeBottomPanel();
+        const toInput = document.getElementById('dir-to-input');
+        if (toInput) toInput.value = shortName;
+        toggleDirectionsMode(true);
+        calculateActiveRoute(lng, lat, shortName);
+      };
+    }
+    openBottomPanel();
+    return;
+  }
+
+  // Target is 'to' inside Directions card
+  const toInput = document.getElementById('dir-to-input');
+  if (toInput) toInput.value = shortName;
+  if (map) {
+    map.flyTo({ center: [lng, lat], zoom: 14 });
+  }
+  calculateActiveRoute(lng, lat, shortName);
 }
+
+document.addEventListener('click', (event) => {
+  const header = document.querySelector('.top-header');
+  if (header && !header.contains(event.target)) {
+    hideSearchDropdown();
+  }
+});
 
 function toggleDirectionsMode(show) {
   const searchBox = document.getElementById('search-bar-box');
   const dirCard = document.getElementById('directions-card');
+  hideSearchDropdown();
   if (show) {
     searchBox.style.display = 'none';
     dirCard.style.display = 'flex';
+    const flBar = document.getElementById('floating-route-bar');
+    if (flBar) flBar.style.display = 'none';
   } else {
     toggleTapToSelect(false);
     dirCard.style.display = 'none';
@@ -936,6 +1755,9 @@ function setVehicleMode(mode) {
   document.getElementById('veh-btn-car').classList.toggle('active', mode === 'car');
   document.getElementById('veh-btn-bike').classList.toggle('active', mode === 'bike');
   document.getElementById('veh-btn-walk').classList.toggle('active', mode === 'walk');
+  if (window.Rydo3DMascot) {
+    window.Rydo3DMascot.setMode(mode);
+  }
   renderCommunityShortcutsOnMap();
   if (activeDestination) {
     calculateActiveRoute(activeDestination.lng, activeDestination.lat, activeDestination.name);
@@ -953,14 +1775,16 @@ function swapDirections() {
     originLngLat = [activeDestination.lng, activeDestination.lat];
     if (tempCoord) {
       calculateActiveRoute(tempCoord[0], tempCoord[1], fromVal);
-    } else {
+    } else if (userLngLat) {
       calculateActiveRoute(userLngLat[0], userLngLat[1], 'Current Location');
+    } else {
+      showLocationPermissionBanner('none');
     }
   }
 }
 
-// 1-Tap Anywhere on the Map: Drops Pin & Computes Route
-function handleMapDestinationClick(lngLat) {
+// 1-Tap Anywhere on the Map: Drops Pin, Resolves Local/Cached Grid Street Name & Computes Route
+async function handleMapDestinationClick(lngLat) {
   if (isNavigating) return;
 
   if (destMarker) destMarker.remove();
@@ -973,7 +1797,24 @@ function handleMapDestinationClick(lngLat) {
     .addTo(map);
 
   toggleDirectionsMode(true);
-  const label = `Dropped Pin (${lngLat.lat.toFixed(4)}, ${lngLat.lng.toFixed(4)})`;
+  let label = `Dropped Pin (${lngLat.lat.toFixed(4)}, ${lngLat.lng.toFixed(4)})`;
+  if (window.SupermapsPackEngine) {
+    const localLabel = await window.SupermapsPackEngine.reverseGeocodeLocalFirst(lngLat.lng, lngLat.lat);
+    if (localLabel) {
+      label = localLabel;
+    } else if (navigator.onLine) {
+      try {
+        const res = await fetch(`/api/geo/reverse?lat=${encodeURIComponent(lngLat.lat)}&lon=${encodeURIComponent(lngLat.lng)}`);
+        if (res.ok) {
+          const d = await res.json();
+          if (d && d.display_name) {
+            label = d.display_name.split(',').slice(0, 2).map(s => s.trim()).join(', ');
+            window.SupermapsPackEngine.cacheReverseGeocode(lngLat.lng, lngLat.lat, label);
+          }
+        }
+      } catch (e) {}
+    }
+  }
   document.getElementById('dir-to-input').value = label;
   calculateActiveRoute(lngLat.lng, lngLat.lat, label);
 }
@@ -1036,11 +1877,20 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
     img: (doorstepMeta && doorstepMeta.img) || (activeDestination && activeDestination.img) || ''
   };
   const startCoord = originLngLat || userLngLat;
+  if (!startCoord) {
+    showLocationPermissionBanner('none');
+    showSupermapsToast('Set your starting area or enable GPS to calculate route', '📍', 'info');
+    return;
+  }
 
-  // 1. CHECK IN-PHONE ROUTE VAULT (Instant 0ms corridor hit without touching network)
-  const cachedData = getFromRouteVault(activeVehicleMode, startCoord, [destLng, destLat]);
+  // 1. CHECK IN-PHONE ROUTE VAULT + INDEXEDDB TTL VAULT (Instant 0ms corridor hit)
+  const routeVaultKey = getRouteVaultKey(activeVehicleMode, startCoord, [destLng, destLat]);
+  let cachedData = getFromRouteVault(activeVehicleMode, startCoord, [destLng, destLat]);
+  if (!cachedData && window.SupermapsPackEngine) {
+    cachedData = await window.SupermapsPackEngine.vaultGet('routes', routeVaultKey);
+  }
   if (cachedData && cachedData.routes && cachedData.routes.length > 0) {
-    console.log('[Supermaps Route Vault] ⚡ Instant corridor route served from phone memory');
+    console.log('[Supermaps Route Vault] ⚡ Instant corridor route served from phone storage');
     _currentRoutes = cachedData.routes;
     _activeRouteIndex = 0;
 
@@ -1056,7 +1906,7 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
     return;
   }
 
-  // Show loading state for network calculation
+  // Show loading state
   const banner = document.getElementById('route-summary-banner');
   if (banner) banner.style.display = 'flex';
   const etaEl = document.getElementById('route-eta');
@@ -1065,33 +1915,51 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
   if (distEl) distEl.innerText = 'Finding best route';
 
   try {
-    const profile = activeVehicleMode === 'walk' ? 'foot' : 'driving';
-    const coords = `${startCoord[0]},${startCoord[1]};${destLng},${destLat}`;
-    const query = isDataSaverActive
-      ? `?overview=simplified&geometries=geojson&steps=false&alternatives=true`
-      : `?overview=full&geometries=geojson&steps=true&alternatives=true`;
-
-    const backends = [
-      `https://rydealot-supermaps-api.rydealotmaps.workers.dev/route/v1/${profile}/${coords}${query}`,
-      `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords}${query}`,
-      `https://router.project-osrm.org/route/v1/${profile}/${coords}${query}`
-    ];
-
     let data = null;
-    for (let b of backends) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
-        const res = await fetch(b, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (res && res.ok) {
-          const parsed = await res.json();
-          if (parsed && parsed.routes && parsed.routes.length > 0) {
-            data = parsed;
-            break;
+
+    // 2. PHASE 3: ON-DEVICE TURN-BY-TURN ROUTING IN WEB WORKER (Zero Server, Bike/Car/Walk Aware)
+    if (window.SupermapsPackEngine) {
+      await window.SupermapsPackEngine.ensureCityForLocation(startCoord[0], startCoord[1]).catch(() => false);
+      const workerResp = await window.SupermapsPackEngine.computeRouteInWorker(
+        startCoord,
+        [destLng, destLat],
+        activeVehicleMode
+      );
+      if (workerResp && !workerResp.fallbackRequired && workerResp.result && workerResp.result.routes?.length > 0) {
+        console.log('[Supermaps RoutingWorker] ⚡ Computed route on-device off main thread');
+        data = workerResp.result;
+      }
+    }
+
+    // 3. CROSS-BOUNDARY / OUTSIDE-PACK AUTOMATIC FALLBACK TO OSRM
+    if (!data || !data.routes || data.routes.length === 0) {
+      const profile = activeVehicleMode === 'walk' ? 'foot' : 'driving';
+      const coords = `${startCoord[0]},${startCoord[1]};${destLng},${destLat}`;
+      const query = isDataSaverActive
+        ? `?overview=simplified&geometries=geojson&steps=false&alternatives=true`
+        : `?overview=full&geometries=geojson&steps=true&alternatives=true`;
+
+      const backends = [
+        `${CONFIG.D1_WORKER}/route/v1/${profile}/${coords}${query}`,
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords}${query}`,
+        `https://router.project-osrm.org/route/v1/${profile}/${coords}${query}`
+      ];
+
+      for (let b of backends) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 3500);
+          const res = await fetch(b, { signal: controller.signal });
+          clearTimeout(timeoutId);
+          if (res && res.ok) {
+            const parsed = await res.json();
+            if (parsed && parsed.routes && parsed.routes.length > 0) {
+              data = parsed;
+              break;
+            }
           }
-        }
-      } catch(e) {}
+        } catch(e) {}
+      }
     }
 
     if (!data || !data.routes || data.routes.length === 0) {
@@ -1100,8 +1968,11 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
       return;
     }
 
-    // Save to In-Phone Route Vault for instant zero-server reuse
+    // Save to both localStorage + IndexedDB TTL Route Vault (7-day expiry)
     saveToRouteVault(activeVehicleMode, startCoord, [destLng, destLat], data);
+    if (window.SupermapsPackEngine) {
+      window.SupermapsPackEngine.vaultSet('routes', routeVaultKey, data);
+    }
 
     _currentRoutes = data.routes;
     _activeRouteIndex = 0;
@@ -1125,15 +1996,18 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
   } catch (err) {
     console.warn('Routing error:', err);
     if (etaEl) etaEl.innerText = 'Error';
-    if (distEl) distEl.innerText = 'Could not reach routing server. Check your connection.';
+    if (distEl) distEl.innerText = 'Could not compute route right now.';
   }
 }
 
-// Update Hero Distance and Route Details in UI cards for selected route (No inaccurate time guesses)
+// Update Hero Distance and Route Details in UI cards for selected route (single Start bar only)
 function updateRouteSummaryUI(route, vehicleMode, destName) {
   const etaEl = document.getElementById('route-eta');
   const distEl = document.getElementById('route-dist');
   const summaryBanner = document.getElementById('route-summary-banner');
+  const flBar = document.getElementById('floating-route-bar');
+  const dirCard = document.getElementById('directions-card');
+  const isDirectionsOpen = !!(dirCard && dirCard.style.display !== 'none');
 
   const distKm = (route.distance / 1000).toFixed(1);
   const roadSummary = (route.legs && route.legs[0] && route.legs[0].summary) || 'Direct Highway & State Road';
@@ -1143,20 +2017,25 @@ function updateRouteSummaryUI(route, vehicleMode, destName) {
   else if (vehicleMode === 'car') vehicleLabel = '🚗 Car';
   else if (vehicleMode === 'walk') vehicleLabel = '🚶 Walk';
 
-  if (summaryBanner) summaryBanner.style.display = 'flex';
   if (etaEl) etaEl.innerText = `${distKm} KM`;
   if (distEl) distEl.innerText = `${vehicleLabel} · ${roadSummary}`;
 
-  // Floating Bottom Route & Start Bar
-  const flBar = document.getElementById('floating-route-bar');
-  if (flBar) {
-    flBar.style.display = 'flex';
-    const flEta = document.getElementById('fl-route-eta');
-    if (flEta) flEta.innerText = `${distKm} KM`;
-    const flDist = document.getElementById('fl-route-dist');
-    if (flDist) flDist.innerText = vehicleLabel;
-    const flName = document.getElementById('fl-route-name');
-    if (flName) flName.innerText = destName || (activeDestination && activeDestination.name) || 'Destination';
+  if (isDirectionsOpen) {
+    // Directions card already provides Start button in #route-summary-banner
+    if (summaryBanner) summaryBanner.style.display = 'flex';
+    if (flBar) flBar.style.display = 'none';
+  } else {
+    // No directions card visible (e.g., direct POI or shared link): use single bottom Start bar
+    if (summaryBanner) summaryBanner.style.display = 'none';
+    if (flBar) {
+      flBar.style.display = 'flex';
+      const flEta = document.getElementById('fl-route-eta');
+      if (flEta) flEta.innerText = `${distKm} KM`;
+      const flDist = document.getElementById('fl-route-dist');
+      if (flDist) flDist.innerText = vehicleLabel;
+      const flName = document.getElementById('fl-route-name');
+      if (flName) flName.innerText = destName || (activeDestination && activeDestination.name) || 'Destination';
+    }
   }
 }
 
@@ -1240,7 +2119,7 @@ function updateRouteSelectorPillsActive(activeIdx) {
 }
 
 // Render multiple routes: unselected as dashed slate, active as solid cyan/amber
-function renderAlternativeRoutes(routes, vehicleMode, activeIdx = 0) {
+function renderAlternativeRoutes(routes, vehicleMode, activeIdx = 0, shouldFitBounds = !isNavigating) {
   clearActiveRoute(false, false);
   if (!map || !routes || routes.length === 0) return;
 
@@ -1277,10 +2156,13 @@ function renderAlternativeRoutes(routes, vehicleMode, activeIdx = 0) {
       }
     });
 
-    // Clicking alternative route on map selects it!
-    map.on('click', layerId, () => {
-      selectAlternativeRoute(idx);
-    });
+    // Clicking alternative route on map selects it (registered once per layerId to avoid stacking duplicates)
+    if (!_boundClickLayers.has(layerId)) {
+      _boundClickLayers.add(layerId);
+      map.on('click', layerId, () => {
+        selectAlternativeRoute(idx);
+      });
+    }
   });
 
   // 2. Render primary active route on top with bold casing
@@ -1327,20 +2209,40 @@ function renderAlternativeRoutes(routes, vehicleMode, activeIdx = 0) {
     pills.style.display = 'flex';
   }
 
-  // Fit camera bounds to encompass all alternative routes
-  const allCoords = routes.flatMap(r => r.geometry.coordinates);
-  if (allCoords.length > 0) {
-    const bounds = allCoords.reduce((b, coord) => b.extend(coord), new maplibregl.LngLatBounds(allCoords[0], allCoords[0]));
-    map.fitBounds(bounds, { padding: { top: 90, bottom: 120, left: 60, right: 60 } });
+  // Place and orient 3D Rydo Mascot cleanly at the start of the active route path (never reset mid-navigation)
+  if (activeRoute && activeRoute.geometry && Array.isArray(activeRoute.geometry.coordinates) && activeRoute.geometry.coordinates.length >= 2) {
+    if (window.Rydo3DMascot) {
+      window.Rydo3DMascot.setRoutePath(activeRoute.geometry.coordinates);
+    }
+    if (!isNavigating) {
+      const startPt = originLngLat || userLngLat || activeRoute.geometry.coordinates[0];
+      const startBearing = getInitialRouteBearing(activeRoute.geometry, startPt);
+      currentHeading = startBearing;
+      if (window.Rydo3DMascot) {
+        syncRydo3DMascot(startPt, startBearing, { isLastSeen: !hasRealGpsLock });
+      }
+    }
+  }
+
+  // Fit camera bounds to encompass all alternative routes (skipped during active 3D navigation)
+  if (shouldFitBounds) {
+    const allCoords = routes.flatMap(r => r.geometry.coordinates);
+    if (allCoords.length > 0) {
+      const bounds = allCoords.reduce((b, coord) => b.extend(coord), new maplibregl.LngLatBounds(allCoords[0], allCoords[0]));
+      map.fitBounds(bounds, { padding: { top: 90, bottom: 120, left: 60, right: 60 } });
+    }
   }
 }
 
-function renderRouteOnMap(geojsonGeometry) {
-  renderAlternativeRoutes([{ geometry: geojsonGeometry, distance: 3000 }], activeVehicleMode, 0);
+function renderRouteOnMap(geojsonGeometry, shouldFitBounds = !isNavigating) {
+  renderAlternativeRoutes([{ geometry: geojsonGeometry, distance: 3000 }], activeVehicleMode, 0, shouldFitBounds);
 }
 
 function clearActiveRoute(clearDest = true, clearPills = true) {
   _pendingRouteGeometry = null;
+  if (window.Rydo3DMascot) {
+    window.Rydo3DMascot.setRoutePath(null);
+  }
 
   // Clear main route layers
   ['route-line', 'route-line-casing'].forEach(id => {
@@ -1371,14 +2273,25 @@ function clearActiveRoute(clearDest = true, clearPills = true) {
 function startDrivingActiveRoute() {
   if (!activeDestination) return;
   const dest = { ...activeDestination };
-  const routeGeom = _pendingRouteGeometry;
-  toggleDirectionsMode(false);
+  const activeRoute = (_currentRoutes && _currentRoutes[_activeRouteIndex]) || null;
+  const routeGeom = _pendingRouteGeometry || (activeRoute && activeRoute.geometry) || null;
+
+  // Hide directions & search overlays WITHOUT clearing activeDestination, _currentRoutes, or destMarker
+  toggleTapToSelect(false);
+  const dirCard = document.getElementById('directions-card');
+  if (dirCard) dirCard.style.display = 'none';
+  const searchBox = document.getElementById('search-bar-box');
+  if (searchBox) searchBox.style.display = 'none';
   const flBar = document.getElementById('floating-route-bar');
   if (flBar) flBar.style.display = 'none';
+  const pills = document.getElementById('alt-routes-selector');
+  if (pills) pills.style.display = 'none';
 
-  // Restore route on map
-  if (routeGeom) renderRouteOnMap(routeGeom);
-  startNavigation(dest.lng, dest.lat, dest.name, routeGeom);
+  // Ensure only the selected primary route is displayed cleanly during navigation (without fitBounds fighting 3D POV)
+  if (routeGeom) {
+    renderAlternativeRoutes([activeRoute || { geometry: routeGeom, distance: 0 }], activeVehicleMode, 0, false);
+  }
+  startNavigation(dest.lng, dest.lat, dest.name, routeGeom, activeRoute);
 }
 
 // Global navigation trackers
@@ -1419,29 +2332,110 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 
-function startNavigation(destLng, destLat, destName, routeGeom) {
+// Compute Google Maps-style driving POV padding (places arrow in lower third looking ahead)
+function getNavigationCameraPadding() {
+  if (isPowerSaverActive) return { top: 0, bottom: 0, left: 0, right: 0 };
+  const h = window.innerHeight || 720;
+  return { top: Math.round(h * 0.38), bottom: 0, left: 0, right: 0 };
+}
+
+// Compute initial road-aligned bearing from the first meaningful route segment (>= 15m)
+function getInitialRouteBearing(routeGeom, fallbackOrigin, destLng, destLat) {
+  if (routeGeom && Array.isArray(routeGeom.coordinates) && routeGeom.coordinates.length >= 2) {
+    const start = routeGeom.coordinates[0];
+    for (let i = 1; i < routeGeom.coordinates.length; i++) {
+      const pt = routeGeom.coordinates[i];
+      if (calculateDistanceKm(start[1], start[0], pt[1], pt[0]) >= 0.015) {
+        return calculateBearing(start[1], start[0], pt[1], pt[0]);
+      }
+    }
+    const next = routeGeom.coordinates[1];
+    return calculateBearing(start[1], start[0], next[1], next[0]);
+  }
+  if (fallbackOrigin && typeof destLat === 'number' && typeof destLng === 'number') {
+    return calculateBearing(fallbackOrigin[1], fallbackOrigin[0], destLat, destLng);
+  }
+  return currentHeading || 0;
+}
+
+// Extract the next turn instruction from route steps if available
+function getNextTurnInstruction(route, userCoords, destName) {
+  const steps = route && route.legs && route.legs[0] && route.legs[0].steps;
+  if (!Array.isArray(steps) || steps.length === 0) return `Heading to ${destName}`;
+
+  let bestStep = steps[0];
+  if (userCoords && steps.length > 1) {
+    let bestDist = Infinity;
+    for (let i = 0; i < steps.length - 1; i++) {
+      const loc = steps[i].maneuver && steps[i].maneuver.location;
+      if (!loc) continue;
+      const d = calculateDistanceKm(userCoords[1], userCoords[0], loc[1], loc[0]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestStep = steps[Math.min(i + 1, steps.length - 1)];
+      }
+    }
+  }
+
+  const m = bestStep.maneuver || {};
+  const modifier = m.modifier ? m.modifier.replace(/_/g, ' ') : '';
+  const roadName = bestStep.name ? ` onto ${bestStep.name}` : '';
+  if (m.type === 'arrive') return `Arriving at ${destName}`;
+  if (m.type === 'turn' && modifier) return `Turn ${modifier}${roadName}`;
+  if (m.type === 'roundabout') return `Enter roundabout${roadName}`;
+  if (m.type === 'merge') return `Merge ${modifier}${roadName}`.trim();
+  if (m.type === 'depart') return bestStep.name ? `Head along ${bestStep.name}` : `Heading to ${destName}`;
+  if (bestStep.name) return `Continue on ${bestStep.name}`;
+  return `Heading to ${destName}`;
+}
+
+function startNavigation(destLng, destLat, destName, routeGeom, routeObj = null) {
   isNavigating = true;
+  userInteractedWithMap = false;
   _activeNavRoute = routeGeom;
   _hasShownArrivalDoorstep = false;
   _hasArrivedDestination = false;
   _currentDestinationFeedbackMeta = activeDestination ? { ...activeDestination } : { lng: destLng, lat: destLat, name: destName };
   requestScreenWakeLock();
 
-  // Show HUD
-  document.getElementById('nav-hud').style.display = 'flex';
-  document.getElementById('nav-hud-action').innerText = `Heading to ${destName}`;
-  const initialDist = document.getElementById('route-dist')?.innerText?.split('·')[0]?.trim() || 'Active Route';
-  document.getElementById('nav-hud-dist').innerText = initialDist;
+  const activeRoute = routeObj || (_currentRoutes && _currentRoutes[_activeRouteIndex]) || null;
+  const startCoord = originLngLat || userLngLat || CONFIG.DEFAULT_LNG_LAT;
 
-  // Camera strictly locked to flat 2D top-down navigation (Zero 3D tilt overhead)
-  const navPitch = 0;
+  // Show HUD with accurate distance and turn instruction
+  document.getElementById('nav-hud').style.display = 'flex';
+  document.getElementById('nav-hud-action').innerText = getNextTurnInstruction(activeRoute, startCoord, destName);
+
+  const initialKm = activeRoute && typeof activeRoute.distance === 'number' && activeRoute.distance > 0
+    ? (activeRoute.distance / 1000)
+    : calculateDistanceKm(startCoord[1], startCoord[0], destLat, destLng);
+  document.getElementById('nav-hud-dist').innerText = `${initialKm.toFixed(1)} KM`;
+
+  // Compute road-aligned heading so Google Maps-style 3D POV immediately faces down the route
+  const initialBearing = getInitialRouteBearing(routeGeom, startCoord, destLng, destLat);
+  currentHeading = initialBearing;
+  if (window.Rydo3DMascot) {
+    window.Rydo3DMascot.setRoutePath((routeGeom && routeGeom.coordinates) || null);
+    syncRydo3DMascot(startCoord, initialBearing, { isLastSeen: false });
+  }
+  const iconEl = document.getElementById('nav-arrow-icon');
+  if (iconEl) {
+    // When camera bearing matches heading, arrow points straight forward up the road
+    iconEl.style.transform = 'rotate(0deg)';
+  }
+
+  // Smooth Google Maps-style 3D Navigation POV (falls back to flat 2D only when Power Saver is ON)
+  const navPitch = isPowerSaverActive ? 0 : 58;
   map.easeTo({
-    center: userLngLat,
-    zoom: 17,
-    pitch: 0,
-    bearing: currentHeading || 0,
-    duration: 1200
+    center: startCoord,
+    zoom: 17.5,
+    pitch: navPitch,
+    bearing: initialBearing,
+    padding: getNavigationCameraPadding(),
+    duration: 1100
   });
+
+  // Check flyover / shortcut alerts right away
+  checkNavigationGuidance(startCoord);
 
   // Real GPS tracking (with watch ID saved so it can be cleared cleanly)
   if ('geolocation' in navigator) {
@@ -1449,7 +2443,9 @@ function startNavigation(destLng, destLat, destName, routeGeom) {
     navWatchId = navigator.geolocation.watchPosition(
       (pos) => {
         const newCoords = [pos.coords.longitude, pos.coords.latitude];
-        let headingToUse = (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) && pos.coords.heading > 0) ? pos.coords.heading : null;
+        let headingToUse = (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) && pos.coords.heading >= 0 && pos.coords.speed && pos.coords.speed > 0.5)
+          ? pos.coords.heading
+          : null;
         if (headingToUse === null && userLngLat) {
           const distMoved = calculateDistanceKm(userLngLat[1], userLngLat[0], newCoords[1], newCoords[0]);
           if (distMoved > 0.004) { // moved > 4 meters
@@ -1458,20 +2454,30 @@ function startNavigation(destLng, destLat, destName, routeGeom) {
         }
 
         userLngLat = newCoords;
-        createUserMarker(userLngLat);
-
         if (headingToUse !== null) {
           currentHeading = headingToUse;
-          const icon = document.getElementById('nav-arrow-icon');
-          if (icon) icon.style.transform = `rotate(${currentHeading}deg)`;
-          map.easeTo({ center: userLngLat, bearing: currentHeading, pitch: 0, duration: 600 });
-        } else {
-          map.panTo(userLngLat);
+        }
+        createUserMarker(userLngLat, false);
+        syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: false });
+
+        const activePitch = isPowerSaverActive ? 0 : 58;
+        if (!userInteractedWithMap) {
+          const navArrow = document.getElementById('nav-arrow-icon');
+          if (navArrow) navArrow.style.transform = 'rotate(0deg)';
+          map.easeTo({
+            center: userLngLat,
+            zoom: Math.max(map.getZoom(), 17),
+            bearing: currentHeading,
+            pitch: activePitch,
+            padding: getNavigationCameraPadding(),
+            duration: 700
+          });
         }
 
-        // Calculate remaining straight-line distance to destination
+        // Update remaining distance & next turn instruction
         const d = calculateDistanceKm(userLngLat[1], userLngLat[0], destLat, destLng);
         document.getElementById('nav-hud-dist').innerText = `${d.toFixed(1)} KM`;
+        document.getElementById('nav-hud-action').innerText = getNextTurnInstruction(activeRoute, userLngLat, destName);
 
         // Check Flyover Elevation & Community Shortcut Guidance
         checkNavigationGuidance(userLngLat);
@@ -1494,11 +2500,10 @@ function startNavigation(destLng, destLat, destName, routeGeom) {
   }
 }
 
-// Toggle live drive simulation (so users can preview ride tracking on any device)
+// Toggle live drive simulation (so users can preview 3D ride tracking on any device)
 function toggleSimulation() {
   const btn = document.getElementById('btn-sim-nav');
   if (navSimInterval) {
-    // Stop simulation
     clearInterval(navSimInterval);
     navSimInterval = null;
     if (btn) btn.classList.remove('active');
@@ -1526,26 +2531,35 @@ function toggleSimulation() {
 
     const currentCoord = coords[idx];
     userLngLat = currentCoord;
-    createUserMarker(userLngLat);
-    map.panTo(userLngLat);
 
-    // Calculate heading toward next coordinate
+    let bearing = currentHeading;
     if (idx < coords.length - 1) {
       const nextCoord = coords[idx + 1];
-      const bearing = calculateBearing(currentCoord[1], currentCoord[0], nextCoord[1], nextCoord[0]);
-      updateCompassHeading(bearing);
+      bearing = calculateBearing(currentCoord[1], currentCoord[0], nextCoord[1], nextCoord[0]);
+      currentHeading = bearing;
     }
+    createUserMarker(userLngLat, false);
+    syncRydo3DMascot(userLngLat, bearing, { isLastSeen: false });
+
+    map.easeTo({
+      center: userLngLat,
+      zoom: 17.5,
+      pitch: isPowerSaverActive ? 0 : 58,
+      bearing: bearing,
+      padding: getNavigationCameraPadding(),
+      duration: 380
+    });
 
     // Remaining KM
-    const remainingSteps = coords.length - idx;
-    const totalSteps = coords.length;
-    const estRemainingKm = ((remainingSteps / totalSteps) * 5.0).toFixed(1);
-    document.getElementById('nav-hud-dist').innerText = `${estRemainingKm} KM`;
+    const endCoord = coords[coords.length - 1];
+    const remainingKm = calculateDistanceKm(currentCoord[1], currentCoord[0], endCoord[1], endCoord[0]);
+    document.getElementById('nav-hud-dist').innerText = `${remainingKm.toFixed(1)} KM`;
 
     // Check Flyover Elevation & Community Shortcut Guidance
     checkNavigationGuidance(userLngLat);
 
     // Auto-popup Doorstep Photo verification in final steps
+    const remainingSteps = coords.length - idx;
     if (remainingSteps <= 4 && !_hasShownArrivalDoorstep && activeDestination && activeDestination.img) {
       _hasShownArrivalDoorstep = true;
       renderDoorstepCard(activeDestination);
@@ -1586,15 +2600,26 @@ function stopNavigation() {
     navSimInterval = null;
   }
   _activeNavRoute = null;
+  activeDestination = null;
+  originLngLat = null;
 
   document.getElementById('nav-hud').style.display = 'none';
   const flyCard = document.getElementById('nav-flyover-card');
   if (flyCard) flyCard.style.display = 'none';
   const scCard = document.getElementById('nav-shortcut-card');
   if (scCard) scCard.style.display = 'none';
+  const searchBox = document.getElementById('search-bar-box');
+  if (searchBox) searchBox.style.display = 'flex';
 
   clearActiveRoute();
-  map.easeTo({ pitch: 0, bearing: 0, zoom: 14, duration: 800 });
+  syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock });
+  map.easeTo({
+    pitch: 0,
+    bearing: 0,
+    zoom: 14,
+    padding: { top: 0, bottom: 0, left: 0, right: 0 },
+    duration: 800
+  });
 }
 
 // =========================================================================
@@ -1620,16 +2645,27 @@ function triggerDestinationReached() {
   }
   _activeNavRoute = null;
 
-  // Hide nav HUD and guidance cards
+  // Hide nav HUD and guidance cards & restore search bar + flat 2D camera
   const hud = document.getElementById('nav-hud');
   if (hud) hud.style.display = 'none';
   const flyCard = document.getElementById('nav-flyover-card');
   if (flyCard) flyCard.style.display = 'none';
   const scCard = document.getElementById('nav-shortcut-card');
   if (scCard) scCard.style.display = 'none';
+  const searchBox = document.getElementById('search-bar-box');
+  if (searchBox) searchBox.style.display = 'flex';
 
-  // Clear polyline routes from map
+  // Clear polyline routes from map and reset 3D POV camera
   clearActiveRoute(false, true);
+  if (map) {
+    map.easeTo({
+      pitch: 0,
+      bearing: 0,
+      zoom: 15.5,
+      padding: { top: 0, bottom: 0, left: 0, right: 0 },
+      duration: 700
+    });
+  }
 
   // Gentle haptic vibration on mobile devices
   if (navigator.vibrate) {
@@ -1765,59 +2801,56 @@ function skipDestinationFeedback() {
 }
 
 // =========================================================================
-// COLOR-CODED FLYOVERS & ELEVATION VECTOR RENDERING (Flat 2D, Zero Battery Drain)
+// ELEVATED FLYOVERS & BRIDGES ACCENT OVERLAY (Preserves Basemap Road Themes)
 // =========================================================================
 function renderFlyoverOverlays() {
   if (!map) return;
   if (!map.getSource('protomaps')) return;
 
-  try {
-    // 1. Dark Slate for ground & service roads below
-    if (!map.getLayer('protomaps-ground-roads')) {
-      map.addLayer({
-        id: 'protomaps-ground-roads',
-        type: 'line',
-        source: 'protomaps',
-        'source-layer': 'roads',
-        filter: ['any', ['!has', 'bridge'], ['==', ['get', 'bridge'], 0], ['<=', ['get', 'layer'], 0]],
-        paint: {
-          'line-color': '#334155', // Dark slate for roads below
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 4],
-          'line-opacity': 0.7
-        }
-      });
-    }
+  const isDark = getActiveTheme().isDark;
+  const casingColor = isDark ? '#78350f' : '#b45309';
+  const coreColor = isDark ? '#fbbf24' : '#f59e0b';
 
-    // 2. High-contrast casing for elevated flyovers
+  try {
+    // Only accent actual highway/major bridges & flyovers using Protomaps is_bridge field
+    const flyoverFilter = ['all', ['==', ['get', 'is_bridge'], true], ['in', ['get', 'kind'], ['literal', ['highway', 'major_road']]]];
+
+    const labelBeforeId = map.getLayer('roads_labels_minor')
+      ? 'roads_labels_minor'
+      : (map.getLayer('roads_labels_major') ? 'roads_labels_major' : undefined);
+
     if (!map.getLayer('protomaps-flyover-casing')) {
       map.addLayer({
         id: 'protomaps-flyover-casing',
         type: 'line',
         source: 'protomaps',
         'source-layer': 'roads',
-        filter: ['any', ['==', ['get', 'bridge'], 1], ['>', ['get', 'layer'], 0]],
+        minzoom: 13,
+        filter: flyoverFilter,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': '#78350f', // Dark amber casing
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3.5, 16, 8],
-          'line-opacity': 0.95
+          'line-color': casingColor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 3, 16, 7.5],
+          'line-opacity': 0.85
         }
-      });
+      }, labelBeforeId);
     }
 
-    // 3. Electric Amber (#f59e0b) for flyovers & elevated bridges
     if (!map.getLayer('protomaps-flyover-amber')) {
       map.addLayer({
         id: 'protomaps-flyover-amber',
         type: 'line',
         source: 'protomaps',
         'source-layer': 'roads',
-        filter: ['any', ['==', ['get', 'bridge'], 1], ['>', ['get', 'layer'], 0]],
+        minzoom: 13,
+        filter: flyoverFilter,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': '#f59e0b', // Vibrant amber/yellow for flyovers
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 16, 6],
-          'line-opacity': 1.0
+          'line-color': coreColor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 16, 5.2],
+          'line-opacity': 0.95
         }
-      });
+      }, labelBeforeId);
     }
   } catch (err) {
     console.log('[Supermaps] Flyover styling note:', err.message);
@@ -1902,29 +2935,32 @@ function renderCommunityShortcutsOnMap() {
       }
     });
 
-    map.on('click', layerId, (e) => {
-      const p = e.features[0].properties;
-      const isBikeOnly = p.vehicle_type === 'bike';
-      new maplibregl.Popup()
-        .setLngLat(e.lngLat)
-        .setHTML(`
-          <div style="font-family:'Plus Jakarta Sans',sans-serif; color:#000; padding:4px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="font-size:1.1rem;">⚡</span>
-              <strong>${p.title}</strong>
+    if (!_boundClickLayers.has(layerId)) {
+      _boundClickLayers.add(layerId);
+      map.on('click', layerId, (e) => {
+        const p = e.features[0].properties;
+        const isBikeOnly = p.vehicle_type === 'bike';
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(`
+            <div style="font-family:'Plus Jakarta Sans',sans-serif; color:#000; padding:4px;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:1.1rem;">⚡</span>
+                <strong>${p.title}</strong>
+              </div>
+              <div style="font-size:0.75rem; color:#475569; margin-top:2px;">
+                Saves ~${p.time_saved_mins} mins • ${p.rides} rides verified
+              </div>
+              <div style="margin-top:4px;">
+                <span style="background:${isBikeOnly ? '#fef3c7' : '#cffafe'}; color:${isBikeOnly ? '#b45309' : '#0369a1'}; font-weight:800; font-size:0.7rem; padding:2px 6px; border-radius:4px;">
+                  ${isBikeOnly ? '🏍️ 2-WHEELER ONLY' : '🚗 CAR & BIKE'}
+                </span>
+              </div>
             </div>
-            <div style="font-size:0.75rem; color:#475569; margin-top:2px;">
-              Saves ~${p.time_saved_mins} mins • ${p.rides} rides verified
-            </div>
-            <div style="margin-top:4px;">
-              <span style="background:${isBikeOnly ? '#fef3c7' : '#cffafe'}; color:${isBikeOnly ? '#b45309' : '#0369a1'}; font-weight:800; font-size:0.7rem; padding:2px 6px; border-radius:4px;">
-                ${isBikeOnly ? '🏍️ 2-WHEELER ONLY' : '🚗 CAR & BIKE'}
-              </span>
-            </div>
-          </div>
-        `)
-        .addTo(map);
-    });
+          `)
+          .addTo(map);
+      });
+    }
   }
 }
 
@@ -2034,11 +3070,10 @@ async function logShortcutRideCompleted(shortcutId) {
 
 async function reportActiveShortcutClosed() {
   if (!_activeNavShortcutId) {
-    alert('No active shortcut nearby to report.');
+    showSupermapsToast('No active shortcut nearby to report.', 'ℹ️', 'info');
     return;
   }
-  const reason = prompt('Reason for closure (e.g., Gate locked, Construction, Wall built):', 'Gate locked / Road closed');
-  if (!reason) return;
+  const reason = 'Gate locked / Road closed';
 
   try {
     const res = await fetch(`${CONFIG.D1_WORKER}/api/v1/shortcuts/${_activeNavShortcutId}/report-closed`, {
@@ -2047,11 +3082,11 @@ async function reportActiveShortcutClosed() {
       body: JSON.stringify({ reason })
     });
     const data = await res.json();
-    alert(`⚠️ Closure report submitted!\nTotal reports: ${data.closed_reports_count || 1}.\n(Shortcuts are automatically closed after 3 reports).`);
+    showSupermapsToast(`Closure reported (${data.closed_reports_count || 1}/3 reports).`, '⚠️', 'info');
     const scCard = document.getElementById('nav-shortcut-card');
     if (scCard) scCard.style.display = 'none';
   } catch (e) {
-    alert('Closure report submitted locally.');
+    showSupermapsToast('Closure report saved locally.', '⚠️', 'info');
   }
 }
 
@@ -2113,8 +3148,7 @@ function onShopPinClicked(shopId) {
 
   document.getElementById('btn-start-nav').onclick = () => {
     closeBottomPanel();
-    calculateActiveRoute(shop.longitude, shop.latitude, shop.name);
-    startDrivingActiveRoute();
+    calculateActiveRoute(shop.longitude, shop.latitude, shop.name, true);
   };
 
   openBottomPanel();
@@ -2127,10 +3161,10 @@ function initNetworkListeners() {
 
   function updateStatus() {
     if (!navigator.onLine) {
-      // Show prominent offline warning
+      // Show prominent offline indicator
       pill.className = 'safety-buffer-pill offline';
       pill.style.display = 'flex';
-      text.innerText = 'OFFLINE — Map tiles cached, routing unavailable';
+      text.innerText = 'OFFLINE — Viewing cached map & saved routes';
     } else {
       // Hide completely when online — don't clutter the map
       pill.style.display = 'none';
@@ -2268,19 +3302,49 @@ function syncSupermapsUserProfile() {
 
 function recenterGps() {
   userInteractedWithMap = false;
+  const snapCamera = (coords) => {
+    if (isNavigating) {
+      const navArrow = document.getElementById('nav-arrow-icon');
+      if (navArrow) navArrow.style.transform = 'rotate(0deg)';
+      map.easeTo({
+        center: coords,
+        zoom: 17.5,
+        pitch: isPowerSaverActive ? 0 : 58,
+        bearing: currentHeading || 0,
+        padding: getNavigationCameraPadding(),
+        duration: 700
+      });
+    } else {
+      map.flyTo({ center: coords, zoom: 16, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+    }
+  };
+
   if ('geolocation' in navigator) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         userLngLat = [pos.coords.longitude, pos.coords.latitude];
-        createUserMarker(userLngLat);
+        hasRealGpsLock = true;
+        hasSavedLastLocation = true;
+        isApproximateLocation = false;
+        try { localStorage.setItem('supermaps_last_location', JSON.stringify(userLngLat)); } catch(e){}
+        createUserMarker(userLngLat, false);
         drawAccuracyCircle(userLngLat, pos.coords.accuracy);
-        map.flyTo({ center: userLngLat, zoom: 16 });
+        dismissLocationPermissionBanner();
+        snapCamera(userLngLat);
       },
-      () => { if (userLngLat) map.flyTo({ center: userLngLat, zoom: 16 }); },
+      () => {
+        if (userLngLat) {
+          snapCamera(userLngLat);
+        } else {
+          showLocationPermissionBanner('none');
+        }
+      },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
   } else if (userLngLat) {
-    map.flyTo({ center: userLngLat, zoom: 16 });
+    snapCamera(userLngLat);
+  } else {
+    showLocationPermissionBanner('none');
   }
 }
 function selectPlanCard(el) {
@@ -2891,7 +3955,14 @@ function onCategoryPoiClicked(place) {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=3.0')
+    const isPreviewHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) || /^ais-(dev|pre)-/i.test(window.location.hostname);
+    if (isPreviewHost) {
+      navigator.serviceWorker.getRegistrations().then(regs => {
+        regs.forEach(r => r.unregister().catch(() => {}));
+      }).catch(() => {});
+      return;
+    }
+    navigator.serviceWorker.register('./sw.js?v=5.2')
       .then(reg => {
         reg.update();
       })
@@ -3078,51 +4149,60 @@ function renderAdminGisOverlays() {
     }
   });
 
-  // Interactive Popups
-  map.on('click', 'custom-roads-core', (e) => {
-    const props = e.features[0].properties;
-    new maplibregl.Popup()
-      .setLngLat(e.lngLat)
-      .setHTML(`
-        <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
-          <strong>${props.name}</strong><br>
-          <span style="font-size:0.8rem; color:#475569;">Surface: ${props.surface.toUpperCase()} · Speed: ${props.speed_limit} km/h</span><br>
-          <span style="color:#10b981; font-weight:700; font-size:0.75rem;">Admin Verified Active Road</span>
-        </div>
-      `)
-      .addTo(map);
-  });
+  // Interactive Popups (registered once per layerId to avoid duplicate listeners on theme change)
+  if (!_boundClickLayers.has('custom-roads-core')) {
+    _boundClickLayers.add('custom-roads-core');
+    map.on('click', 'custom-roads-core', (e) => {
+      const props = e.features[0].properties;
+      new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setHTML(`
+          <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
+            <strong>${props.name}</strong><br>
+            <span style="font-size:0.8rem; color:#475569;">Surface: ${props.surface.toUpperCase()} · Speed: ${props.speed_limit} km/h</span><br>
+            <span style="color:#10b981; font-weight:700; font-size:0.75rem;">Admin Verified Active Road</span>
+          </div>
+        `)
+        .addTo(map);
+    });
+  }
 
-  map.on('click', 'custom-roads-blocked', (e) => {
-    const props = e.features[0].properties;
-    new maplibregl.Popup()
-      .setLngLat(e.lngLat)
-      .setHTML(`
-        <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
-          <strong style="color:#ef4444;">${props.name}</strong><br>
-          <span style="font-size:0.8rem; color:#ef4444; font-weight:700;">CLOSED FOR REPAIRS / DEMOLISHED</span><br>
-          <span style="font-size:0.75rem; color:#475569;">Supermaps routing will bypass this path.</span>
-        </div>
-      `)
-      .addTo(map);
-  });
+  if (!_boundClickLayers.has('custom-roads-blocked')) {
+    _boundClickLayers.add('custom-roads-blocked');
+    map.on('click', 'custom-roads-blocked', (e) => {
+      const props = e.features[0].properties;
+      new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setHTML(`
+          <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
+            <strong style="color:#ef4444;">${props.name}</strong><br>
+            <span style="font-size:0.8rem; color:#ef4444; font-weight:700;">CLOSED FOR REPAIRS / DEMOLISHED</span><br>
+            <span style="font-size:0.75rem; color:#475569;">Supermaps routing will bypass this path.</span>
+          </div>
+        `)
+        .addTo(map);
+    });
+  }
 
-  map.on('click', 'custom-buildings-3d', (e) => {
-    const props = e.features[0].properties;
-    const isDemolished = props.status === 'demolished';
-    new maplibregl.Popup()
-      .setLngLat(e.lngLat)
-      .setHTML(`
-        <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
-          <strong>${props.name}</strong><br>
-          <span style="font-size:0.8rem; color:#475569;">Category: ${props.category.toUpperCase()} · Height: ${props.height_meters}m</span><br>
-          <span style="color:${isDemolished ? '#ef4444' : '#10b981'}; font-weight:700; font-size:0.75rem;">
-            ${isDemolished ? 'DEMOLISHED STRUCTURE' : '3D Building Landmark'}
-          </span>
-        </div>
-      `)
-      .addTo(map);
-  });
+  if (!_boundClickLayers.has('custom-buildings-3d')) {
+    _boundClickLayers.add('custom-buildings-3d');
+    map.on('click', 'custom-buildings-3d', (e) => {
+      const props = e.features[0].properties;
+      const isDemolished = props.status === 'demolished';
+      new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setHTML(`
+          <div style="color:#000; font-family:'Plus Jakarta Sans',sans-serif; padding:4px;">
+            <strong>${props.name}</strong><br>
+            <span style="font-size:0.8rem; color:#475569;">Category: ${props.category.toUpperCase()} · Height: ${props.height_meters}m</span><br>
+            <span style="color:${isDemolished ? '#ef4444' : '#10b981'}; font-weight:700; font-size:0.75rem;">
+              ${isDemolished ? 'DEMOLISHED STRUCTURE' : '3D Building Landmark'}
+            </span>
+          </div>
+        `)
+        .addTo(map);
+    });
+  }
 }
 
 function updateGisOverlaysData() {
@@ -3636,9 +4716,12 @@ function togglePowerSaver() {
   if (pBtn) pBtn.classList.toggle('active', isPowerSaverActive);
 
   if (isPowerSaverActive) {
-    if (map) map.easeTo({ pitch: 0, duration: 400 });
+    if (map) map.easeTo({ pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 400 });
     showSupermapsToast('⚡ Power Saver ON: AMOLED Black active', '⚡', 'success');
   } else {
+    if (map && isNavigating) {
+      map.easeTo({ pitch: 58, padding: getNavigationCameraPadding(), duration: 500 });
+    }
     showSupermapsToast('Standard Display restored', '☀️', 'info');
   }
 }

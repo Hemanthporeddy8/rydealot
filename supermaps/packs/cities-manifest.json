@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-18T13:58:22.266Z",
+  "cities": [
+    {
+      "id": "warangal",
+      "name": "Warangal & Hanamkonda",
+      "state": "Telangana",
+      "version": 1,
+      "bbox": [
+        79.44,
+        17.9,
+        79.66,
+        18.07
+      ],
+      "center": [
+        79.5509,
+        17.9961
+      ],
+      "maxZoom": 14,
+      "files": {
+        "pmtiles": "packs/warangal-v1.pmtiles",
+        "places": "packs/warangal-places-v1.json.gz",
+        "route": "packs/warangal-route-v1.bin.gz"
+      },
+      "sizes": {
+        "pmtiles": 2144527,
+        "places": 4867,
+        "route": 1591626,
+        "total": 3741020
+      },
+      "stats": {
+        "tiles": 165,
+        "places": 222,
+        "nodes": 103318,
+        "edges": 228280
+      }
+    },
+    {
+      "id": "hyderabad",
+      "name": "Hyderabad Core",
+      "state": "Telangana",
+      "version": 1,
+      "bbox": [
+        78.36,
+        17.34,
+        78.56,
+        17.5
+      ],
+      "center": [
+        78.4867,
+        17.385
+      ],
+      "maxZoom": 14,
+      "files": {
+        "pmtiles": "packs/hyderabad-v1.pmtiles",
+        "places": "packs/hyderabad-places-v1.json.gz",
+        "route": "packs/hyderabad-route-v1.bin.gz"
+      },
+      "sizes": {
+        "pmtiles": 6109781,
+        "places": 119888,
+        "route": 4500255,
+        "total": 10729924
+      },
+      "stats": {
+        "tiles": 140,
+        "places": 5371,
+        "nodes": 266090,
+        "edges": 609552
+      }
+    }
+  ]
+}

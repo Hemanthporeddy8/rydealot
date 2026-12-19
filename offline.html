@@ -246,31 +246,45 @@
     if (isChecking) return;
     isChecking = true;
 
-    // Active ping test
-    fetch('./icon.svg?rd_probe=' + Date.now(), { method: 'HEAD', cache: 'no-store' })
-      .then(function(res) {
-        isChecking = false;
-        if (res && res.ok) {
-          text.textContent = '🟢 Connected! Loading Rydealot…';
-          pill.style.background = 'rgba(34, 197, 94, 0.15)';
-          pill.style.borderColor = 'rgba(34, 197, 94, 0.3)';
-          pill.style.color = '#22C55E';
-          if (dot) dot.style.background = '#22C55E';
-          setTimeout(function() {
-            window.location.href = './index.html';
-          }, 350);
-        } else {
-          throw new Error('Offline');
-        }
-      })
-      .catch(function() {
-        isChecking = false;
-        text.textContent = 'Still Offline • Check Wi-Fi / Data';
-        pill.style.background = '#FFFBEB';
-        pill.style.borderColor = '#FDE68A';
-        pill.style.color = '#B45309';
-        if (dot) dot.style.background = '#D97706';
-      });
+    // Active ping test via Image probe (avoids window.fetch Failed to fetch errors when offline)
+    var settled = false;
+    var probe = new Image();
+    var timer = setTimeout(function() {
+      if (settled) return;
+      settled = true;
+      isChecking = false;
+      text.textContent = 'Still Offline • Check Wi-Fi / Data';
+      pill.style.background = '#FFFBEB';
+      pill.style.borderColor = '#FDE68A';
+      pill.style.color = '#B45309';
+      if (dot) dot.style.background = '#D97706';
+    }, 5000);
+    probe.onload = function() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      isChecking = false;
+      text.textContent = '🟢 Connected! Loading Rydealot…';
+      pill.style.background = 'rgba(34, 197, 94, 0.15)';
+      pill.style.borderColor = 'rgba(34, 197, 94, 0.3)';
+      pill.style.color = '#22C55E';
+      if (dot) dot.style.background = '#22C55E';
+      setTimeout(function() {
+        window.location.href = './index.html';
+      }, 350);
+    };
+    probe.onerror = function() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      isChecking = false;
+      text.textContent = 'Still Offline • Check Wi-Fi / Data';
+      pill.style.background = '#FFFBEB';
+      pill.style.borderColor = '#FDE68A';
+      pill.style.color = '#B45309';
+      if (dot) dot.style.background = '#D97706';
+    };
+    probe.src = './icon.svg?rd_probe=' + Date.now();
   }
 
   // Auto-resume app the moment internet is restored

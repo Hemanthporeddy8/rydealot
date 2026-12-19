@@ -1049,7 +1049,9 @@
       new L.Draw.Polygon(adminMap, { shapeOptions: { color: '#ef4444', weight: 3, fillOpacity: 0.6 } }).enable();
     }
 
-    const D1_WORKER = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
+    const D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+      ? `${window.location.origin}/api/supermaps`
+      : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
 
     // Data Load & Save
     function loadStorageData() {
@@ -1414,7 +1416,7 @@
       if (!query) return;
 
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(query)}&limit=1`);
+        const res = await fetch(`/api/geo/search?q=${encodeURIComponent(query)}&limit=1`);
         const data = await res.json();
         if (data && data.length > 0) {
           adminMap.setView([parseFloat(data[0].lat), parseFloat(data[0].lon)], 15);

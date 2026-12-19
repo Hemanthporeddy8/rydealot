@@ -14,13 +14,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-<script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-<script src="supermaps-adapter.js"></script>
+<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+<link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+<script src="supermaps/vendor/maplibre-gl.js"></script>
+<script src="supermaps/vendor/pmtiles.js"></script>
+<script src="supermaps/vendor/basemaps.js"></script>
+<script src="supermaps-adapter.js?v=6"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="razorpay-helper.js"></script>
 <!-- Instant Offline Guard: Prevents page flash when offline -->
 <script>
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -447,6 +448,21 @@
 
   <div class="content">
 
+    <!-- 2-Step Checkout Progress Bar -->
+    <div id="sage-stepper" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:2px;">
+      <button type="button" id="sage-step-tab-1" onclick="showSageStep(1)" style="padding:8px 10px; border-radius:12px; border:1.5px solid var(--accent); background:var(--accent-light); color:#1E40AF; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
+        <span style="width:18px; height:18px; border-radius:50%; background:var(--accent); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:900;">1</span>
+        <span>Details &amp; Route</span>
+      </button>
+      <button type="button" id="sage-step-tab-2" onclick="goToSagePaymentStep()" style="padding:8px 10px; border-radius:12px; border:1.5px solid var(--line); background:#fff; color:#64748B; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
+        <span id="sage-step-badge-2" style="width:18px; height:18px; border-radius:50%; background:#CBD5E1; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:900;">2</span>
+        <span>Review &amp; Pay</span>
+      </button>
+    </div>
+
+    <!-- ==================== STEP 1: DETAILS & ROUTE ==================== -->
+    <div id="sage-step-1" style="display:flex; flex-direction:column; gap:14px;">
+
     <!-- Hero Card -->
     <div class="hero-card">
       <div class="hero-content">
@@ -498,7 +514,7 @@
       </div>
 
       <!-- Live Interactive Map -->
-      <div style="position:relative; width:100%; height:220px; border-radius:14px; overflow:hidden; border:1.5px solid var(--line); margin-top:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06);">
+      <div id="sage-map-wrapper" style="position:relative; width:100%; height:220px; border-radius:14px; overflow:hidden; border:2px solid var(--line); margin-top:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06); transition:border-color 0.2s, box-shadow 0.2s;">
         <div id="sage-map" style="width:100%; height:100%; z-index:1;"></div>
         
         <!-- Map Floating Pinning Mode Switcher -->
@@ -512,13 +528,13 @@
         </div>
 
         <!-- Distance & Time Badge overlay on map -->
-        <div id="map-route-badge" style="display:none; position:absolute; bottom:10px; left:10px; z-index:1000; background:#0F172A; color:#fff; padding:5px 12px; border-radius:20px; font-size:11px; font-weight:800; box-shadow:0 4px 10px rgba(0,0,0,0.25); display:none; align-items:center; gap:6px;">
+        <div id="map-route-badge" style="display:none; position:absolute; bottom:10px; left:10px; z-index:1000; background:#0F172A; color:#fff; padding:5px 12px; border-radius:20px; font-size:11px; font-weight:800; box-shadow:0 4px 10px rgba(0,0,0,0.25); align-items:center; gap:6px;">
           <span>⚡ <span id="route-dist-text">0 km</span></span>
           <span style="color:#94A3B8;">•</span>
           <span style="color:#38BDF8;" id="route-time-text">~0 mins</span>
         </div>
       </div>
-      <div style="font-size:10.5px; color:var(--ink-soft); margin-top:4px; text-align:center;">
+      <div id="sage-map-hint" style="font-size:10.5px; color:var(--ink-soft); margin-top:4px; text-align:center; font-weight:600;">
         👆 Tap anywhere on the map or drag pins to pinpoint exact door locations
       </div>
 
@@ -526,12 +542,17 @@
         <!-- Pickup -->
         <div class="route-point">
           <div class="dot-pickup"></div>
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <label class="field-label">Sender Pickup Address</label>
-            <span id="pickup-coords-tag" style="font-size:10px; color:#16A34A; font-weight:700;"></span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="pickup-coords-tag" style="font-size:10px; color:#16A34A; font-weight:700;"></span>
+              <button type="button" id="btn-pin-pickup-map" onclick="openPinOnMapFor('pickup')" style="background:#DCFCE7; color:#166534; border:1px solid #86EFAC; border-radius:7px; padding:3px 8px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap;">
+                📍 Pin Map
+              </button>
+            </div>
           </div>
-          <div class="input-wrap">
-            <input type="text" id="sage-pickup" placeholder="Enter Pickup Address or Tap 'Current GPS'" value="" onchange="geocodeAddress('pickup', this.value)">
+          <div class="input-wrap" style="gap:6px;">
+            <input type="text" id="sage-pickup" placeholder="Enter Pickup Address or Tap 'Pin Map'" value="" onchange="geocodeAddress('pickup', this.value)">
           </div>
           <div style="display:flex; gap:8px; margin-top:4px;">
             <input type="text" id="sage-sender-name" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Sender Name">
@@ -542,12 +563,17 @@
         <!-- Drop -->
         <div class="route-point">
           <div class="dot-drop"></div>
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <label class="field-label">Receiver Drop Address</label>
-            <span id="drop-coords-tag" style="font-size:10px; color:#EF4444; font-weight:700;"></span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="drop-coords-tag" style="font-size:10px; color:#EF4444; font-weight:700;"></span>
+              <button type="button" id="btn-pin-drop-map" onclick="openPinOnMapFor('drop')" style="background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; border-radius:7px; padding:3px 8px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap;">
+                📍 Pin Map
+              </button>
+            </div>
           </div>
-          <div class="input-wrap">
-            <input type="text" id="sage-drop" placeholder="Enter Receiver Drop Address or Tap on Map" value="" onchange="geocodeAddress('drop', this.value)">
+          <div class="input-wrap" style="gap:6px;">
+            <input type="text" id="sage-drop" placeholder="Enter Receiver Drop Address or Tap 'Pin Map'" value="" onchange="geocodeAddress('drop', this.value)">
           </div>
           <div style="display:flex; gap:8px; margin-top:4px;">
             <input type="text" id="sage-recv-name" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Receiver Name">
@@ -570,28 +596,6 @@
         </label>
       </div>
 
-      <!-- Payment Method Selector -->
-      <div style="background:#F8FAFC; border:1.5px solid var(--line); border-radius:14px; padding:12px 14px; margin-top:8px;">
-        <label style="font-size:11px; font-weight:800; color:var(--ink); display:block; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">
-          💳 Payment Method
-        </label>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
-          <button type="button" id="btn-pay-razorpay" onclick="selectPaymentBy('razorpay')" style="grid-column: span 2; padding:10px 12px; border-radius:10px; font-size:12.5px; font-weight:800; border:2px solid #2563EB; background:#EFF6FF; color:#1E40AF; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; transition:all 0.15s;">
-            <span>⚡ Razorpay Online (UPI / GPay / Cards)</span>
-            <span style="font-size:9.5px; background:#2563EB; color:#fff; padding:2px 6px; border-radius:6px; font-weight:800;">Fastest</span>
-          </button>
-          <button type="button" id="btn-pay-sender" onclick="selectPaymentBy('sender')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; border:1.5px solid #CBD5E1; background:#FFFFFF; color:#64748B; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; transition:all 0.15s;">
-            <span>🟢 Cash on Pickup</span>
-          </button>
-          <button type="button" id="btn-pay-receiver" onclick="selectPaymentBy('receiver')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; border:1.5px solid #CBD5E1; background:#FFFFFF; color:#64748B; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; transition:all 0.15s;">
-            <span>🎯 Cash on Drop (COD)</span>
-          </button>
-        </div>
-        <div id="payment-by-desc" style="font-size:11px; color:#1E40AF; margin-top:8px; font-weight:700;">
-          ⚡ Pay ₹<span id="payment-desc-amt">45</span> securely online via Razorpay (GPay, PhonePe, Paytm, or Cards).
-        </div>
-      </div>
-
       <!-- Notes / Instructions -->
       <div class="field" style="margin-top:8px;">
         <label class="field-label">Delivery Note for Captain (Optional)</label>
@@ -601,98 +605,182 @@
       </div>
     </div>
 
-    <!-- Fare & Confirmation -->
-    <div class="fare-card" style="margin-bottom:6px;">
+    <!-- Step 1 Compact Fare Preview & Continue to Payment Button -->
+    <div style="background:#FFFFFF; border:1.5px solid var(--line); border-radius:16px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; box-shadow:0 2px 8px rgba(15,23,42,0.04);">
       <div>
-        <div class="fare-title">Estimated Sage Fare</div>
-        <div class="fare-amount" id="sage-fare-display">₹45</div>
-        <div class="fare-est">🛵 Includes live tracking & PIN verification</div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-size:11px; color:#94A3B8; font-weight:700;">Est. Time</div>
-        <div style="font-size:16px; font-weight:800; color:#38BDF8;" id="sage-est-time-text">~20 mins</div>
-      </div>
-    </div>
-
-    <!-- Transparent Fare Breakdown Card -->
-    <div id="sage-fare-breakdown" style="background:#FFFFFF; border:1.5px solid #E2E8F0; border-radius:12px; padding:12px; margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,0.04);">
-      <div style="font-size:11px; font-weight:800; color:#475569; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-        <span>📊 Transparent Fare Breakdown</span>
-        <span style="font-size:10px; color:#059669; font-weight:800; background:#ECFDF5; padding:2px 7px; border-radius:4px; border:1px solid #A7F3D0;">BEST RATE GUARANTEED</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:5px;">
-        <span>Base Fare (First 2 km)</span>
-        <span style="font-weight:700; color:#1E293B;" id="breakdown-base-fare">₹35</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:5px;">
-        <span id="breakdown-dist-label">Distance Charge (~1.3 km @ ₹8/km)</span>
-        <span style="font-weight:700; color:#1E293B;" id="breakdown-dist-fare">₹10</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:6px;">
-        <span>GPS Live Tracking & PIN Security</span>
-        <span style="font-weight:800; color:#059669;">FREE</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800; color:#0F172A; border-top:1px dashed #CBD5E1; padding-top:6px;">
-        <span>Total Fare</span>
-        <span style="color:#059669; font-size:13.5px;" id="breakdown-total-fare">₹45</span>
-      </div>
-    </div>
-
-    <!-- Optional Package Photo (Live Camera & Gallery) -->
-    <div style="background:#F8FAFC; border:1.5px dashed #CBD5E1; border-radius:14px; padding:12px 14px; margin-bottom:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span style="font-size:15px;">📸</span>
-          <span style="font-size:12px; font-weight:800; color:#1E293B;">Package Photo</span>
-          <span style="font-size:10px; font-weight:800; background:#E2E8F0; color:#475569; padding:1px 6px; border-radius:4px;">OPTIONAL</span>
+        <div style="font-size:10.5px; font-weight:800; color:#64748B; text-transform:uppercase; letter-spacing:0.4px;">Estimated Fare</div>
+        <div style="display:flex; align-items:baseline; gap:6px;">
+          <span id="sage-step1-fare-display" style="font-family:'Manrope',sans-serif; font-size:22px; font-weight:900; color:#0F172A;">₹0</span>
+          <span id="sage-step1-fare-hint" style="font-size:11px; color:#64748B; font-weight:600;">Set pickup &amp; drop</span>
         </div>
-        <span id="sage-photo-status" style="font-size:10.5px; color:#64748B; font-weight:700;">No photo attached</span>
       </div>
-      
-      <!-- Hidden file inputs for Camera vs Gallery -->
-      <input type="file" id="sage-pkg-camera" accept="image/*" capture="environment" style="display:none;" onchange="handlePackagePhotoSelected(this)">
-      <input type="file" id="sage-pkg-gallery" accept="image/*" style="display:none;" onchange="handlePackagePhotoSelected(this)">
+      <button type="button" id="btn-sage-continue-pay" class="btn-submit" onclick="goToSagePaymentStep()" style="width:auto; padding:12px 18px; font-size:13.5px; border-radius:14px; white-space:nowrap;">
+        Review &amp; Pay &rarr;
+      </button>
+    </div>
 
-      <!-- Action Buttons -->
-      <div id="sage-photo-btn-group" style="display:flex; gap:8px;">
-        <button type="button" onclick="document.getElementById('sage-pkg-camera').click()" style="flex:1; padding:8px 10px; background:#EFF6FF; border:1.5px solid #BFDBFE; color:#1E40AF; border-radius:10px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
-          <span>📷</span> <span>Snap Live Photo</span>
+    </div> <!-- /#sage-step-1 -->
+
+    <!-- ==================== STEP 2: REVIEW & PAY ==================== -->
+    <div id="sage-step-2-pay" style="display:none; flex-direction:column; gap:14px;">
+
+      <!-- Back to Step 1 -->
+      <div style="display:flex; align-items:center; justify-content:space-between;">
+        <button type="button" onclick="showSageStep(1)" style="background:#FFFFFF; border:1.5px solid var(--line); color:var(--ink); border-radius:10px; padding:7px 12px; font-size:12px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+          &larr; Edit Pickup &amp; Drop
         </button>
-        <button type="button" onclick="document.getElementById('sage-pkg-gallery').click()" style="flex:1; padding:8px 10px; background:#F1F5F9; border:1.5px solid #CBD5E1; color:#334155; border-radius:10px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
-          <span>🖼️</span> <span>Upload Gallery</span>
-        </button>
+        <span style="font-size:11px; font-weight:800; color:#1E40AF; background:#EFF6FF; border:1px solid #BFDBFE; padding:4px 10px; border-radius:99px;">
+          🔒 Secure Checkout
+        </span>
       </div>
 
-      <!-- Thumbnail Preview & Remove Button (Hidden by default) -->
-      <div id="sage-photo-preview-wrap" style="display:none; align-items:center; justify-content:space-between; margin-top:10px; padding:6px 10px; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px;">
-        <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
-          <img id="sage-photo-preview-img" src="" alt="Parcel Preview" style="width:40px; height:40px; object-fit:cover; border-radius:8px; border:1px solid #CBD5E1;">
-          <div style="min-width:0;">
-            <div id="sage-photo-preview-name" style="font-size:11.5px; font-weight:800; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px;">package.jpg</div>
-            <div style="font-size:10px; color:#10B981; font-weight:700;">✓ Ready for captain</div>
+      <!-- Compact Route & Parcel Summary Card -->
+      <div class="form-card" style="padding:14px; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="font-size:12px; font-weight:800; color:#0F172A;">📦 Parcel Summary</div>
+          <span id="review-category-pill" style="font-size:10.5px; font-weight:800; background:#EFF6FF; color:#1E40AF; padding:2px 8px; border-radius:6px; text-transform:capitalize;">Documents</span>
+        </div>
+        <div style="font-size:12px; color:#334155; display:flex; flex-direction:column; gap:5px; border-top:1px solid #F1F5F9; padding-top:8px;">
+          <div style="display:flex; gap:6px; align-items:flex-start;">
+            <span style="color:#16A34A; font-weight:900;">●</span>
+            <div style="min-width:0;">
+              <div style="font-size:10px; font-weight:800; color:#64748B; text-transform:uppercase;">Pickup</div>
+              <div id="review-pickup-text" style="font-weight:700; color:#0F172A; word-break:break-word;">Not set</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:flex-start;">
+            <span style="color:#EF4444; font-weight:900;">●</span>
+            <div style="min-width:0;">
+              <div style="font-size:10px; font-weight:800; color:#64748B; text-transform:uppercase;">Drop</div>
+              <div id="review-drop-text" style="font-weight:700; color:#0F172A; word-break:break-word;">Not set</div>
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:#64748B; border-top:1px dashed #E2E8F0; padding-top:6px; margin-top:2px;">
+            <span>Receiver: <strong id="review-recv-text" style="color:#0F172A;">--</strong></span>
+            <span>Distance: <strong id="review-dist-text" style="color:#2563EB;">--</strong></span>
           </div>
         </div>
-        <button type="button" onclick="removePackagePhoto()" style="background:#FEE2E2; border:none; color:#DC2626; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">✕ Remove</button>
       </div>
 
-      <div style="font-size:10px; color:#94A3B8; margin-top:6px; line-height:1.4;">
-        💡 Optional photo helps your bike captain verify the package safely at pickup.
-      </div>
-    </div>
-
-    <!-- Prohibited Items & Safety Policy Disclaimer -->
-    <div style="background:#FFFBEB; border:1.5px solid #FDE68A; border-radius:12px; padding:10px 12px; margin-bottom:12px;">
-      <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:11px; line-height:1.45; color:#92400E;">
-        <input type="checkbox" id="sage-policy-agree" checked style="margin-top:2px; accent-color:#D97706; width:16px; height:16px; cursor:pointer;">
+      <!-- Fare & Confirmation -->
+      <div class="fare-card" style="margin-bottom:0;">
         <div>
-          <strong>Safety & Prohibited Goods Policy:</strong> I declare this package contains <u>NO</u> alcohol, cash, fireworks, illegal substances, or hazardous goods (Max 10 kg, value &lt; ₹5,000). Captains reserve the right to verify parcel safety.
+          <div class="fare-title">Estimated Sage Fare</div>
+          <div class="fare-amount" id="sage-fare-display">₹0</div>
+          <div class="fare-est">🛵 Includes live tracking &amp; PIN verification</div>
         </div>
-      </label>
-    </div>
+        <div style="text-align:right;">
+          <div style="font-size:11px; color:#94A3B8; font-weight:700;">Est. Time</div>
+          <div style="font-size:16px; font-weight:800; color:#38BDF8;" id="sage-est-time-text">--</div>
+        </div>
+      </div>
 
-    <button type="button" class="btn-submit" onclick="bookSageParcel()">
-      🚀 Book Rydealot Sage Captain
-    </button>
+      <!-- Transparent Fare Breakdown Card -->
+      <div id="sage-fare-breakdown" style="background:#FFFFFF; border:1.5px solid #E2E8F0; border-radius:12px; padding:12px; box-shadow:0 1px 4px rgba(0,0,0,0.04);">
+        <div style="font-size:11px; font-weight:800; color:#475569; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+          <span>📊 Transparent Fare Breakdown</span>
+          <span style="font-size:10px; color:#059669; font-weight:800; background:#ECFDF5; padding:2px 7px; border-radius:4px; border:1px solid #A7F3D0;">BEST RATE GUARANTEED</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:5px;">
+          <span>Base Fare (First 2 km)</span>
+          <span style="font-weight:700; color:#1E293B;" id="breakdown-base-fare">₹0</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:5px;">
+          <span id="breakdown-dist-label">Distance Charge (Set pickup &amp; drop)</span>
+          <span style="font-weight:700; color:#1E293B;" id="breakdown-dist-fare">₹0</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:11.5px; color:#64748B; margin-bottom:6px;">
+          <span>GPS Live Tracking &amp; PIN Security</span>
+          <span style="font-weight:800; color:#059669;">FREE</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800; color:#0F172A; border-top:1px dashed #CBD5E1; padding-top:6px;">
+          <span>Total Fare</span>
+          <span style="color:#059669; font-size:13.5px;" id="breakdown-total-fare">₹0</span>
+        </div>
+      </div>
+
+      <!-- Payment Method Selector -->
+      <div style="background:#FFFFFF; border:1.5px solid var(--line); border-radius:14px; padding:12px 14px;">
+        <label style="font-size:11px; font-weight:800; color:var(--ink); display:block; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">
+          💳 Payment Method
+        </label>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+          <button type="button" id="btn-pay-razorpay" onclick="selectPaymentBy('razorpay')" style="grid-column: span 2; padding:10px 12px; border-radius:10px; font-size:12.5px; font-weight:800; border:2px solid #2563EB; background:#EFF6FF; color:#1E40AF; cursor:pointer; display:none; align-items:center; justify-content:center; gap:8px; transition:all 0.15s;">
+            <span>⚡ Razorpay Online (UPI / GPay / Cards)</span>
+            <span style="font-size:9.5px; background:#2563EB; color:#fff; padding:2px 6px; border-radius:6px; font-weight:800;">Fastest</span>
+          </button>
+          <button type="button" id="btn-pay-sender" onclick="selectPaymentBy('sender')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; border:1.5px solid #16A34A; background:#ECFDF5; color:#065F46; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; transition:all 0.15s;">
+            <span>🟢 Cash / UPI on Pickup</span>
+          </button>
+          <button type="button" id="btn-pay-receiver" onclick="selectPaymentBy('receiver')" style="padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; border:1.5px solid #CBD5E1; background:#FFFFFF; color:#64748B; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; transition:all 0.15s;">
+            <span>🎯 Cash / UPI on Drop (COD)</span>
+          </button>
+        </div>
+        <div id="sage-saas-pay-note" style="font-size:10.5px; color:#047857; background:#ECFDF5; border:1px solid #A7F3D0; border-radius:8px; padding:6px 8px; margin-top:8px; font-weight:700;">
+          🟢 Direct Payment to Delivery Partner • 0% Platform Commission
+        </div>
+        <div id="payment-by-desc" style="font-size:11px; color:#065F46; margin-top:8px; font-weight:700;">
+          💡 Sender will pay ₹0 cash/UPI directly to captain upon package pickup.
+        </div>
+      </div>
+
+      <!-- Optional Package Photo (Live Camera & Gallery) -->
+      <div style="background:#F8FAFC; border:1.5px dashed #CBD5E1; border-radius:14px; padding:12px 14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-size:15px;">📸</span>
+            <span style="font-size:12px; font-weight:800; color:#1E293B;">Package Photo</span>
+            <span style="font-size:10px; font-weight:800; background:#E2E8F0; color:#475569; padding:1px 6px; border-radius:4px;">OPTIONAL</span>
+          </div>
+          <span id="sage-photo-status" style="font-size:10.5px; color:#64748B; font-weight:700;">No photo attached</span>
+        </div>
+        
+        <!-- Hidden file inputs for Camera vs Gallery -->
+        <input type="file" id="sage-pkg-camera" accept="image/*" capture="environment" style="display:none;" onchange="handlePackagePhotoSelected(this)">
+        <input type="file" id="sage-pkg-gallery" accept="image/*" style="display:none;" onchange="handlePackagePhotoSelected(this)">
+
+        <!-- Action Buttons -->
+        <div id="sage-photo-btn-group" style="display:flex; gap:8px;">
+          <button type="button" onclick="document.getElementById('sage-pkg-camera').click()" style="flex:1; padding:8px 10px; background:#EFF6FF; border:1.5px solid #BFDBFE; color:#1E40AF; border-radius:10px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
+            <span>📷</span> <span>Snap Live Photo</span>
+          </button>
+          <button type="button" onclick="document.getElementById('sage-pkg-gallery').click()" style="flex:1; padding:8px 10px; background:#F1F5F9; border:1.5px solid #CBD5E1; color:#334155; border-radius:10px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.15s;">
+            <span>🖼️</span> <span>Upload Gallery</span>
+          </button>
+        </div>
+
+        <!-- Thumbnail Preview & Remove Button (Hidden by default) -->
+        <div id="sage-photo-preview-wrap" style="display:none; align-items:center; justify-content:space-between; margin-top:10px; padding:6px 10px; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px;">
+          <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
+            <img id="sage-photo-preview-img" src="" alt="Parcel Preview" style="width:40px; height:40px; object-fit:cover; border-radius:8px; border:1px solid #CBD5E1;">
+            <div style="min-width:0;">
+              <div id="sage-photo-preview-name" style="font-size:11.5px; font-weight:800; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px;">package.jpg</div>
+              <div style="font-size:10px; color:#10B981; font-weight:700;">✓ Ready for captain</div>
+            </div>
+          </div>
+          <button type="button" onclick="removePackagePhoto()" style="background:#FEE2E2; border:none; color:#DC2626; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">✕ Remove</button>
+        </div>
+
+        <div style="font-size:10px; color:#94A3B8; margin-top:6px; line-height:1.4;">
+          💡 Optional photo helps your bike captain verify the package safely at pickup.
+        </div>
+      </div>
+
+      <!-- Prohibited Items & Safety Policy Disclaimer -->
+      <div style="background:#FFFBEB; border:1.5px solid #FDE68A; border-radius:12px; padding:10px 12px;">
+        <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:11px; line-height:1.45; color:#92400E;">
+          <input type="checkbox" id="sage-policy-agree" checked style="margin-top:2px; accent-color:#D97706; width:16px; height:16px; cursor:pointer;">
+          <div>
+            <strong>Safety &amp; Prohibited Goods Policy:</strong> I declare this package contains <u>NO</u> alcohol, cash, fireworks, illegal substances, or hazardous goods (Max 10 kg, value &lt; ₹5,000). Captains reserve the right to verify parcel safety.
+          </div>
+        </label>
+      </div>
+
+      <button type="button" id="btn-sage-book-submit" class="btn-submit" onclick="bookSageParcel()">
+        ⚡ Pay ₹0 &amp; Book Sage Captain
+      </button>
+
+    </div> <!-- /#sage-step-2-pay -->
 
   </div>
 </div>
@@ -860,12 +948,14 @@
 <script src="geofence.js"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND (Plan B promoted to Primary)
-  var SUPABASE_URL = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
 
   var selectedCategory = 'documents';
-  var categoryBasePrice = 35; // base category weight
-  var calculatedFare = 45;
+  var categoryBasePrice = 35; // base category weight (first 2 km)
+  var calculatedFare = 0; // stays ₹0 until pickup & drop are set
   var priorityTipAmount = 0;
   var searchTimer = null;
   var searchCountdownTimer = null;
@@ -962,22 +1052,41 @@
   }
 
 
-  function setPinMode(mode) {
+  function setPinMode(mode, silent) {
     pinMode = mode;
     var btnP = document.getElementById('btn-mode-pickup');
     var btnD = document.getElementById('btn-mode-drop');
+    var mapWrap = document.getElementById('sage-map-wrapper');
+    var hintEl = document.getElementById('sage-map-hint');
     if (mode === 'pickup') {
-      btnP.style.background = '#DCFCE7';
-      btnP.style.color = '#166534';
-      btnD.style.background = 'transparent';
-      btnD.style.color = '#64748B';
-      showToast('🟢 Tap map to place Sender Pickup');
+      if (btnP) { btnP.style.background = '#DCFCE7'; btnP.style.color = '#166534'; }
+      if (btnD) { btnD.style.background = 'transparent'; btnD.style.color = '#64748B'; }
+      if (mapWrap) { mapWrap.style.borderColor = '#16A34A'; mapWrap.style.boxShadow = '0 0 0 3px rgba(22,163,74,0.18)'; }
+      if (hintEl) { hintEl.textContent = '🟢 Tap anywhere on the map to pin Sender Pickup location'; hintEl.style.color = '#166534'; }
+      if (!silent) showToast('🟢 Tap map to place Sender Pickup');
     } else {
-      btnD.style.background = '#FEE2E2';
-      btnD.style.color = '#991B1B';
-      btnP.style.background = 'transparent';
-      btnP.style.color = '#64748B';
-      showToast('🔴 Tap map to place Receiver Drop');
+      if (btnD) { btnD.style.background = '#FEE2E2'; btnD.style.color = '#991B1B'; }
+      if (btnP) { btnP.style.background = 'transparent'; btnP.style.color = '#64748B'; }
+      if (mapWrap) { mapWrap.style.borderColor = '#EF4444'; mapWrap.style.boxShadow = '0 0 0 3px rgba(239,68,68,0.18)'; }
+      if (hintEl) { hintEl.textContent = '🔴 Tap anywhere on the map to pin Receiver Drop location'; hintEl.style.color = '#991B1B'; }
+      if (!silent) showToast('🔴 Tap map to place Receiver Drop');
+    }
+  }
+
+  function openPinOnMapFor(mode) {
+    setPinMode(mode);
+    var mapWrap = document.getElementById('sage-map-wrapper');
+    if (mapWrap && mapWrap.scrollIntoView) {
+      mapWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (sageMap) {
+      var target = mode === 'pickup' ? pickupCoords : (dropCoords || pickupCoords);
+      if (target && typeof target.lat === 'number' && typeof target.lng === 'number') {
+        sageMap.setView([target.lat, target.lng], Math.max(sageMap.getZoom ? sageMap.getZoom() : 14, 14));
+      }
+      if (typeof sageMap.invalidateSize === 'function') {
+        setTimeout(function() { sageMap.invalidateSize(); }, 250);
+      }
     }
   }
 
@@ -1106,9 +1215,9 @@
     var tag = document.getElementById(type + '-coords-tag');
     if (tag) tag.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
 
-    var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=18&addressdetails=1';
-    fetch(url, { headers: { 'Accept-Language': 'en' } })
-      .then(function(res) { return res.json(); })
+    var url = '/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng);
+    fetch(url)
+      .then(function(res) { return res.ok ? res.json() : null; })
       .then(function(data) {
         if (data && data.display_name) {
           var parts = data.display_name.split(',');
@@ -1123,9 +1232,9 @@
   // Forward Geocoding (Address typed -> Lat, Lng on Map)
   function geocodeAddress(type, query) {
     if (!query || query.trim().length < 3) return;
-    var url = 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(query + ', Telangana, India') + '&limit=1';
+    var url = '/api/geo/search?q=' + encodeURIComponent(query + ', Telangana, India') + '&limit=1';
     fetch(url)
-      .then(function(res) { return res.json(); })
+      .then(function(res) { return res.ok ? res.json() : []; })
       .then(function(data) {
         if (data && data.length > 0) {
           var lat = parseFloat(data[0].lat);
@@ -1148,15 +1257,21 @@
   }
 
   // Draw Road Route & Calculate Live Distance with Multi-Provider Failover
-  var routeDistanceKm = 5.2; // default fallback
+  var routeDistanceKm = null; // stays null (₹0 fare) until both pickup & drop are set
+  var routeDurationMins = null;
   async function fetchRoute() {
-    if (!pickupCoords || !dropCoords || !sageMap) return;
+    if (!pickupCoords || !dropCoords || !sageMap) {
+      routeDistanceKm = null;
+      routeDurationMins = null;
+      recalculateFare();
+      return;
+    }
 
     var query = '?overview=full&geometries=geojson';
     var coords = pickupCoords.lng + ',' + pickupCoords.lat + ';' + dropCoords.lng + ',' + dropCoords.lat;
 
     var endpoints = [
-      'https://rydealot-supermaps-api.rydealotmaps.workers.dev/route/v1/driving/' + coords + query,
+      ((typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname)) ? (window.location.origin + '/api/supermaps') : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev') + '/route/v1/driving/' + coords + query,
       'https://routing.openstreetmap.de/routed-car/route/v1/driving/' + coords + query,
       'https://router.project-osrm.org/route/v1/driving/' + coords + query
     ];
@@ -1181,8 +1296,9 @@
     if (data && data.routes && data.routes.length > 0) {
       var route = data.routes[0];
       var distKm = (route.distance / 1000).toFixed(1);
-      var durationMins = Math.round(route.duration / 60);
+      var durationMins = Math.max(10, Math.round(route.duration / 60));
       routeDistanceKm = parseFloat(distKm);
+      routeDurationMins = durationMins;
 
       var routeCoords = route.geometry.coordinates;
       var latLngs = routeCoords.map(function(c) { return [c[1], c[0]]; });
@@ -1203,21 +1319,91 @@
       var badge = document.getElementById('map-route-badge');
       if (badge) badge.style.display = 'flex';
       document.getElementById('route-dist-text').textContent = distKm + ' km';
-      document.getElementById('route-time-text').textContent = '~' + Math.max(10, durationMins) + ' mins';
+      document.getElementById('route-time-text').textContent = '~' + durationMins + ' mins';
 
       recalculateFare();
     } else {
-      // Fallback straight line
+      // Fallback straight line + Haversine road estimate so per-km fare always updates
       var fallbackLatLngs = [[pickupCoords.lat, pickupCoords.lng], [dropCoords.lat, dropCoords.lng]];
       if (routeLine) routeLine.setLatLngs(fallbackLatLngs);
       else routeLine = L.polyline(fallbackLatLngs, { color: '#2563EB', dashArray: '6, 6', weight: 3 }).addTo(sageMap);
+      var straightKm = haversineKm(pickupCoords.lat, pickupCoords.lng, dropCoords.lat, dropCoords.lng);
+      routeDistanceKm = Math.max(0.5, parseFloat((straightKm * 1.25).toFixed(1)));
+      routeDurationMins = Math.max(10, Math.round(routeDistanceKm * 3.2));
+      var badge = document.getElementById('map-route-badge');
+      if (badge) badge.style.display = 'flex';
+      document.getElementById('route-dist-text').textContent = routeDistanceKm.toFixed(1) + ' km';
+      document.getElementById('route-time-text').textContent = '~' + routeDurationMins + ' mins';
+      recalculateFare();
     }
   }
 
-  // Dynamic Fare Formula: base category price + (km * ₹8/km)
-  var selectedPaymentBy = 'razorpay'; // 'razorpay' | 'sender' | 'receiver'
+  // Dynamic Fare Formula: ₹0 until pickup & drop are set, then Base (first 2 km) + extra km * ₹8/km
+  var sageCommissionMode = false; // false = Pure SaaS (direct payment only), true = Non-Pure SaaS (Razorpay enabled)
+  var selectedPaymentBy = 'sender'; // 'razorpay' | 'sender' | 'receiver'
+
+  function applySageBusinessModeUI() {
+    var btnRzp = document.getElementById('btn-pay-razorpay');
+    var saasNote = document.getElementById('sage-saas-pay-note');
+    if (btnRzp) btnRzp.style.display = sageCommissionMode ? 'flex' : 'none';
+    if (saasNote) saasNote.style.display = sageCommissionMode ? 'none' : 'block';
+    if (!sageCommissionMode && selectedPaymentBy === 'razorpay') {
+      selectedPaymentBy = 'sender';
+    }
+    selectPaymentBy(selectedPaymentBy);
+  }
+
+  async function syncSageBusinessMode() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      if (typeof saved.commission === 'boolean') sageCommissionMode = saved.commission;
+    } catch (e) {}
+    applySageBusinessModeUI();
+    try {
+      var res = await fetch(SUPABASE_URL + '/rest/v1/platform_services?id=eq.default', {
+        headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }
+      });
+      var rows = await res.json();
+      if (rows && rows.length > 0) {
+        var r = Object.assign({}, rows[0]);
+        if (rows[0].json_data) {
+          try {
+            var extra = typeof rows[0].json_data === 'string' ? JSON.parse(rows[0].json_data) : rows[0].json_data;
+            if (extra && typeof extra === 'object') r = Object.assign({}, r, extra);
+          } catch (e) {}
+        }
+        if (typeof r.commission_enabled === 'boolean') {
+          sageCommissionMode = r.commission_enabled;
+          applySageBusinessModeUI();
+        }
+      }
+    } catch (e) {}
+  }
+
+  window.addEventListener('storage', function(e) {
+    if (e.key === 'rydealot_services_config') {
+      syncSageBusinessMode();
+    }
+  });
+
+  function updateSageSubmitButtonLabel() {
+    var submitBtn = document.getElementById('btn-sage-book-submit');
+    if (!submitBtn || submitBtn.disabled) return;
+    if (selectedPaymentBy === 'razorpay' && sageCommissionMode) {
+      submitBtn.textContent = calculatedFare > 0
+        ? ('⚡ Pay ₹' + calculatedFare + ' via Razorpay & Book Captain')
+        : '⚡ Pay via Razorpay & Book Captain';
+    } else if (selectedPaymentBy === 'sender') {
+      submitBtn.textContent = '🟢 Confirm Booking (Cash/UPI on Pickup • ₹' + calculatedFare + ')';
+    } else {
+      submitBtn.textContent = '🎯 Confirm Booking (Cash/UPI on Drop • ₹' + calculatedFare + ')';
+    }
+  }
 
   function selectPaymentBy(by) {
+    if (by === 'razorpay' && !sageCommissionMode) {
+      by = 'sender';
+    }
     selectedPaymentBy = by;
     var btnRzp = document.getElementById('btn-pay-razorpay');
     var btnS = document.getElementById('btn-pay-sender');
@@ -1230,33 +1416,139 @@
 
     if (by === 'razorpay') {
       if (btnRzp) { btnRzp.style.borderColor = '#2563EB'; btnRzp.style.background = '#EFF6FF'; btnRzp.style.color = '#1E40AF'; }
-      if (desc) desc.innerHTML = '⚡ Pay ₹<span id="payment-desc-amt">' + calculatedFare + '</span> securely online via Razorpay (GPay, PhonePe, Paytm, or Cards).';
+      if (desc) {
+        desc.style.color = '#1E40AF';
+        desc.textContent = '⚡ Pay ₹' + calculatedFare + ' securely online via Razorpay (GPay, PhonePe, Paytm, or Cards).';
+      }
     } else if (by === 'sender') {
       if (btnS) { btnS.style.borderColor = '#16A34A'; btnS.style.background = '#ECFDF5'; btnS.style.color = '#065F46'; }
-      if (desc) desc.innerHTML = '💡 Sender will pay ₹<span id="payment-desc-amt">' + calculatedFare + '</span> cash/UPI directly to captain upon package pickup.';
+      if (desc) {
+        desc.style.color = '#065F46';
+        desc.textContent = '💡 Sender will pay ₹' + calculatedFare + ' cash/UPI directly to captain upon package pickup.';
+      }
     } else {
       if (btnR) { btnR.style.borderColor = '#D97706'; btnR.style.background = '#FFFBEB'; btnR.style.color = '#92400E'; }
-      if (desc) desc.innerHTML = '💡 Captain will collect ₹<span id="payment-desc-amt">' + calculatedFare + '</span> cash/UPI from RECEIVER at drop (COD).';
+      if (desc) {
+        desc.style.color = '#92400E';
+        desc.textContent = '💡 Captain will collect ₹' + calculatedFare + ' cash/UPI from RECEIVER at drop (COD).';
+      }
     }
+    updateSageSubmitButtonLabel();
   }
 
   function recalculateFare() {
-    var km = routeDistanceKm || 5.0;
-    var distanceCharge = Math.round(km * 8); // ₹8 per km
-    calculatedFare = categoryBasePrice + distanceCharge + (priorityTipAmount || 0);
+    var hasRoute = (typeof routeDistanceKm === 'number' && !isNaN(routeDistanceKm) && routeDistanceKm > 0);
     var display = document.getElementById('sage-fare-display');
-    if (display) display.textContent = '₹' + calculatedFare;
-    var amtEl = document.getElementById('payment-desc-amt');
-    if (amtEl) amtEl.textContent = calculatedFare;
-
+    var step1Display = document.getElementById('sage-step1-fare-display');
+    var step1Hint = document.getElementById('sage-step1-fare-hint');
+    var estTimeEl = document.getElementById('sage-est-time-text');
     var bBase = document.getElementById('breakdown-base-fare');
-    if (bBase) bBase.textContent = '₹' + categoryBasePrice;
     var bDistLabel = document.getElementById('breakdown-dist-label');
-    if (bDistLabel) bDistLabel.textContent = 'Distance Charge (~' + km.toFixed(1) + ' km @ ₹8/km)';
     var bDistFare = document.getElementById('breakdown-dist-fare');
-    if (bDistFare) bDistFare.textContent = '₹' + distanceCharge;
     var bTotal = document.getElementById('breakdown-total-fare');
+    var reviewDist = document.getElementById('review-dist-text');
+
+    if (!hasRoute) {
+      calculatedFare = 0;
+      if (display) display.textContent = '₹0';
+      if (step1Display) step1Display.textContent = '₹0';
+      if (step1Hint) step1Hint.textContent = 'Set pickup & drop';
+      if (estTimeEl) estTimeEl.textContent = '--';
+      if (bBase) bBase.textContent = '₹0';
+      if (bDistLabel) bDistLabel.textContent = 'Distance Charge (Set pickup & drop)';
+      if (bDistFare) bDistFare.textContent = '₹0';
+      if (bTotal) bTotal.textContent = '₹0';
+      if (reviewDist) reviewDist.textContent = '--';
+      selectPaymentBy(selectedPaymentBy);
+      return;
+    }
+
+    var km = routeDistanceKm;
+    var extraKm = Math.max(0, km - 2.0);
+    var distanceCharge = Math.round(extraKm * 8); // ₹8 per extra km beyond first 2 km
+    calculatedFare = categoryBasePrice + distanceCharge + (priorityTipAmount || 0);
+
+    if (display) display.textContent = '₹' + calculatedFare;
+    if (step1Display) step1Display.textContent = '₹' + calculatedFare;
+    if (step1Hint) step1Hint.textContent = km.toFixed(1) + ' km • ~' + (routeDurationMins || Math.max(10, Math.round(km * 3.2))) + ' mins';
+    if (estTimeEl) estTimeEl.textContent = '~' + (routeDurationMins || Math.max(10, Math.round(km * 3.2))) + ' mins';
+
+    if (bBase) bBase.textContent = '₹' + categoryBasePrice;
+    if (bDistLabel) {
+      bDistLabel.textContent = extraKm > 0
+        ? ('Extra Distance (' + extraKm.toFixed(1) + ' km @ ₹8/km)')
+        : ('Distance (' + km.toFixed(1) + ' km — within 2 km base)');
+    }
+    if (bDistFare) bDistFare.textContent = '₹' + distanceCharge;
     if (bTotal) bTotal.textContent = '₹' + calculatedFare + (priorityTipAmount > 0 ? ' (incl. ₹' + priorityTipAmount + ' Priority Tip)' : '');
+    if (reviewDist) reviewDist.textContent = km.toFixed(1) + ' km';
+
+    selectPaymentBy(selectedPaymentBy);
+  }
+
+  function showSageStep(stepNum) {
+    var s1 = document.getElementById('sage-step-1');
+    var s2 = document.getElementById('sage-step-2-pay');
+    var t1 = document.getElementById('sage-step-tab-1');
+    var t2 = document.getElementById('sage-step-tab-2');
+    var b2 = document.getElementById('sage-step-badge-2');
+    if (stepNum === 2) {
+      if (s1) s1.style.display = 'none';
+      if (s2) s2.style.display = 'flex';
+      if (t1) { t1.style.borderColor = '#E2E8F0'; t1.style.background = '#FFFFFF'; t1.style.color = '#475569'; }
+      if (t2) { t2.style.borderColor = 'var(--accent)'; t2.style.background = 'var(--accent-light)'; t2.style.color = '#1E40AF'; }
+      if (b2) b2.style.background = 'var(--accent)';
+    } else {
+      if (s1) s1.style.display = 'flex';
+      if (s2) s2.style.display = 'none';
+      if (t1) { t1.style.borderColor = 'var(--accent)'; t1.style.background = 'var(--accent-light)'; t1.style.color = '#1E40AF'; }
+      if (t2) { t2.style.borderColor = '#E2E8F0'; t2.style.background = '#FFFFFF'; t2.style.color = '#64748B'; }
+      if (b2) b2.style.background = '#CBD5E1';
+      if (sageMap && typeof sageMap.invalidateSize === 'function') {
+        setTimeout(function() { sageMap.invalidateSize(); }, 150);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goToSagePaymentStep() {
+    var pickup = (document.getElementById('sage-pickup').value || '').trim();
+    var drop = (document.getElementById('sage-drop').value || '').trim();
+    var recvName = (document.getElementById('sage-recv-name').value || '').trim() || 'Receiver';
+    var recvPhone = (document.getElementById('sage-recv-phone').value || '').replace(/\D/g, '');
+
+    if (!pickup) {
+      showToast('📍 Please enter or pin Sender Pickup address');
+      document.getElementById('sage-pickup').focus();
+      return;
+    }
+    if (!drop) {
+      showToast('📍 Please enter or pin Receiver Drop address');
+      document.getElementById('sage-drop').focus();
+      return;
+    }
+    if (!recvPhone || recvPhone.length < 10) {
+      showToast('📱 Please enter a valid 10-digit Receiver Phone Number');
+      document.getElementById('sage-recv-phone').focus();
+      return;
+    }
+    if (!pickupCoords || !dropCoords || !routeDistanceKm) {
+      showToast('📍 Pin both Pickup & Drop on the map to calculate exact fare');
+      openPinOnMapFor(!pickupCoords ? 'pickup' : 'drop');
+      return;
+    }
+
+    var catEl = document.getElementById('review-category-pill');
+    var pEl = document.getElementById('review-pickup-text');
+    var dEl = document.getElementById('review-drop-text');
+    var rEl = document.getElementById('review-recv-text');
+    if (catEl) catEl.textContent = selectedCategory;
+    if (pEl) pEl.textContent = pickup;
+    if (dEl) dEl.textContent = drop;
+    if (rEl) rEl.textContent = recvName + ' (' + recvPhone.slice(-10) + ')';
+
+    recalculateFare();
+    showSageStep(2);
   }
 
   var hasPlayedAssignedAlert = false;
@@ -1342,53 +1634,25 @@
   var currentBookingRecvPhone = '';
   var currentBookingRecvPin = '';
 
-  // Razorpay Checkout Launcher for Sage Parcels
+  // Razorpay Checkout Launcher for Sage Parcels (uses shared RydealotRazorpay helper)
   function launchSageRazorpayCheckout(fareAmount, senderName, senderPhone, onSuccess, onFailure) {
-    var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
-    var rzpKey = commCfg.rzpKey || 'rzp_test_TP8cQcN108C2KZ';
-
-    if (typeof Razorpay === 'undefined') {
-      alert('Razorpay Payment Gateway is loading or unavailable. Please check your connection or choose Cash on Pickup.');
+    if (!window.RydealotRazorpay) {
+      showToast('Payment helper unavailable. Please refresh or choose Cash on Pickup.');
       if (onFailure) onFailure();
       return;
     }
-
-    var options = {
-      "key": rzpKey,
-      "amount": Math.round(fareAmount * 100),
-      "currency": "INR",
-      "name": "Rydealot Sage",
-      "description": "Express Parcel Delivery (" + selectedCategory + ")",
-      "image": "logo.png",
-      "handler": function (response) {
-        onSuccess(response);
-      },
-      "prefill": {
-        "name": senderName || "Rydealot User",
-        "contact": senderPhone || ""
-      },
-      "theme": {
-        "color": "#2563EB"
-      },
-      "modal": {
-        "ondismiss": function() {
-          if (onFailure) onFailure();
-        }
-      }
-    };
-
-    try {
-      var rzp = new Razorpay(options);
-      rzp.on('payment.failed', function (resp) {
-        alert('Payment failed: ' + (resp.error ? resp.error.description : 'Transaction cancelled'));
-        if (onFailure) onFailure();
-      });
-      rzp.open();
-    } catch(err) {
-      console.error('Razorpay launch error:', err);
-      alert('Could not open Razorpay checkout: ' + err.message);
-      if (onFailure) onFailure();
-    }
+    window.RydealotRazorpay.openCheckout({
+      service: 'sage',
+      amountInr: fareAmount,
+      name: 'Rydealot Sage',
+      description: 'Express Parcel Delivery (' + selectedCategory + ')',
+      customerName: senderName || 'Rydealot User',
+      customerPhone: senderPhone || '',
+      themeColor: '#2563EB',
+      onSuccess: onSuccess,
+      onFailure: onFailure,
+      onNotify: function(msg) { showToast(msg); }
+    });
   }
 
   async function executeSageBooking(finalNotes, pin, recvPin, pingDesc, senderName, senderPhone, recvName, recvPhone, pickup, drop, payType, payId) {
@@ -1494,12 +1758,14 @@
     var recvPhone = document.getElementById('sage-recv-phone').value.trim();
     var notes = document.getElementById('sage-notes') ? document.getElementById('sage-notes').value.trim() : '';
 
-    if (!pickup || !drop) {
-      alert('Please enter both Pickup and Drop addresses');
+    if (!pickup || !drop || !pickupCoords || !dropCoords || calculatedFare <= 0) {
+      showToast('📍 Please pin both Pickup and Drop locations first');
+      showSageStep(1);
       return;
     }
-    if (!recvPhone || recvPhone.length < 10) {
-      alert('Please enter a valid 10-digit Receiver Mobile Number');
+    if (!recvPhone || recvPhone.replace(/\D/g, '').length < 10) {
+      showToast('📱 Please enter a valid 10-digit Receiver Mobile Number');
+      showSageStep(1);
       document.getElementById('sage-recv-phone').focus();
       return;
     }
@@ -1507,7 +1773,7 @@
     // Check Safety & Prohibited Goods Policy
     var policyAgree = document.getElementById('sage-policy-agree');
     if (policyAgree && !policyAgree.checked) {
-      alert('⚠️ Please accept the Safety & Prohibited Goods Policy to proceed with your booking.');
+      showToast('⚠️ Please accept the Safety & Prohibited Goods Policy to continue.');
       return;
     }
 
@@ -1593,7 +1859,7 @@
 
     // Razorpay Online Payment Flow
     if (selectedPaymentBy === 'razorpay') {
-      var submitBtn = document.querySelector('.btn-submit');
+      var submitBtn = document.getElementById('btn-sage-book-submit');
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.textContent = '⚡ Opening Razorpay UPI...';
@@ -1602,7 +1868,7 @@
       launchSageRazorpayCheckout(calculatedFare, senderName, senderPhone, async function(paymentResponse) {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '🚀 Book Rydealot Sage Captain';
+          updateSageSubmitButtonLabel();
         }
         var payId = paymentResponse.razorpay_payment_id || ('RZP_SAGE_' + Date.now());
         var payNote = '[PAYMENT_BY: RAZORPAY_ONLINE | TXN: ' + payId + ' | STATUS: PAID]';
@@ -1614,7 +1880,7 @@
       }, function() {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '🚀 Book Rydealot Sage Captain';
+          updateSageSubmitButtonLabel();
         }
       });
       return;
@@ -2150,6 +2416,8 @@
 
   window.onload = function() {
     loadUserSession();
+    syncSageBusinessMode();
+    recalculateFare();
     initSageMap();
     checkActiveParcelOnLoad();
   };

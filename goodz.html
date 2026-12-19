@@ -22,12 +22,14 @@
     }
   </style>
   <script src="offline-detector.js"></script>
-  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-  <script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-  <script src="supermaps-adapter.js"></script>
+  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+  <link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+  <script src="supermaps/vendor/maplibre-gl.js"></script>
+  <script src="supermaps/vendor/pmtiles.js"></script>
+  <script src="supermaps/vendor/basemaps.js"></script>
+  <script src="supermaps-adapter.js?v=6"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="razorpay-helper.js"></script>
 
   <style>
     :root {
@@ -878,8 +880,22 @@
           <span style="color: #D97706;" id="fare-total-display">₹289</span>
         </div>
 
-        <div style="font-size: 11px; color: #15803D; background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-weight: 700; display: flex; align-items: center; gap: 6px;">
-          <span>💵</span> Pay on Handover: Cash or UPI directly to Captain upon parcel pickup.
+        <!-- Payment Method Selector -->
+        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed #E2E8F0;">
+          <div style="font-size: 10.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;">
+            💳 Payment Method
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <button type="button" id="goodz-pay-razorpay" onclick="selectGoodzPayment('razorpay')" style="padding: 9px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800; border: 2px solid #2563EB; background: #EFF6FF; color: #1E40AF; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;">
+              <span>⚡ Razorpay Online</span>
+            </button>
+            <button type="button" id="goodz-pay-handover" onclick="selectGoodzPayment('handover')" style="padding: 9px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 700; border: 1.5px solid #CBD5E1; background: #FFFFFF; color: #64748B; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;">
+              <span>💵 Pay on Handover</span>
+            </button>
+          </div>
+          <div id="goodz-pay-desc" style="font-size: 11px; color: #1E40AF; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-weight: 700;">
+            ⚡ Pay securely online via Razorpay (UPI, GPay, PhonePe, Cards) to confirm dispatch instantly.
+          </div>
         </div>
       </div>
 
@@ -892,8 +908,8 @@
       </div>
 
       <!-- Submit Booking Button -->
-      <button class="btn-book-primary" id="btn-submit-booking" onclick="startLiveRelay()">
-        <span>⚡ Book Along With Goodz Relay (<span id="btn-fare-text">₹289</span>)</span>
+      <button type="button" class="btn-book-primary" id="btn-submit-booking" onclick="startLiveRelay()">
+        <span id="goodz-btn-label">⚡ Pay <span id="btn-fare-text">₹289</span> via Razorpay &amp; Book Relay</span>
       </button>
 
     </div>
@@ -943,7 +959,12 @@
     <!-- Live Tracking Details -->
     <div class="tracking-content">
       <div class="status-card">
-        <div class="status-badge" id="stage-badge-label">STAGE 1: FIRST-MILE PICKUP BIKE</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <div class="status-badge" id="stage-badge-label" style="margin-bottom:0;">STAGE 1: FIRST-MILE PICKUP BIKE</div>
+          <div id="goodz-track-pay-badge" style="font-size:10.5px; font-weight:800; padding:3px 9px; border-radius:99px; background:#EFF6FF; color:#1E40AF; border:1px solid #BFDBFE;">
+            ⚡ Paid via Razorpay
+          </div>
+        </div>
         
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:10px;">
@@ -1470,7 +1491,8 @@
     if (sealAmt) sealAmt.textContent = '₹' + sealFee;
 
     document.getElementById('fare-total-display').textContent = '₹' + total;
-    document.getElementById('btn-fare-text').textContent = '₹' + total;
+    currentGoodzTotal = total;
+    updateGoodzPaymentUI();
 
     // Delivery mode card badges
     document.getElementById('price-badge-doorstep').textContent = '₹' + (doorstepBase + selectedWeightSurcharge) + ' Total';
@@ -1509,77 +1531,99 @@
     }
   }
 
-  // Transition to Live Tracking
-  function startLiveRelay() {
-    var cfg = getGoodzPricingConfig();
-    var stats = getTodayStats();
+  var currentGoodzTotal = 289;
+  var goodzPaymentMethod = 'razorpay'; // 'razorpay' | 'handover'
+  var goodzToastTimer = null;
 
-    // Check Daily Quota Cap (Method 3)
-    if (cfg.pilot && cfg.pilot.dailyQuota > 0 && stats.count >= cfg.pilot.dailyQuota) {
-      alert('⚠️ Today\'s pilot dispatch quota is full (' + stats.count + '/' + cfg.pilot.dailyQuota + ' booked). Next dispatch slots open tomorrow at 8:00 AM.');
-      return;
+  function showGoodzToast(msg) {
+    var toast = document.getElementById('goodz-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'goodz-toast';
+      toast.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#0F172A; color:#FFFFFF; padding:11px 18px; border-radius:14px; font-size:12.5px; font-weight:700; box-shadow:0 10px 28px rgba(15,23,42,0.35); z-index:9999; max-width:90vw; text-align:center; transition:opacity 0.2s;';
+      document.body.appendChild(toast);
     }
+    toast.textContent = msg;
+    toast.style.display = 'block';
+    toast.style.opacity = '1';
+    if (goodzToastTimer) clearTimeout(goodzToastTimer);
+    goodzToastTimer = setTimeout(function() {
+      toast.style.opacity = '0';
+      setTimeout(function() { toast.style.display = 'none'; }, 220);
+    }, 3200);
+  }
 
-    // Check Pilot Merchant Invite Code (Method 1)
-    if (cfg.pilot && cfg.pilot.requireCode !== false) {
-      var codeInput = document.getElementById('pilot-code-input');
-      var enteredCode = (codeInput ? codeInput.value : '').trim().toUpperCase();
-      var expectedCode = (cfg.pilot.accessCode || 'GOODZ2026').toUpperCase();
-      var errEl = document.getElementById('pilot-code-error');
+  function updateGoodzPaymentUI() {
+    var btnRzp = document.getElementById('goodz-pay-razorpay');
+    var btnHand = document.getElementById('goodz-pay-handover');
+    var desc = document.getElementById('goodz-pay-desc');
+    var btnLabel = document.getElementById('goodz-btn-label');
 
-      if (!enteredCode || enteredCode !== expectedCode) {
-        if (errEl) errEl.style.display = 'block';
-        alert('🔑 Invalid Pilot Access Code. Goodz is currently in closed merchant pilot for Warangal ⇄ Hyderabad. Enter your merchant code (e.g. ' + expectedCode + ').');
-        if (codeInput) { codeInput.focus(); codeInput.select(); }
-        return;
-      } else {
-        if (errEl) errEl.style.display = 'none';
+    if (goodzPaymentMethod === 'razorpay') {
+      if (btnRzp) { btnRzp.style.borderColor = '#2563EB'; btnRzp.style.background = '#EFF6FF'; btnRzp.style.color = '#1E40AF'; }
+      if (btnHand) { btnHand.style.borderColor = '#CBD5E1'; btnHand.style.background = '#FFFFFF'; btnHand.style.color = '#64748B'; }
+      if (desc) {
+        desc.style.color = '#1E40AF';
+        desc.style.background = '#EFF6FF';
+        desc.style.borderColor = '#BFDBFE';
+        desc.textContent = '⚡ Pay ₹' + currentGoodzTotal + ' securely online via Razorpay (UPI, GPay, PhonePe, Cards) to confirm dispatch instantly.';
       }
-    }
-
-    var routeKey = selectedPickupCity + '-' + selectedDropCity;
-    var routeConfig = ROUTES_DATABASE[routeKey];
-    if (!routeConfig || !routeConfig.active) {
-      alert('⏳ This corridor is launching in Phase 2! Express intercity relays are currently live between Warangal ⇄ Hyderabad.');
-      return;
-    }
-
-    var pickupAddr = document.getElementById('pickup-address').value.trim();
-    if (!pickupAddr) {
-      alert('Please enter your pickup address (doorstep or shop).');
-      document.getElementById('pickup-address').focus();
-      return;
-    }
-
-    if (currentDeliveryMode === 'doorstep' || currentVehicleMode === 'cab') {
-      var dropAddr = document.getElementById('drop-doorstep-address').value.trim();
-      if (!dropAddr) {
-        var alertMsg = (currentVehicleMode === 'cab' && currentDeliveryMode !== 'doorstep')
-          ? 'Please enter the highway meeting point (e.g. Uppal Toll, Ghatkesar ORR).'
-          : 'Please enter the receiver doorstep address.';
-        alert(alertMsg);
-        document.getElementById('drop-doorstep-address').focus();
-        return;
+      if (btnLabel) btnLabel.textContent = '⚡ Pay ₹' + currentGoodzTotal + ' via Razorpay & Book Relay';
+    } else {
+      if (btnHand) { btnHand.style.borderColor = '#16A34A'; btnHand.style.background = '#F0FDF4'; btnHand.style.color = '#15803D'; }
+      if (btnRzp) { btnRzp.style.borderColor = '#CBD5E1'; btnRzp.style.background = '#FFFFFF'; btnRzp.style.color = '#64748B'; }
+      if (desc) {
+        desc.style.color = '#15803D';
+        desc.style.background = '#F0FDF4';
+        desc.style.borderColor = '#BBF7D0';
+        desc.textContent = '💵 Pay ₹' + currentGoodzTotal + ' Cash or UPI directly to Captain upon parcel pickup.';
       }
+      if (btnLabel) btnLabel.textContent = '⚡ Book Along With Goodz Relay (₹' + currentGoodzTotal + ')';
     }
+  }
 
-    var rName = document.getElementById('receiver-name').value.trim();
-    if (!rName) {
-      alert('Please enter the receiver\'s name.');
-      document.getElementById('receiver-name').focus();
-      return;
-    }
+  function selectGoodzPayment(method) {
+    goodzPaymentMethod = method === 'handover' ? 'handover' : 'razorpay';
+    updateGoodzPaymentUI();
+  }
 
-    var rPhone = document.getElementById('receiver-phone').value.trim();
-    var cleanPhone = rPhone.replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      alert('Please enter a valid 10-digit mobile number for the receiver.');
-      document.getElementById('receiver-phone').focus();
-      return;
-    }
-
+  function finalizeGoodzRelayBooking(payType, payId, pickupAddr, rName, cleanPhone) {
     // Success! Increment today's booked quota counter
     incrementTodayStats();
+
+    try {
+      var history = JSON.parse(localStorage.getItem('rydealot_goodz_bookings') || '[]');
+      history.unshift({
+        id: 'GDZ-' + Date.now().toString().slice(-6),
+        pickupCity: selectedPickupCity,
+        dropCity: selectedDropCity,
+        pickupAddress: pickupAddr,
+        receiverName: rName,
+        receiverPhone: cleanPhone,
+        vehicleMode: currentVehicleMode,
+        deliveryMode: currentDeliveryMode,
+        amount: currentGoodzTotal,
+        paymentMethod: payType,
+        paymentId: payId || null,
+        createdAt: new Date().toISOString()
+      });
+      localStorage.setItem('rydealot_goodz_bookings', JSON.stringify(history.slice(0, 20)));
+    } catch (e) {}
+
+    var payBadge = document.getElementById('goodz-track-pay-badge');
+    if (payBadge) {
+      if (payType === 'razorpay') {
+        payBadge.textContent = '⚡ Paid ₹' + currentGoodzTotal + ' via Razorpay' + (payId ? (' (' + payId.slice(0, 12) + ')') : '');
+        payBadge.style.background = '#EFF6FF';
+        payBadge.style.color = '#1E40AF';
+        payBadge.style.borderColor = '#BFDBFE';
+      } else {
+        payBadge.textContent = '💵 Pay ₹' + currentGoodzTotal + ' on Handover';
+        payBadge.style.background = '#F0FDF4';
+        payBadge.style.color = '#15803D';
+        payBadge.style.borderColor = '#BBF7D0';
+      }
+    }
 
     document.getElementById('view-booking').classList.add('hidden');
     document.getElementById('view-tracking').classList.remove('hidden');
@@ -1614,6 +1658,121 @@
     }
   }
 
+  // Transition to Live Tracking (with Razorpay Checkout when Online is selected)
+  function startLiveRelay() {
+    var cfg = getGoodzPricingConfig();
+    var stats = getTodayStats();
+
+    // Check Daily Quota Cap (Method 3)
+    if (cfg.pilot && cfg.pilot.dailyQuota > 0 && stats.count >= cfg.pilot.dailyQuota) {
+      showGoodzToast('⚠️ Today\'s pilot dispatch quota is full (' + stats.count + '/' + cfg.pilot.dailyQuota + ' booked).');
+      return;
+    }
+
+    // Check Pilot Merchant Invite Code (Method 1)
+    if (cfg.pilot && cfg.pilot.requireCode !== false) {
+      var codeInput = document.getElementById('pilot-code-input');
+      var enteredCode = (codeInput ? codeInput.value : '').trim().toUpperCase();
+      var expectedCode = (cfg.pilot.accessCode || 'GOODZ2026').toUpperCase();
+      var errEl = document.getElementById('pilot-code-error');
+
+      if (!enteredCode || enteredCode !== expectedCode) {
+        if (errEl) errEl.style.display = 'block';
+        showGoodzToast('🔑 Invalid Pilot Access Code. Enter your merchant code (e.g. ' + expectedCode + ').');
+        if (codeInput) { codeInput.focus(); codeInput.select(); }
+        return;
+      } else {
+        if (errEl) errEl.style.display = 'none';
+      }
+    }
+
+    var routeKey = selectedPickupCity + '-' + selectedDropCity;
+    var routeConfig = ROUTES_DATABASE[routeKey];
+    if (!routeConfig || !routeConfig.active) {
+      showGoodzToast('⏳ This corridor is launching soon. Express relays are currently live between Warangal ⇄ Hyderabad.');
+      return;
+    }
+
+    var pickupAddr = document.getElementById('pickup-address').value.trim();
+    if (!pickupAddr) {
+      showGoodzToast('📍 Please enter your pickup address (doorstep or shop).');
+      document.getElementById('pickup-address').focus();
+      return;
+    }
+
+    if (currentDeliveryMode === 'doorstep' || currentVehicleMode === 'cab') {
+      var dropAddr = document.getElementById('drop-doorstep-address').value.trim();
+      if (!dropAddr) {
+        var alertMsg = (currentVehicleMode === 'cab' && currentDeliveryMode !== 'doorstep')
+          ? '📍 Please enter the highway meeting point (e.g. Uppal Toll, Ghatkesar ORR).'
+          : '📍 Please enter the receiver doorstep address.';
+        showGoodzToast(alertMsg);
+        document.getElementById('drop-doorstep-address').focus();
+        return;
+      }
+    }
+
+    var rName = document.getElementById('receiver-name').value.trim();
+    if (!rName) {
+      showGoodzToast('👤 Please enter the receiver\'s name.');
+      document.getElementById('receiver-name').focus();
+      return;
+    }
+
+    var rPhone = document.getElementById('receiver-phone').value.trim();
+    var cleanPhone = rPhone.replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      showGoodzToast('📱 Please enter a valid 10-digit mobile number for the receiver.');
+      document.getElementById('receiver-phone').focus();
+      return;
+    }
+
+    if (goodzPaymentMethod === 'razorpay') {
+      var btnSubmit = document.getElementById('btn-submit-booking');
+      var btnLabel = document.getElementById('goodz-btn-label');
+      if (btnSubmit) btnSubmit.disabled = true;
+      if (btnLabel) btnLabel.textContent = '⚡ Opening Razorpay Checkout...';
+
+      var sess = {};
+      try { sess = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}'); } catch (e) {}
+
+      if (!window.RydealotRazorpay) {
+        if (btnSubmit) btnSubmit.disabled = false;
+        updateGoodzPaymentUI();
+        showGoodzToast('Payment helper unavailable. Switch to Pay on Handover or refresh.');
+        return;
+      }
+
+      var pCity = CITIES_DATABASE[selectedPickupCity] || { shortName: 'Warangal' };
+      var dCity = CITIES_DATABASE[selectedDropCity] || { shortName: 'Hyderabad' };
+
+      window.RydealotRazorpay.openCheckout({
+        service: 'goodz',
+        amountInr: currentGoodzTotal,
+        name: 'Rydealot Along With Goodz',
+        description: pCity.shortName + ' to ' + dCity.shortName + ' Intercity Relay',
+        customerName: sess.name || rName,
+        customerPhone: sess.phone || cleanPhone,
+        themeColor: '#D97706',
+        onSuccess: function(response) {
+          if (btnSubmit) btnSubmit.disabled = false;
+          updateGoodzPaymentUI();
+          var payId = (response && response.razorpay_payment_id) ? response.razorpay_payment_id : ('RZP_GDZ_' + Date.now());
+          showGoodzToast('✅ Payment confirmed! Launching live relay tracker.');
+          finalizeGoodzRelayBooking('razorpay', payId, pickupAddr, rName, cleanPhone);
+        },
+        onFailure: function() {
+          if (btnSubmit) btnSubmit.disabled = false;
+          updateGoodzPaymentUI();
+        },
+        onNotify: function(msg) { showGoodzToast(msg); }
+      });
+      return;
+    }
+
+    finalizeGoodzRelayBooking('handover', null, pickupAddr, rName, cleanPhone);
+  }
+
   function returnToBooking() {
     document.getElementById('view-tracking').classList.add('hidden');
     document.getElementById('view-booking').classList.remove('hidden');
@@ -1625,7 +1784,9 @@
     if (!mapEl) return;
     var pCity = CITIES_DATABASE[selectedPickupCity] || { coords: [17.9784, 79.5941] };
     map = L.map('relay-map', { zoomControl: false }).setView(pCity.coords, 13);
-    var supermapsTileUrl = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/tiles/{z}/{x}/{y}.png';
+    var supermapsTileUrl = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+      ? (window.location.origin + '/api/supermaps/api/v1/tiles/{z}/{x}/{y}.png')
+      : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/tiles/{z}/{x}/{y}.png';
     var osmTileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
     var goodzTileLayer = L.tileLayer(supermapsTileUrl, { maxZoom: 18 }).addTo(map);
     goodzTileLayer.on('tileerror', function() {

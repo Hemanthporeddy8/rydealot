@@ -242,7 +242,10 @@
       btn.textContent = 'Submitting Request...';
 
       try {
-        var res = await fetch('https://rydealot-api.rydealotoffical.workers.dev/api/account/delete', {
+        var apiBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+          ? (window.location.origin + '/api/d1')
+          : 'https://rydealot-api.rydealotoffical.workers.dev';
+        var res = await fetch(apiBase + '/api/account/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone: phone, email: email, role: role, reason: reason })

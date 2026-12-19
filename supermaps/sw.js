@@ -1,9 +1,10 @@
 // =========================================================================
-// RYDEALOT SUPERMAPS — SERVICE WORKER (Network-First Auto-Updating Engine)
+// RYDEALOT SUPERMAPS — ZERO-SERVER SERVICE WORKER (Offline-First App Shell)
 // =========================================================================
 
-const CACHE_NAME = 'supermaps-v4.0';
-const TILE_CACHE = 'supermaps-rolling-tiles';
+const CACHE_NAME = 'supermaps-v5.2';
+const PACK_CACHE = 'supermaps-versioned-packs-v1';
+const TILE_CACHE = 'supermaps-rolling-tiles-v2';
 const MAX_CACHED_TILES = 500;
 
 const STATIC_ASSETS = [
@@ -11,40 +12,60 @@ const STATIC_ASSETS = [
   './index.html',
   './style.css',
   './supermaps.js',
-  'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap',
-  'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
-  'https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js',
-  'https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js'
+  './city-pack-engine.js',
+  './routing-worker.js',
+  './rydo-3d-mascot.js',
+  './manifest.json',
+  '../logo.png',
+  './vendor/maplibre-gl.css',
+  './vendor/maplibre-gl.js',
+  './vendor/pmtiles.js',
+  './vendor/basemaps.js',
+  './vendor/sprites/v4/dark.json',
+  './vendor/sprites/v4/dark.png',
+  './vendor/sprites/v4/dark@2x.json',
+  './vendor/sprites/v4/dark@2x.png',
+  './vendor/sprites/v4/light.json',
+  './vendor/sprites/v4/light.png',
+  './vendor/sprites/v4/light@2x.json',
+  './vendor/sprites/v4/light@2x.png',
+  './vendor/fonts/Noto%20Sans%20Regular/0-255.pbf',
+  './vendor/fonts/Noto%20Sans%20Regular/256-511.pbf',
+  './vendor/fonts/Noto%20Sans%20Regular/2304-2559.pbf',
+  './vendor/fonts/Noto%20Sans%20Regular/3072-3327.pbf',
+  './vendor/fonts/Noto%20Sans%20Medium/0-255.pbf',
+  './vendor/fonts/Noto%20Sans%20Medium/256-511.pbf',
+  './vendor/fonts/Noto%20Sans%20Medium/2304-2559.pbf',
+  './vendor/fonts/Noto%20Sans%20Medium/3072-3327.pbf',
+  './vendor/fonts/Noto%20Sans%20Italic/0-255.pbf'
 ];
 
-// Install: Cache current assets & activate immediately
+// Install: Cache core app shell & all local vendor libraries/sprites/fonts
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
 });
 
-// Activate: Purge ALL stale caches (v1.0, etc.) immediately
+// Activate: Purge older cache versions immediately
 self.addEventListener('activate', (event) => {
+  const validCaches = new Set([CACHE_NAME, PACK_CACHE, TILE_CACHE]);
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME && key !== TILE_CACHE) {
-            console.log('[SW] Evicting old cache:', key);
+          if (!validCaches.has(key)) {
             return caches.delete(key);
           }
         })
-      );
-    }).then(() => self.clients.claim())
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
-// Trim Tile Cache to prevent memory growth
 async function trimTileCache() {
   const cache = await caches.open(TILE_CACHE);
   const keys = await cache.keys();
@@ -56,17 +77,78 @@ async function trimTileCache() {
   }
 }
 
-// Fetch: NETWORK-FIRST for HTML/CSS/JS (Always fresh when online, cache when offline)
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+
   const url = new URL(event.request.url);
 
-  // 0. Bypass PMTiles vector streaming archive (handled by Cloudflare edge cache & byte range streamer)
-  if (url.pathname.includes('pmtiles')) {
+  // 0. Always bypass large upstream cross-origin india.pmtiles byte-range streaming
+  if (url.pathname.includes('india.pmtiles')) {
     return;
   }
 
-  // 1. Handle Map Tiles
-  if (url.hostname.includes('tile') || url.pathname.includes('/tile/')) {
+  // 1. Network-First for cities-manifest.json so users see new city packs immediately when online
+  if (url.pathname.endsWith('/packs/cities-manifest.json')) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-cache' })
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cached = await caches.match(event.request, { ignoreSearch: true });
+          return cached || new Response(JSON.stringify({ schemaVersion: 1, cities: [] }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        })
+    );
+    return;
+  }
+
+  // 2. Cache-First for immutable versioned City Pack assets (*-v1.pmtiles, *.json.gz, *.bin.gz)
+  if (url.origin === self.location.origin && url.pathname.includes('/packs/')) {
+    event.respondWith(
+      caches.open(PACK_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        const networkResponse = await fetch(event.request);
+        if (networkResponse && networkResponse.status === 200) {
+          cache.put(event.request, networkResponse.clone());
+        }
+        return networkResponse;
+      })
+    );
+    return;
+  }
+
+  // 3. Cache-First for all local vendored libraries, sprites, and fonts (/supermaps/vendor/)
+  if (url.origin === self.location.origin && url.pathname.includes('/vendor/')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        try {
+          const networkResponse = await fetch(event.request);
+          if (networkResponse && networkResponse.status === 200) {
+            cache.put(event.request, networkResponse.clone());
+          }
+          return networkResponse;
+        } catch (err) {
+          if (url.pathname.endsWith('.pbf')) {
+            return new Response(new ArrayBuffer(0), { status: 200, headers: { 'Content-Type': 'application/x-protobuf' } });
+          }
+          throw err;
+        }
+      })
+    );
+    return;
+  }
+
+  // 4. Rolling cache for fallback vector/tile fetches
+  if (url.hostname.includes('tile') || url.pathname.includes('/tile/') || url.pathname.includes('/vector/')) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
@@ -82,36 +164,13 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(event.request);
           if (cached) return cached;
-          return new Response(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#141416"/></svg>',
-            { headers: { 'Content-Type': 'image/svg+xml' } }
-          );
+          return new Response(new ArrayBuffer(0), { status: 204 });
         })
     );
     return;
   }
 
-  // 2. Cache-First for Third-Party Vendor Libraries, Glyphs, and Basemaps
-  if (url.hostname.includes('unpkg.com') || 
-      url.hostname.includes('fonts.gstatic.com') || 
-      url.hostname.includes('fonts.googleapis.com') || 
-      url.hostname.includes('protomaps.github.io')) {
-    event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return networkResponse;
-        });
-      })
-    );
-    return;
-  }
-
-  // 3. Stale-While-Revalidate for Route Calculations (/route/v1/ and /api/v1/directions)
+  // 5. Stale-While-Revalidate for fallback OSRM route calculations
   if (url.pathname.includes('/route/v1/') || url.pathname.includes('/api/v1/directions')) {
     event.respondWith(
       caches.open(TILE_CACHE).then(async (cache) => {
@@ -131,11 +190,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Network-First Strategy for App Assets (Prevents stale code bugs)
+  // 6. Network-First for App Shell Assets (with ignoreSearch fallback for ?v= query strings)
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
+        if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
           const clone = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, clone);
@@ -143,22 +202,18 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => {
-        // Only if offline, serve from cache
-        return caches.match(event.request).then((cached) => {
-          if (cached) return cached;
-          if (event.request.headers.get('accept')?.includes('text/html')) {
-            return caches.match('./index.html');
-          }
-        });
+      .catch(async () => {
+        const cached = await caches.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        if (event.request.headers.get('accept')?.includes('text/html')) {
+          return caches.match('./index.html', { ignoreSearch: true });
+        }
       })
   );
 });
 
-// 3. Rolling 5KM Safety Buffer Pre-Cache Receiver
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'CACHE_5KM_BUFFER') {
-    console.log('[SW] 5KM Safety Buffer active for satellite coords:', event.data.coords);
+    console.log('[SW] 5KM buffer message received for:', event.data.coords);
   }
 });
-

@@ -291,23 +291,34 @@
     if (isChecking) return;
     isChecking = true;
 
-    // Use HEAD request with unique timestamp to verify live network connectivity
-    fetch('./icon.svg?rd_probe=' + Date.now(), { method: 'HEAD', cache: 'no-store' })
-      .then(function(res) {
-        isChecking = false;
-        if (res && res.ok) {
-          hideOfflineModal();
-          if (onSuccess) onSuccess();
-        } else {
-          showOfflineModal();
-          if (onFailure) onFailure();
-        }
-      })
-      .catch(function() {
-        isChecking = false;
-        showOfflineModal();
-        if (onFailure) onFailure();
-      });
+    // Lightweight image probe avoids polluting window.fetch during transient reloads
+    var settled = false;
+    var img = new Image();
+    var timer = setTimeout(function() {
+      if (settled) return;
+      settled = true;
+      isChecking = false;
+      showOfflineModal();
+      if (onFailure) onFailure();
+    }, 4500);
+
+    img.onload = function() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      isChecking = false;
+      hideOfflineModal();
+      if (onSuccess) onSuccess();
+    };
+    img.onerror = function() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      isChecking = false;
+      showOfflineModal();
+      if (onFailure) onFailure();
+    };
+    img.src = './icon.svg?rd_probe=' + Date.now();
   }
 
   function bindRetryEvent() {
@@ -340,10 +351,11 @@
     pingConnection();
   });
 
-  // Periodic active network verification every 4.5 seconds
+  // Periodic active network verification (every 15 seconds while tab is visible)
   setInterval(function() {
+    if (document.visibilityState === 'hidden') return;
     pingConnection();
-  }, 4500);
+  }, 15000);
 
   // Initialize mounting immediately
   mountOverlay();

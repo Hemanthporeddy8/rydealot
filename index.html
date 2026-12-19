@@ -10,7 +10,14 @@
 <title>Rydealot</title>
 <script>
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function(){});
+    var _isPreviewHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) || /^ais-(dev|pre)-/i.test(window.location.hostname);
+    if (_isPreviewHost) {
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        regs.forEach(function(r) { r.unregister().catch(function(){}); });
+      }).catch(function(){});
+    } else {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function(){});
+    }
   }
   if (!localStorage.getItem('rydealot_user_session')) {
     window.location.replace('login.html?v=54');
@@ -27,12 +34,12 @@
     }
   }
 </style>
-<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-<script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-<script src="supermaps-adapter.js"></script>
+<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+<link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+<script src="supermaps/vendor/maplibre-gl.js"></script>
+<script src="supermaps/vendor/pmtiles.js"></script>
+<script src="supermaps/vendor/basemaps.js"></script>
+<script src="supermaps-adapter.js?v=6"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -135,43 +142,61 @@
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
           <img src="assets/mascot-namaste.png" id="home-mascot-img" alt="Rydo" style="width:46px; height:auto; object-fit:contain; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.15));">
-          <a href="profile.html#rides" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:10px; padding:6px 12px; font-size:12px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Deliveries">📦 Orders</a>
+          <a href="orders.html" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:10px; padding:6px 12px; font-size:12px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Orders">📦 Orders</a>
           <a href="profile.html" id="btn-open-user-profile" style="background:var(--bg); border:1.5px solid var(--border); border-radius:50%; width:36px; height:36px; display:flex; align-items:center; justify-content:center; font-size:16px; text-decoration:none; color:inherit; overflow:hidden;" title="My Profile"><span id="user-avatar-slot">👤</span></a>
-          <button type="button" id="btn-app-logout" style="background:#fef2f2; border:1.5px solid #fecaca; color:#ef4444; border-radius:10px; padding:6px 10px; font-size:11.5px; font-weight:800; cursor:pointer;" title="Log Out">🚪</button>
         </div>
       </div>
       <p style="font-size: 12px; color: var(--text-mute); margin-bottom: 4px;" id="user-greeting-text">Hey there! Where are you heading today? 👋</p>
 
       <!-- In-Card Service Switcher Bar -->
-      <div id="service-switcher-bar" style="display:flex; gap:6px; background:#F1F5F9; padding:4px; border-radius:12px; margin-bottom:6px;">
-        <a id="tab-link-rides" href="index.html" style="flex:1; text-align:center; padding:7px 4px; background:#fff; color:#0F172A; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; align-items:center; justify-content:center; gap:4px;">
-          <span>🛵</span> <span id="tab-rides-label">Rides</span>
+      <div id="service-switcher-bar" style="display:flex; gap:5px; background:#F1F5F9; padding:4px; border-radius:12px; margin-bottom:6px;">
+        <a id="tab-link-rides" href="index.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:#fff; color:#0F172A; font-weight:800; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+          <img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
+          <span id="tab-rides-label">Rides</span>
         </a>
-        <a id="tab-link-sage" href="sage.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">
-          <span>📦</span> <span id="tab-sage-label">Sage</span>
+        <a id="tab-link-carpool" href="carpool.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#0F766E; font-weight:800; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+          <img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
+          <span>Carpool</span>
         </a>
-        <a id="tab-link-driver" href="driver.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">
-          <span id="tab-driver-icon">🛺</span> <span id="tab-driver-label">Driver</span>
+        <a id="tab-link-sage" href="sage.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+          <img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
+          <span id="tab-sage-label">Sage</span>
+        </a>
+        <a id="tab-link-along" href="alongwith.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+          <img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;">
+          <span>Cargo</span>
+        </a>
+        <a id="tab-link-driver" href="driver.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+          <img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;">
+          <span id="tab-driver-label">Driver</span>
         </a>
       </div>
 
-      <!-- ═══ OFFICIAL RYDEALOT ANDROID APP DOWNLOAD CARD (Shown on Web Browsers ONLY — Hidden inside Play Store App) ═══ -->
-      <div id="apk-download-card" class="apk-download-container" style="display:none; flex-direction:column; background:linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); border:1.5px solid rgba(59,130,246,0.4); border-radius:16px; padding:13px 14px; position:relative; overflow:hidden; margin-bottom:6px; box-shadow:0 4px 16px rgba(30,58,138,0.2);">
+      <!-- ═══ OFFICIAL RYDEALOT GOOGLE PLAY STORE BANNER (Shown on Web Browsers ONLY — Hidden inside Play Store App) ═══ -->
+      <div id="apk-download-card" class="apk-download-container" style="display:none; flex-direction:column; background:linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #1e3a8a 100%); border:1.5px solid rgba(59,130,246,0.35); border-radius:16px; padding:13px 14px; position:relative; overflow:hidden; margin-bottom:6px; box-shadow:0 4px 16px rgba(15,23,42,0.22);">
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:10px;">
-            <div style="width:38px; height:38px; border-radius:10px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.15); flex-shrink:0;">
+            <div style="width:38px; height:38px; border-radius:10px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.18); flex-shrink:0;">
               <img src="logo.png" alt="Rydealot App" style="width:26px; height:26px; object-fit:contain;">
             </div>
             <div>
               <div style="font-size:13.5px; font-weight:900; color:#fff; line-height:1.2;">Rydealot Official App</div>
-              <div style="font-size:11px; font-weight:600; color:#bfdbfe;">Direct 1-Click Android Download</div>
+              <div style="font-size:11px; font-weight:600; color:#cbd5e1;">Available on Google Play Store</div>
             </div>
           </div>
-          <span style="font-size:9px; font-weight:800; background:rgba(255,255,255,0.18); color:#fff; padding:3px 7px; border-radius:99px; letter-spacing:0.5px;">OFFICIAL APK</span>
+          <span style="font-size:9px; font-weight:800; background:rgba(34,197,94,0.18); color:#86efac; border:1px solid rgba(34,197,94,0.35); padding:3px 8px; border-radius:99px; letter-spacing:0.5px;">GOOGLE PLAY</span>
         </div>
-        <a id="apk-download-link" href="#" class="apk-download-btn" style="display:flex; align-items:center; justify-content:center; gap:8px; background:#ffffff; color:#1e40af; text-decoration:none; font-weight:800; font-size:12.5px; padding:10px 14px; border-radius:10px; box-shadow:0 3px 10px rgba(0,0,0,0.12); transition:transform 0.15s ease;">
-          <span>📲</span> <span>Download Official App (APK)</span>
-          <span style="font-size:10px; color:#64748b; background:rgba(30,58,138,0.08); padding:2px 6px; border-radius:99px; font-family:monospace; font-weight:700;">7.0 MB</span>
+        <a id="apk-download-link" href="https://play.google.com/store/apps/details?id=com.rydealot.www.twa" target="_blank" rel="noopener noreferrer" class="apk-download-btn" style="display:flex; align-items:center; justify-content:center; gap:10px; background:#000000; color:#ffffff; border:1px solid rgba(255,255,255,0.22); text-decoration:none; padding:9px 14px; border-radius:10px; box-shadow:0 3px 10px rgba(0,0,0,0.25); transition:transform 0.15s ease;">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;">
+            <path fill="#4285F4" d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.61-1.335V3.149c0-.517.224-.998.61-1.335z"/>
+            <path fill="#34A853" d="M17.207 8.586L13.793 12l3.414 3.414 3.854-2.189c.85-.483.85-1.967 0-2.45l-3.854-2.189z"/>
+            <path fill="#FBBC05" d="M3.61 22.186L13.793 12l3.414 3.414-12.14 6.895a1.55 1.55 0 0 1-1.457-.123z"/>
+            <path fill="#EA4335" d="M17.207 8.586L5.067 1.691a1.55 1.55 0 0 0-1.457.123L13.793 12l3.414-3.414z"/>
+          </svg>
+          <span style="display:flex; flex-direction:column; align-items:flex-start; line-height:1.1;">
+            <span style="font-size:8.5px; font-weight:700; letter-spacing:0.6px; color:#cbd5e1; text-transform:uppercase;">Get it on</span>
+            <span style="font-size:14px; font-weight:800; color:#ffffff; letter-spacing:-0.2px;">Google Play</span>
+          </span>
         </a>
       </div>
       <script>
@@ -185,8 +210,9 @@
             var drvTab = document.getElementById('tab-link-driver');
             if (drvTab && drvTab.parentNode) drvTab.parentNode.removeChild(drvTab);
           } else if (card && link) {
-            link.setAttribute('href', 'rydealot.apk');
-            link.setAttribute('download', 'rydealot.apk');
+            link.setAttribute('href', 'https://play.google.com/store/apps/details?id=com.rydealot.www.twa');
+            link.setAttribute('target', '_blank');
+            link.setAttribute('rel', 'noopener noreferrer');
             card.style.display = 'flex';
           }
         })();
@@ -208,16 +234,10 @@
           </div>
         </div>
 
-        <!-- Store buttons -->
+        <!-- Action button -->
         <div style="display:flex; gap:7px;">
-          <div style="flex:1.2; text-align:center; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-size:11px; font-weight:900; padding:9px 10px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:5px;">
+          <div style="flex:1; text-align:center; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-size:11.5px; font-weight:900; padding:10px 12px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:5px;">
             Open Supermaps →
-          </div>
-          <div class="supermaps-store-placeholder" onclick="event.preventDefault(); alert('Play Store app coming soon!')" style="flex:1; text-align:center; background:rgba(255,255,255,0.05); border:1.5px solid rgba(255,255,255,0.1); color:#64748b; font-size:10.5px; font-weight:700; padding:9px 8px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:4px; cursor:pointer;">
-            ▶ Play Store
-          </div>
-          <div class="supermaps-store-placeholder" onclick="event.preventDefault(); alert('App Store app coming soon!')" style="flex:1; text-align:center; background:rgba(255,255,255,0.05); border:1.5px solid rgba(255,255,255,0.1); color:#64748b; font-size:10.5px; font-weight:700; padding:9px 8px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:4px; cursor:pointer;">
-             App Store
           </div>
         </div>
       </a>
@@ -264,7 +284,26 @@
           </div>
         </a>
 
-        <!-- Card 3: Scooty Rentals & Hands-Free Luggage (Toggled by Admin Master Switch) -->
+        <!-- Card 3: Rydealot Carpooling (Toggled by Admin Master Switch) -->
+        <a href="carpool.html" id="home-carpool-card" style="display:flex; text-decoration:none; align-items:center; justify-content:space-between; background:linear-gradient(135deg, #F0FDFA, #CCFBF1); border:1.5px solid #99F6E4; border-radius:16px; padding:12px 14px; box-shadow:0 2px 10px rgba(13,148,136,0.08); transition:all 0.15s ease;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" style="width:48px; height:auto; object-fit:contain; filter:drop-shadow(0 3px 6px rgba(0,0,0,0.1)); flex-shrink:0;" alt="Rydealot Carpool Mascot">
+            <div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:14px; font-weight:900; color:#115E59;">Rydealot Carpool</span>
+                <span style="font-size:9.5px; font-weight:800; background:#0D9488; color:#fff; padding:2px 6px; border-radius:99px;">⛽ Split Fuel</span>
+              </div>
+              <div style="font-size:11px; font-weight:600; color:#0F766E; margin-top:2px;">
+                Shared city &amp; intercity rides • Open to families &amp; commuters
+              </div>
+            </div>
+          </div>
+          <div style="background:#0D9488; color:#fff; font-size:11.5px; font-weight:900; padding:8px 12px; border-radius:99px; flex-shrink:0;">
+            Join ➔
+          </div>
+        </a>
+
+        <!-- Card 4: Scooty Rentals & Hands-Free Luggage (Toggled by Admin Master Switch) -->
         <a href="rentals.html" id="home-rentals-card" style="display:none; text-decoration:none; align-items:center; justify-content:space-between; background:linear-gradient(135deg, #ECFDF5, #D1FAE5); border:1.5px solid #A7F3D0; border-radius:16px; padding:12px 14px; box-shadow:0 2px 10px rgba(16,185,129,0.08); transition:all 0.15s ease;">
           <div style="display:flex; align-items:center; gap:12px;">
             <div style="width:48px; height:48px; border-radius:12px; background:#fff; display:flex; align-items:center; justify-content:center; font-size:24px; box-shadow:0 2px 8px rgba(16,185,129,0.15); flex-shrink:0;">🛵</div>
@@ -329,18 +368,6 @@
           By continuing, you agree to Rydealot's <a href="terms.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Terms of Service</a> &amp; <a href="privacy.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Privacy Policy</a>.
         </p>
       </div>
-
-      <!-- Along With Cargo Matching Banner -->
-      <a href="alongwith.html" style="display:flex; align-items:center; justify-content:space-between; background:linear-gradient(135deg,#1e2229,#141721); border:1.5px solid var(--border); border-radius:14px; padding:12px 14px; margin-top:14px; text-decoration:none; color:#fff;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <span style="font-size:22px;">🚚</span>
-          <div>
-            <div style="font-size:12.5px; font-weight:800; color:#38bdf8;">Along With — Send Cargo</div>
-            <div style="font-size:10.5px; color:var(--text-mute);">Save up to 50% on empty return freight • Any Route</div>
-          </div>
-        </div>
-        <span style="font-size:14px; color:#38bdf8; font-weight:900;">&rarr;</span>
-      </a>
     </div>
   </div> <!-- end #screen-login -->
 
@@ -838,8 +865,8 @@
 <!-- ===================== RIDER (DRIVER) ROOT ===================== -->
 <!-- Driver UI has been moved to driver.html for clean separation -->
 
-<script src="geofence.js"></script>
+<script src="geofence.js?v=3"></script>
 <script src="animations.js?v=3.4"></script>
-<script src="app.js?v=5.7"></script>
+<script src="app.js?v=6.6"></script>
 </body>
 </html>

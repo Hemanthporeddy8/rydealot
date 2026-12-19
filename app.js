@@ -1,6 +1,53 @@
+// ===================== SHARED SUPERMAPS HELPERS (accessible across all app modules) =====================
+var SUPERMAPS_NAV_BASE = 'https://maps.rydealot.com';
+var SUPERMAPS_PMTILES_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+  ? (window.location.origin + '/api/supermaps/api/v1/pmtiles/india.pmtiles')
+  : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/pmtiles/india.pmtiles';
+
+function createRydealotTileLayer(options) {
+  return L.tileLayer(SUPERMAPS_PMTILES_URL, options || {});
+}
+
+function supermapsNavUrlFor(lat, lng, label) {
+  if (lat && lng) {
+    return SUPERMAPS_NAV_BASE + '/?destLat=' + lat + '&destLng=' + lng + '&name=' + encodeURIComponent(label || 'Destination') + '&nav=true';
+  }
+  return SUPERMAPS_NAV_BASE + '/?query=' + encodeURIComponent(label || '');
+}
+
+function gmapsBackupUrlFor(lat, lng, label) {
+  if (lat && lng) {
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng + '&travelmode=driving';
+  }
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(label || '');
+}
+
+function parsePlatformServiceRow(row) {
+  if (!row || typeof row !== 'object') return {};
+  var merged = Object.assign({}, row);
+  if (row.json_data) {
+    try {
+      var extra = typeof row.json_data === 'string' ? JSON.parse(row.json_data) : row.json_data;
+      if (extra && typeof extra === 'object') {
+        merged = Object.assign({}, merged, extra);
+      }
+    } catch (e) {}
+  }
+  return merged;
+}
+
+function toServiceBool(val) {
+  if (typeof val === 'boolean') return val;
+  if (val === 1 || val === '1' || val === 'true') return true;
+  if (val === 0 || val === '0' || val === 'false') return false;
+  return undefined;
+}
+
 // ===================== CUSTOM AUTHENTICATION & PROFILES MODULE =====================
 (function(){
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_URL = CLOUDFLARE_D1_WORKER;
   var SUPABASE_KEY = 'rydealot_d1_edge_key';
 
@@ -13,7 +60,6 @@
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
   var SYNC_QUEUE_KEY = 'rydealot_persistent_sync_queue';
 
   function getSyncQueue() {
@@ -220,10 +266,39 @@
     }
   }
 
+  function generateStrongRidePin() {
+    var weak = {
+      '0000':1,'1111':1,'2222':1,'3333':1,'4444':1,'5555':1,'6666':1,'7777':1,'8888':1,'9999':1,
+      '1234':1,'2345':1,'3456':1,'4567':1,'5678':1,'6789':1,'0123':1,
+      '9876':1,'8765':1,'7654':1,'6543':1,'5432':1,'4321':1,'3210':1,
+      '1122':1,'2211':1,'1212':1,'2121':1,'0007':1,'8598':1,'6309':1,'2026':1
+    };
+    for (var i = 0; i < 120; i++) {
+      var n;
+      if (window.crypto && window.crypto.getRandomValues) {
+        var a = new Uint32Array(1);
+        window.crypto.getRandomValues(a);
+        n = 1000 + (a[0] % 9000);
+      } else {
+        n = Math.floor(1000 + Math.random() * 9000);
+      }
+      var s = String(n);
+      if (!weak[s] && !/^(\d)\1{3}$/.test(s)) return s;
+    }
+    return String(Math.floor(1000 + Math.random() * 9000));
+  }
+
+  function isValidStrongPin(pin) {
+    var s = String(pin || '').trim();
+    if (!/^\d{4}$/.test(s)) return false;
+    if (/^(\d)\1{3}$/.test(s)) return false;
+    return ['1234','2345','3456','4567','5678','6789','0123','9876','8765','7654','6543','5432','4321','3210','1122','2211','1212','2121','0007','8598','6309','2026'].indexOf(s) === -1;
+  }
+
   function saveUserSession(userRecord, role) {
-    var raw = localStorage.getItem('rydealot_user_session');
     var prevPin = localStorage.getItem('rydealot_ride_pin');
-    var pin = (userRecord && userRecord.permanent_ride_pin) || prevPin || (Math.floor(1000 + Math.random() * 9000).toString());
+    var candidate = (userRecord && userRecord.permanent_ride_pin) || prevPin;
+    var pin = isValidStrongPin(candidate) ? String(candidate) : generateStrongRidePin();
 
     var sess = {
       id: userRecord.id || ('usr_' + Date.now()),
@@ -285,18 +360,24 @@
         if (driverPhone && sess.phone) driverPhone.value = sess.phone;
 
         var setupSection = document.getElementById('rd-setup-section');
+        var docsSection = document.getElementById('rd-docs-section');
         var mainSection = document.getElementById('rd-main-section');
         var riderId = localStorage.getItem('ridelot_rider_id');
         var displayName = document.getElementById('rd-display-name');
         var hasValidProfile = displayName && displayName.textContent && displayName.textContent !== '-';
+        var isEditingProfile = setupSection && (setupSection.style.display === 'block' || setupSection.style.display === 'flex');
+        var isViewingDocs = docsSection && (docsSection.style.display === 'block' || docsSection.style.display === 'flex');
 
+        if (isViewingDocs) {
+          return;
+        }
         if (riderId && hasValidProfile && mainSection && setupSection) {
-          if (setupSection.style.display !== 'block') {
+          if (!isEditingProfile) {
             setupSection.style.display = 'none';
             mainSection.style.display = 'block';
           }
         } else {
-          if (setupSection) setupSection.style.display = 'block';
+          if (setupSection) setupSection.style.display = 'flex';
           if (mainSection) mainSection.style.display = 'none';
         }
         return;
@@ -415,19 +496,24 @@
         if (driverPhone && sess.phone) driverPhone.value = sess.phone;
 
         var setupSection = document.getElementById('rd-setup-section');
+        var docsSection = document.getElementById('rd-docs-section');
         var mainSection = document.getElementById('rd-main-section');
         var riderId = localStorage.getItem('ridelot_rider_id');
         var displayName = document.getElementById('rd-display-name');
         var hasValidProfile = displayName && displayName.textContent && displayName.textContent !== '-';
+        var isEditingProfile = setupSection && (setupSection.style.display === 'block' || setupSection.style.display === 'flex');
+        var isViewingDocs = docsSection && (docsSection.style.display === 'block' || docsSection.style.display === 'flex');
 
-        if (riderId && hasValidProfile && mainSection && setupSection) {
-          if (setupSection.style.display !== 'block') {
-            setupSection.style.display = 'none';
-            mainSection.style.display = 'block';
+        if (!isViewingDocs) {
+          if (riderId && hasValidProfile && mainSection && setupSection) {
+            if (!isEditingProfile) {
+              setupSection.style.display = 'none';
+              mainSection.style.display = 'block';
+            }
+          } else {
+            if (setupSection) setupSection.style.display = 'flex';
+            if (mainSection) mainSection.style.display = 'none';
           }
-        } else {
-          if (setupSection) setupSection.style.display = 'block';
-          if (mainSection) mainSection.style.display = 'none';
         }
       }
     } catch(e) { console.error('Session error', e); }
@@ -520,6 +606,11 @@
   var mainSection = document.getElementById('rd-main-section');
 
   window.openDriverWallet = function() {
+    var docsSection = document.getElementById('rd-docs-section');
+    if (docsSection) docsSection.style.display = 'none';
+    if (typeof window.updateDriverCommissionModeUI === 'function') {
+      window.updateDriverCommissionModeUI();
+    }
     if (walletSection && mainSection) {
       mainSection.style.display = 'none';
       walletSection.style.display = 'flex';
@@ -545,6 +636,8 @@
 
   if (btnOpenHist && histSection && mainSection) {
     btnOpenHist.addEventListener('click', function() {
+      var docsSection = document.getElementById('rd-docs-section');
+      if (docsSection) docsSection.style.display = 'none';
       mainSection.style.display = 'none';
       histSection.style.display = 'flex';
       if (typeof window.loadDriverTripHistory === 'function') {
@@ -577,6 +670,15 @@
       }
 
       if (passType === 'commission') {
+        var commEnabled = false;
+        try {
+          var svcCfgCheck = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+          commEnabled = svcCfgCheck.commission === true;
+        } catch (e) {}
+        if (!commEnabled) {
+          toast('🟢 Pure SaaS Mode is active (0% Commission). Please select Daily or Weekly Pass.');
+          return;
+        }
         localStorage.setItem('rydealot_driver_active_plan', 'commission');
         localStorage.removeItem('rydealot_driver_pass_expiry');
         toast('✅ Selected Per-Ride Commission Mode! Fixed ₹' + price + ' per trip.');
@@ -1352,6 +1454,7 @@
     } else {
       // Driver side: if already registered with valid profile, show main dashboard; otherwise show setup form
       var setupSection = document.getElementById('rd-setup-section');
+      var docsSection = document.getElementById('rd-docs-section');
       var mainSection = document.getElementById('rd-main-section');
       var walletSection = document.getElementById('rd-wallet-section');
       var alongWithSection = document.getElementById('rd-along-with-section');
@@ -1359,17 +1462,19 @@
 
       if (walletSection) walletSection.style.display = 'none';
       if (alongWithSection) alongWithSection.style.display = 'none';
+      if (docsSection) docsSection.style.display = 'none';
 
       var displayName = document.getElementById('rd-display-name');
       var hasValidProfile = displayName && displayName.textContent && displayName.textContent !== '-';
+      var isEditingProfile = setupSection && (setupSection.style.display === 'block' || setupSection.style.display === 'flex');
 
       if (riderId && hasValidProfile && mainSection && setupSection) {
-        if (setupSection.style.display !== 'block') {
+        if (!isEditingProfile) {
           setupSection.style.display = 'none';
           mainSection.style.display = 'block';
         }
       } else {
-        if (setupSection) setupSection.style.display = 'block';
+        if (setupSection) setupSection.style.display = 'flex';
         if (mainSection) mainSection.style.display = 'none';
       }
     }
@@ -1394,11 +1499,11 @@
 
 // ===================== RIDER APP (own IIFE, kept separate from user app) =====================
 (function(){
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_URL = CLOUDFLARE_D1_WORKER;
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
-
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
 
   async function d1PostgrestCall(path, opts) {
     try {
@@ -1550,11 +1655,8 @@
         state.isBanned = false;
         if (banTimerInterval) clearInterval(banTimerInterval);
         banner.style.display = 'none';
-        if (toggleBtn) {
-          toggleBtn.disabled = false;
-          toggleBtn.style.opacity = '1';
-          toggleBtn.style.cursor = 'pointer';
-          toggleBtn.textContent = state.online ? 'Go offline' : 'Go online';
+        if (typeof updateOnlineButtonLockState === 'function') {
+          updateOnlineButtonLockState();
         }
       }
     }
@@ -1634,8 +1736,47 @@
   var DRIVER_PLATFORM_SERVICES = {
     rides: true,
     parcels: true,
-    trucks: true
+    trucks: true,
+    bonuses: false,
+    commission: false
   };
+
+  function isDriverCommissionEnabled() {
+    try {
+      var cfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      if (typeof cfg.commission === 'boolean') {
+        DRIVER_PLATFORM_SERVICES.commission = cfg.commission;
+        return cfg.commission;
+      }
+    } catch (e) {}
+    return DRIVER_PLATFORM_SERVICES.commission === true;
+  }
+
+  function updateDriverCommissionModeUI() {
+    var commEnabled = isDriverCommissionEnabled();
+    var commCard = document.getElementById('rd-plan-commission-card');
+    var optionsBadge = document.getElementById('rd-plan-options-badge');
+    var commTitle = document.getElementById('rd-plan-commission-title');
+    var commBtn = document.getElementById('rd-plan-commission-btn');
+    var perTrip = 25;
+    try {
+      var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
+      if (commCfg && Number(commCfg.perTrip) > 0) perTrip = Number(commCfg.perTrip);
+    } catch (e) {}
+
+    if (commCard) commCard.style.display = commEnabled ? 'flex' : 'none';
+    if (optionsBadge) optionsBadge.textContent = commEnabled ? 'PASSES + COMMISSION' : '0% COMMISSION • SAAS';
+    if (commTitle) commTitle.textContent = '🚗 Per-Ride Commission — ₹' + perTrip + ' / trip';
+    if (commBtn) commBtn.textContent = 'Select ₹' + perTrip + '/trip';
+
+    if (!commEnabled && localStorage.getItem('rydealot_driver_active_plan') === 'commission') {
+      localStorage.removeItem('rydealot_driver_active_plan');
+    }
+    if (typeof updateDriverPassTimerUI === 'function') {
+      updateDriverPassTimerUI();
+    }
+  }
+  window.updateDriverCommissionModeUI = updateDriverCommissionModeUI;
 
   async function syncDriverPlatformServices() {
     try {
@@ -1645,13 +1786,25 @@
         if (typeof parsed.rides === 'boolean') DRIVER_PLATFORM_SERVICES.rides = parsed.rides;
         if (typeof parsed.parcels === 'boolean') DRIVER_PLATFORM_SERVICES.parcels = parsed.parcels;
         if (typeof parsed.trucks === 'boolean') DRIVER_PLATFORM_SERVICES.trucks = parsed.trucks;
+        if (typeof parsed.bonuses === 'boolean') DRIVER_PLATFORM_SERVICES.bonuses = parsed.bonuses;
+        if (typeof parsed.commission === 'boolean') DRIVER_PLATFORM_SERVICES.commission = parsed.commission;
       }
       var rows = await sbFetch('platform_services?id=eq.default');
       if (rows && rows.length > 0) {
-        if (typeof rows[0].rides_enabled === 'boolean') DRIVER_PLATFORM_SERVICES.rides = rows[0].rides_enabled;
-        if (typeof rows[0].parcels_enabled === 'boolean') DRIVER_PLATFORM_SERVICES.parcels = rows[0].parcels_enabled;
-        if (typeof rows[0].trucks_enabled === 'boolean') DRIVER_PLATFORM_SERVICES.trucks = rows[0].trucks_enabled;
-        localStorage.setItem('rydealot_services_config', JSON.stringify(DRIVER_PLATFORM_SERVICES));
+        var r = parsePlatformServiceRow(rows[0]);
+        var ridesVal = toServiceBool(r.rides_enabled);
+        var parcelsVal = toServiceBool(r.parcels_enabled);
+        var trucksVal = toServiceBool(r.trucks_enabled);
+        var bonusesVal = toServiceBool(r.bonuses_enabled);
+        var commVal = toServiceBool(r.commission_enabled);
+        if (typeof ridesVal === 'boolean') DRIVER_PLATFORM_SERVICES.rides = ridesVal;
+        if (typeof parcelsVal === 'boolean') DRIVER_PLATFORM_SERVICES.parcels = parcelsVal;
+        if (typeof trucksVal === 'boolean') DRIVER_PLATFORM_SERVICES.trucks = trucksVal;
+        if (typeof bonusesVal === 'boolean') DRIVER_PLATFORM_SERVICES.bonuses = bonusesVal;
+        if (typeof commVal === 'boolean') DRIVER_PLATFORM_SERVICES.commission = commVal;
+        var existingCfg = {};
+        try { existingCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {}; } catch (e) {}
+        localStorage.setItem('rydealot_services_config', JSON.stringify(Object.assign({}, existingCfg, DRIVER_PLATFORM_SERVICES)));
       }
     } catch(e) {}
     applyDriverServiceRestrictionsUI();
@@ -1663,11 +1816,11 @@
     var drvSageTab = document.getElementById('rd-tab-sage');
     var drvVtypeSelect = document.getElementById('rd-rider-vtype');
     var drvNotice = document.getElementById('rd-rides-paused-profile-notice');
+    if (drvNotice && drvNotice.parentNode) drvNotice.parentNode.removeChild(drvNotice);
 
     if (!DRIVER_PLATFORM_SERVICES.rides) {
       if (drvPassengerTab) {
-        drvPassengerTab.style.opacity = '0.45';
-        drvPassengerTab.title = 'Passenger rides paused by admin';
+        drvPassengerTab.style.display = 'none';
       }
       if (drvPassengerPanel && drvSageTab && currentDispatchMode === 'passenger') {
         if (typeof switchDispatchMode === 'function') {
@@ -1677,34 +1830,25 @@
         }
       }
 
-      // Handle Edit Profile Vehicle Type dropdown
       if (drvVtypeSelect) {
         var bikeOption = drvVtypeSelect.querySelector('option[value="bike"]');
         var bothOption = drvVtypeSelect.querySelector('option[value="bike_and_sage"]');
         if (bikeOption) {
           bikeOption.disabled = true;
-          bikeOption.textContent = '🛵 Bike Taxi (Paused by Admin)';
+          bikeOption.hidden = true;
         }
         if (bothOption) {
           bothOption.disabled = true;
-          bothOption.textContent = '🛵📦 Bike + Sage (Paused by Admin)';
+          bothOption.hidden = true;
         }
         if (drvVtypeSelect.value === 'bike' || drvVtypeSelect.value === 'bike_and_sage') {
           drvVtypeSelect.value = 'sage_only';
           localStorage.setItem('ridelot_rider_vtype', 'sage_only');
         }
-        if (!drvNotice && drvVtypeSelect.parentNode) {
-          drvNotice = document.createElement('div');
-          drvNotice.id = 'rd-rides-paused-profile-notice';
-          drvNotice.style.cssText = 'background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; padding:8px 12px; border-radius:10px; font-size:11px; font-weight:700; margin-top:6px; line-height:1.4;';
-          drvNotice.innerHTML = '⚠️ <b>Passenger Rides Paused:</b> Admin has temporarily paused passenger rides. Auto-switched to <b>Sage Parcels</b> so you can receive active delivery orders!';
-          drvVtypeSelect.parentNode.appendChild(drvNotice);
-        } else if (drvNotice) {
-          drvNotice.style.display = 'block';
-        }
       }
     } else {
       if (drvPassengerTab) {
+        drvPassengerTab.style.display = '';
         drvPassengerTab.style.opacity = '1';
         drvPassengerTab.title = '';
       }
@@ -1713,19 +1857,181 @@
         var bothOption = drvVtypeSelect.querySelector('option[value="bike_and_sage"]');
         if (bikeOption) {
           bikeOption.disabled = false;
-          bikeOption.textContent = '🛵 Bike Taxi Only (Passengers Only)';
+          bikeOption.hidden = false;
+          bikeOption.textContent = '🛵 Bike Taxi';
         }
         if (bothOption) {
           bothOption.disabled = false;
-          bothOption.textContent = '🛵📦 Bike Taxi + Sage Parcels (Both - Max Earnings)';
+          bothOption.hidden = false;
+          bothOption.textContent = '🛵📦 Bike Taxi + Sage Parcels';
         }
-        if (drvNotice) drvNotice.style.display = 'none';
       }
     }
+
+    if (typeof window.updateDriverIncentivesUI === 'function') {
+      window.updateDriverIncentivesUI();
+    } else {
+      var bonusesCard = document.getElementById('rd-bonuses-card');
+      if (bonusesCard) bonusesCard.style.display = DRIVER_PLATFORM_SERVICES.bonuses ? 'block' : 'none';
+    }
+    updateDriverCommissionModeUI();
   }
 
   // Trigger sync immediately on load
   syncDriverPlatformServices();
+
+  function updateOnlineButtonLockState() {
+    var btn = document.getElementById('rd-toggle-online-btn');
+    var helpEl = document.getElementById('rd-location-help');
+    var badgeEl = document.getElementById('rd-display-verified-badge');
+    if (badgeEl) badgeEl.style.display = state.isKycVerified ? 'inline' : 'none';
+    if (!btn) return;
+
+    if (state.isBanned) {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+      btn.style.cursor = 'not-allowed';
+      btn.textContent = '🚫 Account Suspended';
+      btn.className = 'btn btn-toggle-off';
+      if (helpEl) helpEl.textContent = 'Account is currently suspended.';
+      return;
+    }
+
+    if (!state.isKycVerified) {
+      var kycInfo = state.kycSummary || { uploadedCount: 0, approvedCount: 0, rejectedCount: 0 };
+      btn.disabled = true;
+      btn.style.opacity = '0.55';
+      btn.style.cursor = 'not-allowed';
+      btn.className = 'btn btn-toggle-off';
+      if (kycInfo.rejectedCount > 0) {
+        btn.textContent = '🔒 Re-upload Rejected Docs to Go Online';
+        if (helpEl) helpEl.textContent = 'Fix rejected documents in Driver Documents to unlock Go Online.';
+      } else if (kycInfo.uploadedCount >= 4) {
+        btn.textContent = '⏳ Awaiting Admin KYC Approval';
+        if (helpEl) helpEl.textContent = 'Your 4 KYC documents are under review. Go Online unlocks once approved.';
+      } else {
+        btn.textContent = '🔒 Complete KYC to Go Online';
+        if (helpEl) helpEl.textContent = 'Upload & verify DL, RC, Aadhaar & Live Selfie to go online.';
+      }
+      return;
+    }
+
+    btn.disabled = false;
+    btn.style.opacity = '1';
+    btn.style.cursor = 'pointer';
+    btn.textContent = state.online ? 'Go offline' : 'Go online';
+    btn.className = state.online ? 'btn btn-toggle-on' : 'btn btn-toggle-off';
+    if (helpEl) helpEl.textContent = 'Going online shares your live location so nearby users can see you.';
+  }
+
+  function syncAccountIdentityToDriverSetup() {
+    var sess = null;
+    try { sess = JSON.parse(localStorage.getItem('rydealot_session') || 'null'); } catch(e) {}
+    if (!sess) {
+      try { sess = JSON.parse(localStorage.getItem('rydealot_user') || 'null'); } catch(e) {}
+    }
+    var nameInput = document.getElementById('rd-rider-name');
+    var phoneInput = document.getElementById('rd-rider-phone');
+    var nameField = document.getElementById('rd-rider-name-field');
+    var phoneField = document.getElementById('rd-rider-phone-field');
+    var idCard = document.getElementById('rd-account-identity-card');
+    var idNameEl = document.getElementById('rd-account-identity-name');
+    var idPhoneEl = document.getElementById('rd-account-identity-phone');
+
+    var acctName = (sess && sess.name && String(sess.name).trim().length >= 2) ? String(sess.name).trim() : '';
+    var rawAcctPhone = (sess && sess.phone) ? String(sess.phone).replace(/[\s\-\+\(\)]/g, '').replace(/^91/, '') : '';
+    var acctPhone = /^[6-9]\d{9}$/.test(rawAcctPhone) ? rawAcctPhone : '';
+
+    if (acctName && nameInput) {
+      nameInput.value = acctName;
+      if (nameField) nameField.style.display = 'none';
+    } else if (nameField) {
+      nameField.style.display = '';
+    }
+
+    if (acctPhone && phoneInput) {
+      phoneInput.value = acctPhone;
+      if (phoneField) phoneField.style.display = 'none';
+    } else if (phoneField) {
+      phoneField.style.display = '';
+    }
+
+    if (idCard) {
+      if (acctName || acctPhone) {
+        idCard.style.display = 'flex';
+        if (idNameEl) idNameEl.textContent = acctName || (nameInput && nameInput.value) || 'Account Holder';
+        if (idPhoneEl) {
+          idPhoneEl.textContent = acctPhone || '';
+          idPhoneEl.style.display = acctPhone ? 'block' : 'none';
+        }
+      } else {
+        idCard.style.display = 'none';
+      }
+    }
+  }
+
+  async function updateDriverRealRatingUI(riderId, profile) {
+    var ratingEl = document.getElementById('rd-display-rating');
+    if (!ratingEl) return;
+    riderId = riderId || state.riderId || localStorage.getItem('ridelot_rider_id');
+    if (!riderId) {
+      ratingEl.textContent = 'New • 0 trips';
+      ratingEl.style.background = '#f1f5f9';
+      ratingEl.style.color = '#475569';
+      return;
+    }
+
+    var completedCount = 0;
+    var ratingSum = 0;
+    var ratingCount = 0;
+
+    try {
+      var rides = await sbFetch('bookings?rider_id=eq.' + encodeURIComponent(riderId) + '&status=eq.completed');
+      if (Array.isArray(rides)) {
+        completedCount += rides.length;
+        rides.forEach(function(r) {
+          var rv = parseFloat(r.rating);
+          if (!isNaN(rv) && rv > 0 && rv <= 5) {
+            ratingSum += rv;
+            ratingCount++;
+          }
+        });
+      }
+    } catch(e) {}
+
+    try {
+      var parcels = await sbFetch('sage_parcels?rider_id=eq.' + encodeURIComponent(riderId) + '&status=eq.delivered');
+      if (Array.isArray(parcels)) {
+        completedCount += parcels.length;
+        parcels.forEach(function(p) {
+          var pv = parseFloat(p.rating);
+          if (!isNaN(pv) && pv > 0 && pv <= 5) {
+            ratingSum += pv;
+            ratingCount++;
+          }
+        });
+      }
+    } catch(e) {}
+
+    if (completedCount === 0 && profile && Number(profile.total_trips) > 0) {
+      completedCount = Number(profile.total_trips);
+    }
+
+    if (completedCount === 0) {
+      ratingEl.textContent = 'New • 0 trips';
+      ratingEl.style.background = '#f1f5f9';
+      ratingEl.style.color = '#475569';
+    } else if (ratingCount > 0) {
+      var avg = (ratingSum / ratingCount).toFixed(1);
+      ratingEl.textContent = '★ ' + avg + ' (' + completedCount + (completedCount === 1 ? ' trip)' : ' trips)');
+      ratingEl.style.background = '#fef3c7';
+      ratingEl.style.color = '#b45309';
+    } else {
+      ratingEl.textContent = '★ — (' + completedCount + (completedCount === 1 ? ' trip)' : ' trips)');
+      ratingEl.style.background = '#f1f5f9';
+      ratingEl.style.color = '#475569';
+    }
+  }
 
   async function updateDriverVerificationStatusUI(riderId) {
     riderId = riderId || state.riderId || localStorage.getItem('ridelot_rider_id');
@@ -1767,41 +2073,50 @@
       var doc = myDocs[fullK];
       var statusEl = document.getElementById('rd-doc-' + k + '-status');
       var name = docNames[k];
+      var viewBtn = document.getElementById('rd-doc-' + k + '-view-btn');
+
+      if (doc && doc.url && doc.url.length > 10) {
+        if (k === 'selfie') {
+          var prevImg = document.getElementById('rd-kyc-preview-img');
+          var prevIcon = document.getElementById('rd-kyc-preview-icon');
+          if (prevImg) { prevImg.src = doc.url; prevImg.style.display = 'block'; }
+          if (prevIcon) prevIcon.style.display = 'none';
+        } else {
+          var docImg = document.getElementById('rd-doc-' + k + '-preview-img');
+          var docIcon = document.getElementById('rd-doc-' + k + '-preview-icon');
+          if (docImg) { docImg.src = doc.url; docImg.style.display = 'block'; }
+          if (docIcon) docIcon.style.display = 'none';
+        }
+        if (viewBtn) {
+          viewBtn.style.display = 'inline-flex';
+          viewBtn.onclick = function() {
+            if (typeof window.openDriverDocPreview === 'function') {
+              window.openDriverDocPreview(doc.url, name);
+            }
+          };
+        }
+      }
 
       if (statusEl) {
         if (doc && doc.url) {
           uploadedCount++;
-          var viewLink = (k !== 'selfie' && doc.url && doc.url.length > 20)
-            ? ' <a href="' + doc.url + '" target="_blank" style="font-size:10.5px; color:#3b82f6; text-decoration:underline; font-weight:700; margin-left:6px;">[👁️ View Uploaded]</a>'
-            : '';
-
           if (doc.status === 'approved') {
             approvedCount++;
-            statusEl.innerHTML = '<span style="color:#16a34a; font-weight:800;">✅ Document Verified & Approved</span>' + viewLink;
+            statusEl.innerHTML = '<span style="color:#16a34a; font-weight:800;">✅ Verified &amp; Approved</span>';
           } else if (doc.status === 'rejected') {
             rejectedCount++;
-            var reason = doc.notes ? ('Reason: "' + doc.notes + '"') : 'Re-upload needed';
-            var reuploadMsg = (k === 'selfie') ? 'Tap "Take Live KYC Selfie" above to re-take.' : 'Tap "Choose File" above to re-upload a clear copy.';
+            rejectedDetails.push(name);
+            var reuploadMsg = (k === 'selfie') ? 'Tap "Take Live Selfie" above to re-take.' : 'Tap "Choose Photo" above to upload a clear copy.';
             statusEl.innerHTML = '<div style="background:#fef2f2; border:1px solid #f87171; border-radius:6px; padding:6px 10px; margin-top:4px;">' +
-              '<span style="color:#b91c1c; font-weight:800; font-size:12px;">❌ Rejected by Admin</span>' + viewLink +
+              '<span style="color:#b91c1c; font-weight:800; font-size:12px;">❌ Rejected by Admin</span>' +
               (doc.notes ? ('<div style="color:#7f1d1d; font-size:11.5px; margin-top:2px;"><strong>Admin note:</strong> ' + doc.notes + '</div>') : '') +
               '<div style="color:#991b1b; font-size:10.5px; margin-top:2px; font-weight:600;">' + reuploadMsg + '</div>' +
             '</div>';
           } else {
-            statusEl.innerHTML = '<span style="color:#d97706; font-weight:700;">⏳ Uploaded & Submitted (Pending Admin Review)</span>' + viewLink;
+            statusEl.innerHTML = '<span style="color:#d97706; font-weight:700;">⏳ Uploaded (Pending Admin Review)</span>';
           }
         } else {
           statusEl.innerHTML = '<span style="color:var(--amber); font-weight:700;">⏳ ' + (k === 'selfie' ? 'KYC Selfie pending' : 'Upload pending') + '</span>';
-        }
-
-        if (k === 'selfie' && doc && doc.url) {
-          var prevImg = document.getElementById('rd-kyc-preview-img');
-          var prevIcon = document.getElementById('rd-kyc-preview-icon');
-          if (prevImg) {
-            prevImg.src = doc.url;
-            prevImg.style.display = 'block';
-          }
-          if (prevIcon) prevIcon.style.display = 'none';
         }
       }
     });
@@ -1874,6 +2189,10 @@
         subEl.style.color = '#b91c1c';
       }
     }
+
+    state.isKycVerified = (approvedCount === 4);
+    state.kycSummary = { uploadedCount: uploadedCount, approvedCount: approvedCount, rejectedCount: rejectedCount };
+    updateOnlineButtonLockState();
   }
 
   function loadProfileFromCache(){
@@ -1891,6 +2210,7 @@
     if (vlabel) document.getElementById('rd-rider-vlabel').value = vlabel;
     if (plate) document.getElementById('rd-rider-plate').value = plate;
     if (phone) document.getElementById('rd-rider-phone').value = phone;
+    syncAccountIdentityToDriverSetup();
     updateDriverVerificationStatusUI();
     checkDriverBanStatus();
     applyDriverServiceRestrictionsUI();
@@ -1916,6 +2236,7 @@
     document.getElementById('rd-rider-vlabel').value = cleanLabel;
     document.getElementById('rd-rider-plate').value = profile.plate || '';
     document.getElementById('rd-rider-phone').value = profile.phone || '';
+    syncAccountIdentityToDriverSetup();
     updateDriverVerificationStatusUI(profile.id);
     checkDriverBanStatus(profile);
     applyDriverServiceRestrictionsUI();
@@ -1949,7 +2270,10 @@
   }
 
   function showMain(profile){
-    document.getElementById('rd-setup-section').style.display = 'none';
+    var setupS = document.getElementById('rd-setup-section');
+    var docsS = document.getElementById('rd-docs-section');
+    if (setupS) setupS.style.display = 'none';
+    if (docsS) docsS.style.display = 'none';
     document.getElementById('rd-main-section').style.display = 'block';
     
     var nameEl = document.getElementById('rd-display-name');
@@ -2002,16 +2326,18 @@
 
     setPill(profile.status || 'offline');
     updateDriverVerificationStatusUI(profile.id);
+    updateDriverRealRatingUI(profile.id, profile);
     checkDriverBanStatus(profile);
     checkDriverBroadcast();
     startVerifPolling(profile.id);
+    if (typeof window.updateDriverIncentivesUI === 'function') window.updateDriverIncentivesUI();
 
-    // Accidental reload recovery (keep driver online without re-testing)
+    // Accidental reload recovery (only if KYC verified and not banned)
     var wasOnline = localStorage.getItem('rydealot_driver_online_state') === 'true';
     var lastOnlineTime = parseInt(localStorage.getItem('rydealot_driver_last_online_time') || '0', 10);
     var isWithinWindow = (Date.now() - lastOnlineTime) < (10 * 60 * 1000); // 10 mins
 
-    if (wasOnline && isWithinWindow && !state.isBanned) {
+    if (wasOnline && isWithinWindow && !state.isBanned && state.isKycVerified) {
       restoreDriverOnlineSilent();
     }
   }
@@ -2200,10 +2526,35 @@
   }
   window.uploadToCloudinary = uploadToCloudinary;
 
-  // Visual status indicators on file selection with real-time format validation (DL, RC, Aadhaar)
+  // In-app document image lightbox viewer (supports Cloudinary URLs & local base64 previews)
+  window.openDriverDocPreview = function(imgSrc, titleText) {
+    var modal = document.getElementById('rd-doc-lightbox-modal');
+    var imgEl = document.getElementById('rd-doc-lightbox-img');
+    var titleEl = document.getElementById('rd-doc-lightbox-title');
+    if (!modal || !imgEl || !imgSrc) return;
+    imgEl.src = imgSrc;
+    if (titleEl) titleEl.textContent = titleText || 'Document Preview';
+    modal.style.display = 'flex';
+  };
+  var docLightboxCloseBtn = document.getElementById('rd-doc-lightbox-close-btn');
+  var docLightboxModal = document.getElementById('rd-doc-lightbox-modal');
+  if (docLightboxCloseBtn && docLightboxModal) {
+    docLightboxCloseBtn.addEventListener('click', function() {
+      docLightboxModal.style.display = 'none';
+    });
+    docLightboxModal.addEventListener('click', function(e) {
+      if (e.target === docLightboxModal) docLightboxModal.style.display = 'none';
+    });
+  }
+
+  // Visual status & live thumbnail previews on file selection (DL, RC, Aadhaar)
+  var docLabelsMap = { dl: 'Driving License (DL)', rc: 'Vehicle Registration (RC)', aadhaar: 'Aadhaar Card' };
   ['dl', 'rc', 'aadhaar'].forEach(function(type) {
     var input = document.getElementById('rd-doc-' + type);
     var status = document.getElementById('rd-doc-' + type + '-status');
+    var prevImg = document.getElementById('rd-doc-' + type + '-preview-img');
+    var prevIcon = document.getElementById('rd-doc-' + type + '-preview-icon');
+    var viewBtn = document.getElementById('rd-doc-' + type + '-view-btn');
     if (input && status) {
       input.addEventListener('change', function() {
         if (input.files && input.files[0]) {
@@ -2223,15 +2574,95 @@
             return;
           }
           var mbSize = (f.size / (1024*1024)).toFixed(1);
-          status.textContent = '✅ ' + f.name + ' (' + mbSize + ' MB selected)';
+          status.textContent = '✅ Ready to save: ' + f.name + ' (' + mbSize + ' MB)';
           status.style.color = 'var(--green)';
+          try {
+            var reader = new FileReader();
+            reader.onload = function(ev) {
+              var dataUrl = ev.target && ev.target.result;
+              if (dataUrl) {
+                if (prevImg) { prevImg.src = dataUrl; prevImg.style.display = 'block'; }
+                if (prevIcon) prevIcon.style.display = 'none';
+                if (viewBtn) {
+                  viewBtn.style.display = 'inline-flex';
+                  viewBtn.onclick = function() { window.openDriverDocPreview(dataUrl, docLabelsMap[type]); };
+                }
+              }
+            };
+            reader.readAsDataURL(f);
+          } catch (rErr) {}
         }
       });
     }
   });
 
+  // Helper to upload & persist any newly chosen documents for targetRiderId
+  async function uploadAndSaveDriverDocuments(targetRiderId, btnEl) {
+    var dlInput = document.getElementById('rd-doc-dl');
+    var rcInput = document.getElementById('rd-doc-rc');
+    var aadhaarInput = document.getElementById('rd-doc-aadhaar');
+    var selfieFileEl = document.getElementById('rd-doc-selfie');
+    var selfieDataEl = document.getElementById('rd-doc-selfie-data');
+
+    var dlFile = dlInput && dlInput.files ? dlInput.files[0] : null;
+    var rcFile = rcInput && rcInput.files ? rcInput.files[0] : null;
+    var aadhaarFile = aadhaarInput && aadhaarInput.files ? aadhaarInput.files[0] : null;
+    var selfieFile = selfieFileEl && selfieFileEl.files ? selfieFileEl.files[0] : null;
+    var selfieData = selfieDataEl ? selfieDataEl.value : null;
+
+    var docsToSave = {};
+    var hasDocsToUpload = !!(dlFile || rcFile || aadhaarFile || selfieFile || selfieData);
+    if (!hasDocsToUpload) return 0;
+
+    if (btnEl) btnEl.textContent = '🔒 Uploading documents...';
+
+    if (dlFile) docsToSave.driving_license = await uploadToCloudinary(dlFile, 'rydealot/drivers/dl');
+    if (rcFile) docsToSave.vehicle_rc = await uploadToCloudinary(rcFile, 'rydealot/drivers/rc');
+    if (aadhaarFile) docsToSave.aadhaar = await uploadToCloudinary(aadhaarFile, 'rydealot/drivers/aadhaar');
+    if (selfieData) {
+      docsToSave.selfie = await uploadToCloudinary(selfieData, 'rydealot/drivers/selfies');
+    } else if (selfieFile) {
+      docsToSave.selfie = await uploadToCloudinary(selfieFile, 'rydealot/drivers/selfies');
+    }
+
+    var savedCount = Object.keys(docsToSave).length;
+    if (savedCount > 0 && targetRiderId) {
+      try {
+        var allDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}');
+        if (!allDocs[targetRiderId]) allDocs[targetRiderId] = {};
+        Object.keys(docsToSave).forEach(function(k) {
+          if (docsToSave[k]) allDocs[targetRiderId][k] = { url: docsToSave[k], status: 'pending', updated_at: new Date().toISOString() };
+        });
+        localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs));
+      } catch(quotaErr) {
+        console.warn('Local storage cache note:', quotaErr);
+      }
+
+      for (var docType in docsToSave) {
+        if (docsToSave[docType]) {
+          try {
+            await sbFetch('driver_documents?rider_id=eq.' + targetRiderId + '&doc_type=eq.' + docType, { method: 'DELETE' });
+            await sbFetch('driver_documents', {
+              method: 'POST',
+              body: { rider_id: targetRiderId, doc_type: docType, file_url: docsToSave[docType], status: 'pending' }
+            });
+          } catch(docErr) {
+            console.error('Document sync note for ' + docType + ':', docErr);
+          }
+        }
+      }
+
+      if (dlInput) dlInput.value = '';
+      if (rcInput) rcInput.value = '';
+      if (aadhaarInput) aadhaarInput.value = '';
+      if (selfieDataEl) selfieDataEl.value = '';
+      await updateDriverVerificationStatusUI(targetRiderId);
+    }
+    return savedCount;
+  }
+
   // ===================== 3D MULTI-POSE LIVE KYC LIVENESS REGISTRATION =====================
-  // Logic is now modularized in dedicated driver-kyc.js for clean separation and reliability
+  // Logic is modularized in dedicated driver-kyc.js for clean separation and reliability
 
   document.getElementById('rd-save-profile-btn').addEventListener('click', async function(){
     var name = document.getElementById('rd-rider-name').value.trim();
@@ -2246,29 +2677,26 @@
     var rawPhone = document.getElementById('rd-rider-phone').value.trim();
 
     if(!name || name.length < 2){
-      toast('Please enter your full name (minimum 2 letters)');
+      toast('Please enter your full name');
       return;
     }
     if(!vlabel || vlabel.length < 2){
-      toast('Please enter your vehicle model (e.g. Hero Splendor, Bajaj Auto)');
+      toast('Please enter your vehicle model');
       return;
     }
 
-    // Vehicle Plate Validation (Indian Registration Format: TS 03 AB 1234)
     var cleanPlate = plate.replace(/[^A-Z0-9]/ig, '');
     if (cleanPlate.length < 6 || cleanPlate.length > 13) {
-      toast('Please enter a valid vehicle plate number (e.g. TS 03 AB 4521)');
+      toast('Please enter a valid vehicle plate number');
       return;
     }
 
-    // Phone Number Validation (Indian 10-digit mobile starting with 6, 7, 8, 9)
     var cleanPhone = rawPhone.replace(/[\s\-\+\(\)]/g, '').replace(/^91/, '');
     if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
-      toast('Please enter a valid 10-digit Indian mobile number (e.g. 98765 43210)');
+      toast('Please enter a valid 10-digit mobile number');
       return;
     }
 
-    // Satisfy PostgreSQL check constraint (riders_vehicle_type_check: 'bike','auto','auto_share','car')
     var dbVehicleType = (vtype === 'bike_and_sage' || vtype === 'sage_only') ? 'bike' : vtype;
     var cleanLabel = vlabel.replace(/\s*\[(BIKE_AND_SAGE|SAGE_ONLY|BIKE_ONLY)\]/ig, '').trim();
     var dbLabel = cleanLabel;
@@ -2279,7 +2707,7 @@
     var payload = { name: name, vehicle_type: dbVehicleType, vehicle_label: dbLabel, plate: plate, phone: cleanPhone, status: 'offline' };
 
     var saveBtn = document.getElementById('rd-save-profile-btn');
-    if (saveBtn) { saveBtn.textContent = '⏳ Saving documents...'; saveBtn.disabled = true; }
+    if (saveBtn) { saveBtn.textContent = '⏳ Saving profile...'; saveBtn.disabled = true; }
 
     try{
       var result, row;
@@ -2301,85 +2729,80 @@
       localStorage.setItem('ridelot_rider_vtype', vtype);
       localStorage.setItem('ridelot_rider_vlabel', cleanLabel);
       localStorage.setItem('ridelot_rider_plate', plate);
-      localStorage.setItem('ridelot_rider_phone', phone);
+      localStorage.setItem('ridelot_rider_phone', cleanPhone);
 
-      // Process uploaded documents
-      var dlFile = document.getElementById('rd-doc-dl') ? document.getElementById('rd-doc-dl').files[0] : null;
-      var rcFile = document.getElementById('rd-doc-rc') ? document.getElementById('rd-doc-rc').files[0] : null;
-      var aadhaarFile = document.getElementById('rd-doc-aadhaar') ? document.getElementById('rd-doc-aadhaar').files[0] : null;
-      var selfieFile = document.getElementById('rd-doc-selfie') ? document.getElementById('rd-doc-selfie').files[0] : null;
-      var selfieData = document.getElementById('rd-doc-selfie-data') ? document.getElementById('rd-doc-selfie-data').value : null;
+      await uploadAndSaveDriverDocuments(targetRiderId, saveBtn);
 
-      var docsToSave = {};
-      var hasDocsToUpload = !!(dlFile || rcFile || aadhaarFile || selfieFile || selfieData);
-      if (hasDocsToUpload && saveBtn) {
-        saveBtn.textContent = '🔒 Saving documents securely...';
-      }
-
-      if (dlFile) docsToSave.driving_license = await uploadToCloudinary(dlFile, 'rydealot/drivers/dl');
-      if (rcFile) docsToSave.vehicle_rc = await uploadToCloudinary(rcFile, 'rydealot/drivers/rc');
-      if (aadhaarFile) docsToSave.aadhaar = await uploadToCloudinary(aadhaarFile, 'rydealot/drivers/aadhaar');
-      if (selfieData) {
-        docsToSave.selfie = await uploadToCloudinary(selfieData, 'rydealot/drivers/selfies');
-      } else if (selfieFile) {
-        docsToSave.selfie = await uploadToCloudinary(selfieFile, 'rydealot/drivers/selfies');
-      }
-
-
-      if (Object.keys(docsToSave).length > 0 && targetRiderId) {
-        try {
-          var allDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}');
-          if (!allDocs[targetRiderId]) allDocs[targetRiderId] = {};
-          Object.keys(docsToSave).forEach(function(k) {
-            if (docsToSave[k]) allDocs[targetRiderId][k] = { url: docsToSave[k], status: 'pending', updated_at: new Date().toISOString() };
-          });
-          localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs));
-        } catch(quotaErr) {
-          console.warn('Local storage cache note:', quotaErr);
-        }
-
-        // Sync directly to Supabase driver_documents table
-        for (var docType in docsToSave) {
-          if (docsToSave[docType]) {
-            try {
-              // 1. Delete previous doc of this type for this rider
-              await sbFetch('driver_documents?rider_id=eq.' + targetRiderId + '&doc_type=eq.' + docType, { method: 'DELETE' });
-              // 2. Insert fresh doc record
-              await sbFetch('driver_documents', {
-                method: 'POST',
-                body: { rider_id: targetRiderId, doc_type: docType, file_url: docsToSave[docType], status: 'pending' }
-              });
-            } catch(docErr) {
-              console.error('Supabase doc sync note for ' + docType + ':', docErr);
-            }
-          }
-        }
-      }
-
-      showMain(row || { id: targetRiderId, name: name, vehicle_label: vlabel, vehicle_type: vtype, plate: plate, phone: phone });
-      toast('✅ Profile & documents saved successfully!');
+      showMain(row || { id: targetRiderId, name: name, vehicle_label: vlabel, vehicle_type: vtype, plate: plate, phone: cleanPhone });
+      toast('✅ Profile saved successfully!');
     } catch(err){
       console.error(err);
       toast('Could not save profile: ' + (err.message || 'unknown error'));
     } finally {
-      if (saveBtn) { saveBtn.textContent = 'Save profile & documents'; saveBtn.disabled = false; }
+      if (saveBtn) { saveBtn.textContent = '💾 Save Profile'; saveBtn.disabled = false; }
     }
   });
+
+  // Dedicated Documents screen navigation & save handler
+  var docsReturnTarget = 'dashboard';
+  window.openDriverDocumentsSection = function(returnTo) {
+    docsReturnTarget = returnTo || (state.riderId || localStorage.getItem('ridelot_rider_id') ? 'dashboard' : 'setup');
+    var idsToHide = ['rd-main-section', 'rd-setup-section', 'rd-wallet-section', 'rd-history-section', 'rd-along-with-section', 'rd-tracking-section'];
+    idsToHide.forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    var docsS = document.getElementById('rd-docs-section');
+    if (docsS) {
+      docsS.style.display = 'flex';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    var id = state.riderId || localStorage.getItem('ridelot_rider_id');
+    if (id) updateDriverVerificationStatusUI(id);
+  };
+
+  var saveDocsBtn = document.getElementById('rd-save-docs-btn');
+  if (saveDocsBtn) {
+    saveDocsBtn.addEventListener('click', async function() {
+      var targetRiderId = state.riderId || localStorage.getItem('ridelot_rider_id');
+      if (!targetRiderId) {
+        toast('Please save your basic profile details first');
+        var docsS = document.getElementById('rd-docs-section');
+        var setupS = document.getElementById('rd-setup-section');
+        if (docsS) docsS.style.display = 'none';
+        if (setupS) setupS.style.display = 'flex';
+        return;
+      }
+
+      saveDocsBtn.disabled = true;
+      saveDocsBtn.textContent = '⏳ Saving documents...';
+      try {
+        var count = await uploadAndSaveDriverDocuments(targetRiderId, saveDocsBtn);
+        if (count === 0) {
+          toast('Select a document photo or take a live selfie first');
+        } else {
+          toast('✅ ' + count + ' document' + (count > 1 ? 's' : '') + ' saved successfully!');
+        }
+      } catch (err) {
+        console.error(err);
+        toast('Could not save documents: ' + (err.message || 'unknown error'));
+      } finally {
+        saveDocsBtn.disabled = false;
+        saveDocsBtn.textContent = '💾 Save Documents';
+      }
+    });
+  }
 
   var editProfileBtn = document.getElementById('rd-edit-profile-btn');
   if (editProfileBtn) {
     editProfileBtn.addEventListener('click', function(){
-      var mainS = document.getElementById('rd-main-section');
+      ['rd-main-section', 'rd-docs-section', 'rd-wallet-section', 'rd-history-section', 'rd-along-with-section', 'rd-tracking-section'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
       var setupS = document.getElementById('rd-setup-section');
-      var walletS = document.getElementById('rd-wallet-section');
-      var alongS = document.getElementById('rd-along-with-section');
-      var trackingS = document.getElementById('rd-tracking-section');
-      if (mainS) mainS.style.display = 'none';
-      if (walletS) walletS.style.display = 'none';
-      if (alongS) alongS.style.display = 'none';
-      if (trackingS) trackingS.style.display = 'none';
       if (setupS) {
-        setupS.style.display = 'block';
+        setupS.style.display = 'flex';
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
       applyDriverServiceRestrictionsUI();
@@ -2389,21 +2812,37 @@
   var verifUpdateBtn = document.getElementById('rd-verif-update-btn');
   if (verifUpdateBtn) {
     verifUpdateBtn.addEventListener('click', function(){
-      var mainS = document.getElementById('rd-main-section');
+      window.openDriverDocumentsSection('dashboard');
+    });
+  }
+
+  var openDocsBtn = document.getElementById('rd-open-docs-btn');
+  if (openDocsBtn) {
+    openDocsBtn.addEventListener('click', function(){
+      window.openDriverDocumentsSection('dashboard');
+    });
+  }
+
+  var setupOpenDocsBtn = document.getElementById('rd-setup-open-docs-btn');
+  if (setupOpenDocsBtn) {
+    setupOpenDocsBtn.addEventListener('click', function(){
+      window.openDriverDocumentsSection('setup');
+    });
+  }
+
+  var docsBackBtn = document.getElementById('rd-docs-back-btn');
+  if (docsBackBtn) {
+    docsBackBtn.addEventListener('click', function(){
+      var docsS = document.getElementById('rd-docs-section');
       var setupS = document.getElementById('rd-setup-section');
-      var walletS = document.getElementById('rd-wallet-section');
-      var alongS = document.getElementById('rd-along-with-section');
-      var trackingS = document.getElementById('rd-tracking-section');
-      if (mainS) mainS.style.display = 'none';
-      if (walletS) walletS.style.display = 'none';
-      if (alongS) alongS.style.display = 'none';
-      if (trackingS) trackingS.style.display = 'none';
-      if (setupS) {
-        setupS.style.display = 'block';
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+      var mainS = document.getElementById('rd-main-section');
+      if (docsS) docsS.style.display = 'none';
+      if (docsReturnTarget === 'setup' || !(state.riderId || localStorage.getItem('ridelot_rider_id'))) {
+        if (setupS) setupS.style.display = 'flex';
+      } else if (mainS) {
+        mainS.style.display = 'block';
       }
-      var id = state.riderId || localStorage.getItem('ridelot_rider_id');
-      if (id) updateDriverVerificationStatusUI(id);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
 
@@ -2411,8 +2850,10 @@
   if (setupBackBtn) {
     setupBackBtn.addEventListener('click', function(){
       var setupS = document.getElementById('rd-setup-section');
+      var docsS = document.getElementById('rd-docs-section');
       var mainS = document.getElementById('rd-main-section');
       if (setupS) setupS.style.display = 'none';
+      if (docsS) docsS.style.display = 'none';
       if (mainS) {
         mainS.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2483,8 +2924,8 @@
     // Last resort: IP-based location push for laptops (Single push on resolution, ZERO periodic timer writes)
     function useIpLocationForDriver() {
       document.getElementById('rd-display-location').textContent = 'Trying network location...';
-      fetch('https://ipapi.co/json/')
-        .then(function(r){ return r.json(); })
+      fetch('/api/geo/ip')
+        .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(d){
           if(d && d.latitude && d.longitude){
             var lat = d.latitude, lng = d.longitude;
@@ -2562,6 +3003,7 @@
         var heading = pos.coords.heading || 0;
         var speed = pos.coords.speed || 0;
         state.lat = lat; state.lng = lng; // Save driver position in memory
+        try { if (lat > 5 && lat < 40 && lng > 65 && lng < 100) localStorage.setItem('supermaps_last_location', JSON.stringify([lng, lat])); } catch(e){}
 
         var displayEl = document.getElementById('rd-display-location');
         if (displayEl) displayEl.textContent = 'Online: ' + lat.toFixed(4) + ', ' + lng.toFixed(4);
@@ -2681,6 +3123,13 @@
   var TOGGLE_COOLDOWN_MS = 3000; // 3 seconds cooldown between state transitions
 
   toggleBtn.addEventListener('click', async function(){
+    if (!state.online && !state.isKycVerified) {
+      toast('Complete & verify your KYC documents before going online');
+      if (typeof window.openDriverDocumentsSection === 'function') {
+        window.openDriverDocumentsSection('dashboard');
+      }
+      return;
+    }
     var now = Date.now();
     if (isTogglingOnline || (now - lastToggleTimestamp < TOGGLE_COOLDOWN_MS)) {
       toast('Please wait a moment before changing status...');
@@ -2787,8 +3236,7 @@
       lastToggleTimestamp = Date.now();
       setTimeout(function(){
         isTogglingOnline = false;
-        toggleBtn.disabled = false;
-        toggleBtn.style.opacity = '1';
+        updateOnlineButtonLockState();
       }, TOGGLE_COOLDOWN_MS);
     }
   });
@@ -2925,10 +3373,13 @@
       modeEl.style.color = isOnlinePaid ? '#4ade80' : '#facc15';
     }
 
-    // Check Driver Subscription Pass
+    // Check Pure SaaS mode & Driver Subscription Pass
     var passInfo = isDriverPassActive();
     if (commBadge) {
-      if (passInfo.active) {
+      if (!isDriverCommissionEnabled()) {
+        commBadge.textContent = '₹0 (Pure SaaS — 0% Commission 🎉)';
+        commBadge.style.color = '#4ade80';
+      } else if (passInfo.active) {
         commBadge.textContent = '₹0 (' + passInfo.plan.toUpperCase() + ' Pass Active 🎉)';
         commBadge.style.color = '#4ade80';
       } else {
@@ -3315,7 +3766,9 @@
   // Zero OpenStreetMap • Zero 3D Tilt • Zero D1 Database Writes
   // =========================================================================
   var SUPERMAPS_NAV_BASE = 'https://maps.rydealot.com';
-  var SUPERMAPS_PMTILES_URL = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/pmtiles/india.pmtiles';
+  var SUPERMAPS_PMTILES_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/supermaps/api/v1/pmtiles/india.pmtiles')
+    : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/pmtiles/india.pmtiles';
 
   function createRydealotTileLayer(options) {
     return L.tileLayer(SUPERMAPS_PMTILES_URL, options || {});
@@ -3526,7 +3979,9 @@
           window.incrementDailySprintCount();
         }
         var passInfo = isDriverPassActive();
-        if (passInfo.active) {
+        if (!isDriverCommissionEnabled()) {
+          toast('🎉 Pure SaaS Active: ₹0 commission deducted! Keep 100% of fare.');
+        } else if (passInfo.active) {
           toast('🎉 ' + passInfo.plan.toUpperCase() + ' Pass Active: ₹0 commission deducted!');
         } else {
           var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"perTrip":25}');
@@ -3861,8 +4316,8 @@
               var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
               var passInfo = isDriverPassActive();
               var commFee = 0;
-              if (passInfo.active) {
-                // Pass Active: 0% commission
+              if (!isDriverCommissionEnabled() || passInfo.active) {
+                // Pure SaaS or Pass Active: 0% commission
                 commFee = 0;
               } else {
                 var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"perTrip":25}');
@@ -4125,10 +4580,9 @@
           var lastOnlineTime = parseInt(localStorage.getItem('rydealot_driver_last_online_time') || '0', 10);
           var isRecent = (Date.now() - lastOnlineTime) < (10 * 60 * 1000); // 10 minutes
 
-          if (wasOnline && isRecent && !state.isBanned) {
+          if (wasOnline && isRecent && !state.isBanned && state.isKycVerified) {
             state.online = true;
-            toggleBtn.textContent = 'Go offline';
-            toggleBtn.className = 'btn btn-toggle-on';
+            updateOnlineButtonLockState();
             setPill('available');
             startSharingLocation();
             startPollingBookings();
@@ -4141,8 +4595,7 @@
             }
           } else {
             state.online = false;
-            toggleBtn.textContent = 'Go online';
-            toggleBtn.className = 'btn btn-toggle-off';
+            updateOnlineButtonLockState();
             setPill('offline');
             stopSharingLocation();
             stopPollingBookings();
@@ -4173,11 +4626,11 @@
 
 // ===================== USER APP (own IIFE, kept separate from rider app) =====================
 (function(){
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_URL = CLOUDFLARE_D1_WORKER;
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
-
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
 
   async function d1PostgrestCall(path, opts) {
     try {
@@ -4518,10 +4971,8 @@
     clearTimeout(dropPickerMoveTimer);
     var addrEl = document.getElementById('drop-picker-address-display');
     dropPickerMoveTimer = setTimeout(function() {
-      fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=18&addressdetails=1', {
-        headers: { 'Accept-Language': 'en', 'User-Agent': 'RydealotApp/1.0' }
-      })
-      .then(function(r){ return r.json(); })
+      fetch('/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng))
+      .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(data){
         if (data && data.display_name) {
           var addr = data.address || {};
@@ -4635,10 +5086,8 @@
 
     clearTimeout(reverseGeoTimer);
     reverseGeoTimer = setTimeout(function(){
-      fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=18&addressdetails=1', {
-        headers: { 'Accept-Language': 'en', 'User-Agent': 'RydealotApp/1.0' }
-      })
-      .then(function(r){ return r.json(); })
+      fetch('/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng))
+      .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(data){
         if (data && data.display_name) {
           var addr = data.address || {};
@@ -4697,8 +5146,11 @@
     var query = '?overview=' + overview + '&geometries=geojson' + (opts.steps ? '&steps=true' : '');
     var coords = pLng + ',' + pLat + ';' + dLng + ',' + dLat;
 
+    var supermapsBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+      ? (window.location.origin + '/api/supermaps')
+      : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
     var endpoints = [
-      'https://rydealot-supermaps-api.rydealotmaps.workers.dev/route/v1/' + profile + '/' + coords + query,
+      supermapsBase + '/route/v1/' + profile + '/' + coords + query,
       'https://routing.openstreetmap.de/routed-car/route/v1/driving/' + coords + query,
       'https://router.project-osrm.org/route/v1/driving/' + coords + query
     ];
@@ -4831,6 +5283,7 @@
       var watchId = navigator.geolocation.watchPosition(function(pos){
         state.lat = pos.coords.latitude;
         state.lng = pos.coords.longitude;
+        try { if (state.lat > 5 && state.lat < 40 && state.lng > 65 && state.lng < 100) localStorage.setItem('supermaps_last_location', JSON.stringify([state.lng, state.lat])); } catch(e){}
         navigator.geolocation.clearWatch(watchId);
         
         var pickupInput = document.getElementById('pickup-input');
@@ -4848,8 +5301,8 @@
         }
         if(err.code !== 1){
           document.getElementById('loc-status').textContent = 'Trying network location (IP-based)...';
-          fetch('https://ipapi.co/json/')
-            .then(function(r){ return r.json(); })
+          fetch('/api/geo/ip')
+            .then(function(r){ return r.ok ? r.json() : null; })
             .then(function(d){
               if(d && d.latitude && d.longitude){
                 state.lat = d.latitude;
@@ -4957,12 +5410,10 @@
           
           // Viewbox around user's GPS (approx 30km radius)
           var viewboxStr = (userLng - 0.3) + ',' + (userLat + 0.3) + ',' + (userLng + 0.3) + ',' + (userLat - 0.3);
-          var searchUrl = 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(rawQ + ', Telangana, India') + '&countrycodes=in&viewbox=' + viewboxStr + '&bounded=0&limit=6&addressdetails=1';
+          var searchUrl = '/api/geo/search?q=' + encodeURIComponent(rawQ + ', Telangana, India') + '&viewbox=' + encodeURIComponent(viewboxStr) + '&limit=6';
 
-          fetch(searchUrl, {
-            headers: { 'Accept-Language': 'en', 'User-Agent': 'RydealotApp/1.0' }
-          })
-          .then(function(r){ return r.json(); })
+          fetch(searchUrl)
+          .then(function(r){ return r.ok ? r.json() : []; })
           .then(function(results){
             if (!results.length) {
               dropdown.innerHTML = '<div class="ac-loading">No places found. Tap map above to set exact pin 📍</div>';
@@ -5021,6 +5472,7 @@
     setupAutocomplete('pickup-input', 'pickup-suggestions', function(lat, lng){
       state.lat = lat;
       state.lng = lng;
+      try { if (lat > 5 && lat < 40 && lng > 65 && lng < 100) localStorage.setItem('supermaps_last_location', JSON.stringify([lng, lat])); } catch(e){}
       updateSetupMapMarkers();
     });
 
@@ -5034,6 +5486,7 @@
           var lng = pos.coords.longitude;
           state.lat = lat;
           state.lng = lng;
+          try { if (lat > 5 && lat < 40 && lng > 65 && lng < 100) localStorage.setItem('supermaps_last_location', JSON.stringify([lng, lat])); } catch(e){}
           updateSetupMapMarkers();
           document.getElementById('pickup-input').value = 'Current Location (GPS)';
           toast('📍 Pickup set to Current Location (GPS)');
@@ -5289,13 +5742,7 @@
   }
   window.loadCustomerRides = loadCustomerRides;
 
-  var btnOpenMyRides = document.getElementById('btn-open-my-rides');
-  if (btnOpenMyRides) {
-    btnOpenMyRides.addEventListener('click', function(){
-      showScreen('screen-customer-rides');
-      loadCustomerRides();
-    });
-  }
+  // btn-open-my-rides navigates directly to unified orders.html (Rides, Sage, Along With, Goodz, Rentals, Escort)
 
   var btnProfViewRides = document.getElementById('btn-profile-view-rides');
   if (btnProfViewRides) {
@@ -5650,9 +6097,24 @@
     var expiryTime = expiryStr ? parseInt(expiryStr) : 0;
 
     if (plan === 'commission') {
+      var commModeOn = false;
+      try {
+        var svcCfgTimer = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+        commModeOn = svcCfgTimer.commission === true;
+      } catch (e) {}
+      if (!commModeOn) {
+        localStorage.removeItem('rydealot_driver_active_plan');
+        timerCard.style.display = 'none';
+        return;
+      }
+      var perTripRate = 25;
+      try {
+        var commCfgTimer = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
+        if (commCfgTimer && Number(commCfgTimer.perTrip) > 0) perTripRate = Number(commCfgTimer.perTrip);
+      } catch (e) {}
       timerCard.style.display = 'flex';
       titleEl.textContent = '🚗 Per-Ride Commission Mode';
-      countdownEl.textContent = 'Fixed ₹25 / Trip';
+      countdownEl.textContent = 'Fixed ₹' + perTripRate + ' / Trip';
       return;
     }
 
@@ -5699,23 +6161,33 @@
     return parseInt(localStorage.getItem(key) || '0', 10);
   }
 
+  function isDriverBonusesEnabled() {
+    try {
+      var cfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      return cfg.bonuses === true;
+    } catch(e) {
+      return false;
+    }
+  }
+
   function incrementDailySprintCount() {
     var riderId = localStorage.getItem('ridelot_rider_id') || 'driver';
     var key = 'rydealot_sprint_' + riderId + '_' + getTodayKey();
     var cur = getDailySprintCount() + 1;
     localStorage.setItem(key, cur);
 
-    // Check if 5 rides achieved
-    var bonusClaimedKey = 'rydealot_sprint_claimed_' + riderId + '_' + getTodayKey();
-    var alreadyClaimed = localStorage.getItem(bonusClaimedKey);
-    if (cur >= 5 && !alreadyClaimed) {
-      localStorage.setItem(bonusClaimedKey, 'true');
-      var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
-      var newBal = curBal + 15;
-      localStorage.setItem('rydealot_driver_wallet_balance', newBal);
-      var balEl = document.getElementById('rd-wallet-balance-display');
-      if (balEl) balEl.textContent = '₹' + newBal;
-      toast('🎉 5 Rides Sprint Complete! ₹15 bonus credited to your wallet! 💰');
+    if (isDriverBonusesEnabled()) {
+      var bonusClaimedKey = 'rydealot_sprint_claimed_' + riderId + '_' + getTodayKey();
+      var alreadyClaimed = localStorage.getItem(bonusClaimedKey);
+      if (cur >= 5 && !alreadyClaimed) {
+        localStorage.setItem(bonusClaimedKey, 'true');
+        var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
+        var newBal = curBal + 15;
+        localStorage.setItem('rydealot_driver_wallet_balance', newBal);
+        var balEl = document.getElementById('rd-wallet-balance-display');
+        if (balEl) balEl.textContent = '₹' + newBal;
+        toast('🎉 5 Rides Sprint Complete! ₹15 bonus credited to your wallet! 💰');
+      }
     }
     updateDriverIncentivesUI();
     return cur;
@@ -5723,32 +6195,60 @@
   window.incrementDailySprintCount = incrementDailySprintCount;
 
   function updateDriverIncentivesUI() {
+    var card = document.getElementById('rd-bonuses-card');
     var container = document.getElementById('rd-bonus-schemes-list');
     if (!container) return;
-    var sprintCount = getDailySprintCount();
-    var targetRides = 5;
-    var pct = Math.min(100, Math.round((sprintCount / targetRides) * 100));
-    var isDone = sprintCount >= targetRides;
 
-    container.innerHTML = 
-      '<div style="background:var(--card); padding:10px 12px; border-radius:10px; border:1.5px solid ' + (isDone ? '#10b981' : 'var(--border)') + '; display:flex; flex-direction:column; gap:6px;">' +
+    if (!isDriverBonusesEnabled()) {
+      if (card) card.style.display = 'none';
+      container.innerHTML = '';
+      return;
+    }
+
+    var schemes = [];
+    try {
+      var stored = JSON.parse(localStorage.getItem('rydealot_admin_bonuses') || '[]');
+      if (Array.isArray(stored) && stored.length > 0) {
+        schemes = stored.filter(function(s) { return s && s.status !== 'inactive'; });
+      }
+    } catch(e) {}
+
+    if (schemes.length === 0) {
+      schemes = [{ title: '5 Rides Daily Sprint', rides: 5, reward: 15 }];
+    }
+
+    if (card) card.style.display = 'block';
+    var sprintCount = getDailySprintCount();
+
+    container.innerHTML = schemes.map(function(s) {
+      var target = Math.max(1, parseInt(s.rides, 10) || 5);
+      var reward = parseInt(s.reward, 10) || 0;
+      var pct = Math.min(100, Math.round((sprintCount / target) * 100));
+      var isDone = sprintCount >= target;
+      return '<div style="background:var(--card); padding:10px 12px; border-radius:10px; border:1.5px solid ' + (isDone ? '#10b981' : 'var(--border)') + '; display:flex; flex-direction:column; gap:6px;">' +
         '<div style="display:flex; justify-content:space-between; align-items:center;">' +
-          '<span>🌟 <strong>5 Rides Daily Sprint:</strong></span>' +
-          '<span style="color:#1d9e75; font-weight:800;">+ ₹15 Bonus</span>' +
+          '<span>🌟 <strong>' + (s.title || 'Daily Sprint') + '</strong></span>' +
+          '<span style="color:#1d9e75; font-weight:800;">+ ₹' + reward + ' Bonus</span>' +
         '</div>' +
         '<div style="background:#e2e8f0; height:8px; border-radius:99px; overflow:hidden;">' +
           '<div style="background:linear-gradient(90deg, #10b981, #f59e0b); height:100%; width:' + pct + '%; transition:width 0.4s ease;"></div>' +
         '</div>' +
         '<div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-mute);">' +
-          '<span>' + (isDone ? '🎉 Target reached! ₹15 credited' : sprintCount + ' / 5 rides completed today') + '</span>' +
+          '<span>' + (isDone ? '🎉 Target reached! ₹' + reward + ' earned' : sprintCount + ' / ' + target + ' trips completed today') + '</span>' +
           '<span style="font-weight:800; color:' + (isDone ? '#10b981' : 'var(--text)') + ';">' + pct + '%</span>' +
         '</div>' +
-      '</div>' +
-      '<div style="display:flex; align-items:center; justify-content:space-between; background:var(--card); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">' +
-        '<span>🤝 <strong>Driver Buddy Referral:</strong> Invite a driver friend</span>' +
-        '<span style="color:var(--amber); font-weight:800;">+ ₹50 Wallet</span>' +
       '</div>';
+    }).join('');
   }
+  window.updateDriverIncentivesUI = updateDriverIncentivesUI;
+  window.addEventListener('storage', function(e) {
+    if (e.key === 'rydealot_services_config' || e.key === 'rydealot_admin_bonuses' || e.key === 'rydealot_comm_config') {
+      updateDriverIncentivesUI();
+      if (typeof window.updateDriverCommissionModeUI === 'function') {
+        window.updateDriverCommissionModeUI();
+      }
+    }
+  });
 
   var btnApplyPromo = document.getElementById('btn-apply-promo');
   if (btnApplyPromo) {
@@ -6139,10 +6639,12 @@
     rides: true,
     parcels: true,
     trucks: true,
-    rentals: false
+    rentals: false,
+    carpool: true
   };
 
   async function loadPlatformServicesConfig() {
+    var prevConfigStr = '';
     try {
       var saved = localStorage.getItem('rydealot_services_config');
       if (saved) {
@@ -6151,17 +6653,38 @@
         if (typeof parsed.parcels === 'boolean') PLATFORM_SERVICES.parcels = parsed.parcels;
         if (typeof parsed.trucks === 'boolean') PLATFORM_SERVICES.trucks = parsed.trucks;
         if (typeof parsed.rentals === 'boolean') PLATFORM_SERVICES.rentals = parsed.rentals;
+        if (typeof parsed.carpool === 'boolean') PLATFORM_SERVICES.carpool = parsed.carpool;
       }
+      prevConfigStr = JSON.stringify(PLATFORM_SERVICES);
+    } catch(e) {}
+
+    // Render cached/default service tabs immediately with zero network wait
+    applyServiceRestrictionsUI();
+
+    try {
       var rows = await sbFetch('platform_services?id=eq.default');
       if (rows && rows.length > 0) {
-        if (typeof rows[0].rides_enabled === 'boolean') PLATFORM_SERVICES.rides = rows[0].rides_enabled;
-        if (typeof rows[0].parcels_enabled === 'boolean') PLATFORM_SERVICES.parcels = rows[0].parcels_enabled;
-        if (typeof rows[0].trucks_enabled === 'boolean') PLATFORM_SERVICES.trucks = rows[0].trucks_enabled;
-        if (typeof rows[0].rentals_enabled === 'boolean') PLATFORM_SERVICES.rentals = rows[0].rentals_enabled;
-        localStorage.setItem('rydealot_services_config', JSON.stringify(PLATFORM_SERVICES));
+        var r = parsePlatformServiceRow(rows[0]);
+        var ridesVal = toServiceBool(r.rides_enabled);
+        var parcelsVal = toServiceBool(r.parcels_enabled);
+        var trucksVal = toServiceBool(r.trucks_enabled);
+        var rentalsVal = toServiceBool(r.rentals_enabled);
+        var goodzVal = toServiceBool(r.goodz_enabled);
+        var carpoolVal = toServiceBool(r.carpool_enabled);
+        if (typeof ridesVal === 'boolean') PLATFORM_SERVICES.rides = ridesVal;
+        if (typeof parcelsVal === 'boolean') PLATFORM_SERVICES.parcels = parcelsVal;
+        if (typeof trucksVal === 'boolean') PLATFORM_SERVICES.trucks = trucksVal;
+        if (typeof rentalsVal === 'boolean') PLATFORM_SERVICES.rentals = rentalsVal;
+        if (typeof goodzVal === 'boolean') PLATFORM_SERVICES.goodz = goodzVal;
+        if (typeof carpoolVal === 'boolean') PLATFORM_SERVICES.carpool = carpoolVal;
+        var existingCfg = {};
+        try { existingCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {}; } catch (e) {}
+        localStorage.setItem('rydealot_services_config', JSON.stringify(Object.assign({}, existingCfg, PLATFORM_SERVICES)));
+        if (JSON.stringify(PLATFORM_SERVICES) !== prevConfigStr) {
+          applyServiceRestrictionsUI();
+        }
       }
     } catch(e) {}
-    applyServiceRestrictionsUI();
   }
 
   window.openRidesComingSoonModal = function() {
@@ -6212,6 +6735,13 @@
       escortCard.style.display = isEscortEnabled ? 'block' : 'none';
     }
 
+    // Carpooling feature gatekeeping
+    var isCarpoolEnabled = (PLATFORM_SERVICES.carpool !== false);
+    var carpoolCard = document.getElementById('home-carpool-card');
+    if (carpoolCard) {
+      carpoolCard.style.display = isCarpoolEnabled ? 'flex' : 'none';
+    }
+
     // Rentals feature gatekeeping
     var isRentalsEnabled = (PLATFORM_SERVICES.rentals === true);
     var rentalsCard = document.getElementById('home-rentals-card');
@@ -6249,33 +6779,39 @@
           : 'Choose an express service below: 👇';
       }
 
-      // Update Header button from "📜 Rides" to "📦 Orders"
       if (headerRidesBtn) {
-        headerRidesBtn.innerHTML = '📦 Orders';
+        headerRidesBtn.textContent = '📦 Orders';
         headerRidesBtn.title = 'My Orders & Deliveries';
+        headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
       // Switcher bar when rides are paused:
       if (switcherBar) {
         var uaNav = navigator.userAgent || '';
         var isNativeShellNav = uaNav.indexOf('RydealotNative') !== -1 || uaNav.indexOf('; wv)') !== -1;
+        var tabStyleBase = 'flex:1; min-width:0; text-align:center; padding:6px 2px; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;';
+        var carpoolTabHtml = isCarpoolEnabled
+          ? '<a id="tab-link-carpool" href="carpool.html" style="' + tabStyleBase + ' background:transparent; color:#0F766E; font-weight:800;"><img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Carpool</span></a>'
+          : '';
         var rentalsTabHtml = isRentalsEnabled
-          ? '<a id="tab-link-rentals" href="rentals.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#059669; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🏖️</span> <span>Rentals</span></a>'
+          ? '<a id="tab-link-rentals" href="rentals.html" style="' + tabStyleBase + ' background:transparent; color:#059669; font-weight:800;"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
           : '';
         var driverTabHtml = isNativeShellNav
           ? ''
-          : '<a id="tab-link-driver" href="driver.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🛺</span> <span>Driver</span></a>';
+          : '<a id="tab-link-driver" href="driver.html" style="' + tabStyleBase + ' background:transparent; color:#64748B; font-weight:700;"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
         switcherBar.innerHTML =
-          '<a id="tab-link-sage" href="sage.html" style="flex:1; text-align:center; padding:7px 4px; background:#fff; color:#1E40AF; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>📦</span> <span>Sage</span>' +
+          '<a id="tab-link-sage" href="sage.html" style="' + tabStyleBase + ' background:#fff; color:#1E40AF; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,0.06);">' +
+            '<img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Sage</span>' +
           '</a>' +
-          '<a id="tab-link-along" href="alongwith.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>🚚</span> <span>Cargo</span>' +
+          carpoolTabHtml +
+          '<a id="tab-link-along" href="alongwith.html" style="' + tabStyleBase + ' background:transparent; color:#64748B; font-weight:700;">' +
+            '<img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Cargo</span>' +
           '</a>' +
           rentalsTabHtml +
           driverTabHtml +
-          '<button type="button" id="tab-link-rides" onclick="openRidesComingSoonModal()" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#94A3B8; font-weight:700; font-size:11px; border-radius:8px; border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>🛵</span> <span>Rides</span> <small style=\"font-size:8px; background:#FEF3C7; color:#B45309; padding:1px 4px; border-radius:4px; font-weight:800;\">Soon</small>' +
+          '<button type="button" id="tab-link-rides" onclick="openRidesComingSoonModal()" style="' + tabStyleBase + ' background:transparent; color:#94A3B8; font-weight:700; border:none; cursor:pointer;">' +
+            '<img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; opacity:0.75; flex-shrink:0;">' +
+            '<span style="display:inline-flex; align-items:center; gap:2px;">Rides <small style="font-size:7.5px; background:#FEF3C7; color:#B45309; padding:1px 3px; border-radius:4px; font-weight:800;">Soon</small></span>' +
           '</button>';
       }
     } else {
@@ -6286,6 +6822,8 @@
         mapContainer.style.display = 'block';
         if (state.destMap) {
           setTimeout(function() { state.destMap.invalidateSize(); }, 150);
+        } else if (typeof initSetupMap === 'function') {
+          setTimeout(function() { initSetupMap(); }, 100);
         }
       }
       if (namasteHero) namasteHero.style.display = 'none';
@@ -6306,26 +6844,38 @@
       }
 
       if (headerRidesBtn) {
-        headerRidesBtn.innerHTML = '📜 Rides';
-        headerRidesBtn.title = 'My Rides';
+        headerRidesBtn.textContent = '📦 Orders';
+        headerRidesBtn.title = 'My Orders & Rides';
+        headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
-      // Restore original switcher
+      // Restore active Rides switcher bar
       if (switcherBar) {
-        var rentalsTabHtml = isRentalsEnabled 
-          ? '<a id="tab-link-rentals" href="rentals.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#059669; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;"><span>🏖️</span> <span>Rentals</span></a>' 
+        var uaNavActive = navigator.userAgent || '';
+        var isNativeShellActive = uaNavActive.indexOf('RydealotNative') !== -1 || uaNavActive.indexOf('; wv)') !== -1;
+        var tabStyleActiveBase = 'flex:1; min-width:0; text-align:center; padding:6px 2px; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;';
+        var carpoolTabHtmlActive = isCarpoolEnabled
+          ? '<a id="tab-link-carpool" href="carpool.html" style="' + tabStyleActiveBase + ' background:transparent; color:#0F766E; font-weight:800;"><img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Carpool</span></a>'
           : '';
-        switcherBar.innerHTML = 
-          '<a id="tab-link-rides" href="index.html" style="flex:1; text-align:center; padding:7px 4px; background:#fff; color:#0F172A; font-weight:800; font-size:11.5px; border-radius:8px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>🛵</span> <span>Rides</span>' +
+        var rentalsTabHtmlActive = isRentalsEnabled
+          ? '<a id="tab-link-rentals" href="rentals.html" style="' + tabStyleActiveBase + ' background:transparent; color:#059669; font-weight:800;"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
+          : '';
+        var driverTabHtmlActive = isNativeShellActive
+          ? ''
+          : '<a id="tab-link-driver" href="driver.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
+        switcherBar.innerHTML =
+          '<a id="tab-link-rides" href="index.html" style="' + tabStyleActiveBase + ' background:#fff; color:#0F172A; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,0.06);">' +
+            '<img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Rides</span>' +
           '</a>' +
-          '<a id="tab-link-sage" href="sage.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>📦</span> <span>Sage</span>' +
+          carpoolTabHtmlActive +
+          '<a id="tab-link-sage" href="sage.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;">' +
+            '<img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Sage</span>' +
           '</a>' +
-          rentalsTabHtml +
-          '<a id="tab-link-driver" href="driver.html" style="flex:1; text-align:center; padding:7px 4px; background:transparent; color:#64748B; font-weight:700; font-size:11.5px; border-radius:8px; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px;">' +
-            '<span>🛺</span> <span>Driver</span>' +
-          '</a>';
+          '<a id="tab-link-along" href="alongwith.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;">' +
+            '<img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Cargo</span>' +
+          '</a>' +
+          rentalsTabHtmlActive +
+          driverTabHtmlActive;
       }
     }
 
@@ -6335,53 +6885,68 @@
     var drvSageTab = document.getElementById('rd-tab-sage');
     var drvVtypeSelect = document.getElementById('rd-rider-vtype');
     var drvNotice = document.getElementById('rd-rides-paused-profile-notice');
+    if (drvNotice && drvNotice.parentNode) drvNotice.parentNode.removeChild(drvNotice);
 
     if (!PLATFORM_SERVICES.rides) {
       if (drvPassengerTab) {
-        drvPassengerTab.style.opacity = '0.45';
-        drvPassengerTab.title = 'Passenger rides paused by admin';
+        drvPassengerTab.style.display = 'none';
       }
       if (drvPassengerPanel && drvSageTab) {
-        // Auto-switch to Sage Parcels
         drvSageTab.click();
       }
 
-      // Handle Edit Profile Vehicle Type dropdown
       if (drvVtypeSelect) {
         var bikeOption = drvVtypeSelect.querySelector('option[value="bike"]');
+        var bothOption = drvVtypeSelect.querySelector('option[value="bike_and_sage"]');
         if (bikeOption) {
           bikeOption.disabled = true;
-          bikeOption.textContent = '🛵 Bike Taxi (Paused by Admin)';
+          bikeOption.hidden = true;
         }
-        if (drvVtypeSelect.value === 'bike') {
+        if (bothOption) {
+          bothOption.disabled = true;
+          bothOption.hidden = true;
+        }
+        if (drvVtypeSelect.value === 'bike' || drvVtypeSelect.value === 'bike_and_sage') {
           drvVtypeSelect.value = 'sage_only';
           localStorage.setItem('ridelot_rider_vtype', 'sage_only');
-        }
-        if (!drvNotice && drvVtypeSelect.parentNode) {
-          drvNotice = document.createElement('div');
-          drvNotice.id = 'rd-rides-paused-profile-notice';
-          drvNotice.style.cssText = 'background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; padding:8px 12px; border-radius:10px; font-size:11px; font-weight:700; margin-top:6px; line-height:1.4;';
-          drvNotice.innerHTML = '⚠️ <b>Passenger Rides Paused:</b> Admin has temporarily paused passenger rides. Auto-switched to <b>Sage Parcels</b> so you can receive active delivery orders!';
-          drvVtypeSelect.parentNode.appendChild(drvNotice);
-        } else if (drvNotice) {
-          drvNotice.style.display = 'block';
         }
       }
     } else {
       if (drvPassengerTab) {
+        drvPassengerTab.style.display = '';
         drvPassengerTab.style.opacity = '1';
         drvPassengerTab.title = '';
       }
       if (drvVtypeSelect) {
         var bikeOption = drvVtypeSelect.querySelector('option[value="bike"]');
+        var bothOption = drvVtypeSelect.querySelector('option[value="bike_and_sage"]');
         if (bikeOption) {
           bikeOption.disabled = false;
-          bikeOption.textContent = '🛵 Bike Taxi Only (Passengers Only)';
+          bikeOption.hidden = false;
+          bikeOption.textContent = '🛵 Bike Taxi';
         }
-        if (drvNotice) drvNotice.style.display = 'none';
+        if (bothOption) {
+          bothOption.disabled = false;
+          bothOption.hidden = false;
+          bothOption.textContent = '🛵📦 Bike Taxi + Sage Parcels';
+        }
       }
     }
   }
+
+  window.addEventListener('storage', function(e) {
+    if (e.key === 'rydealot_services_config' && e.newValue) {
+      try {
+        var updated = JSON.parse(e.newValue);
+        if (typeof updated.rides === 'boolean') PLATFORM_SERVICES.rides = updated.rides;
+        if (typeof updated.parcels === 'boolean') PLATFORM_SERVICES.parcels = updated.parcels;
+        if (typeof updated.trucks === 'boolean') PLATFORM_SERVICES.trucks = updated.trucks;
+        if (typeof updated.rentals === 'boolean') PLATFORM_SERVICES.rentals = updated.rentals;
+        if (typeof updated.carpool === 'boolean') PLATFORM_SERVICES.carpool = updated.carpool;
+        applyServiceRestrictionsUI();
+      } catch (err) {}
+    }
+  });
 
   // ===== DYNAMIC ADMIN FARE ENGINE =====
   var FARE_CONFIG = {
@@ -6422,7 +6987,6 @@
     } catch(e){
       console.log('Fare config sync note:', e.message);
     }
-    loadPlatformServicesConfig();
   }
 
   function getEstimatedTripDistanceKm(){
@@ -7644,6 +8208,7 @@
   if(document.getElementById('rt-icon-auto_share')) document.getElementById('rt-icon-auto_share').innerHTML = vehicleIconSvg('auto_share', '#16181c');
   if(document.getElementById('rt-icon-car')) document.getElementById('rt-icon-car').innerHTML = vehicleIconSvg('car', '#16181c');
 
+  loadPlatformServicesConfig();
   loadFareConfig();
 
   // ===== AUTOMATIC ACTIVE RIDE RESTORATION ON REFRESH =====
@@ -7887,7 +8452,14 @@
 // ===================== PWA Installation & Service Worker Registration =====================
 (function() {
   if ('serviceWorker' in navigator) {
+    var _isPreviewHost = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) || /^ais-(dev|pre)-/i.test(window.location.hostname);
     window.addEventListener('load', function() {
+      if (_isPreviewHost) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          regs.forEach(function(r) { r.unregister().catch(function(){}); });
+        }).catch(function(){});
+        return;
+      }
       navigator.serviceWorker.register('./sw.js').then(function(reg) {
         console.log('ServiceWorker registration successful with scope: ', reg.scope);
       }).catch(function(err) {

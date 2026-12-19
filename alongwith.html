@@ -13,14 +13,23 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@600;700&display=swap" rel="stylesheet">
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-  <!-- Instant Offline Guard: Prevents page flash when offline -->
+  <!-- Instant Offline & Service Toggle Guard: Prevents flash when offline or when Goodz is paused -->
   <script>
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       document.documentElement.classList.add('app-is-offline');
     }
+    try {
+      var _awSvc = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      if (_awSvc && _awSvc.goodz === false) {
+        document.documentElement.classList.add('goodz-disabled');
+      }
+    } catch (e) {}
   </script>
   <style>
     html.app-is-offline body > *:not(#rydealot-offline-overlay) {
+      display: none !important;
+    }
+    html.goodz-disabled #alongwith-goodz-card {
       display: none !important;
     }
   </style>
@@ -101,30 +110,32 @@
 
     /* Mode Switcher Tabs */
     .mode-switch-bar {
-      display: flex;
-      padding: 10px 16px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 10px 12px;
       background: #F8FAFC;
-      gap: 8px;
+      gap: 6px;
       border-bottom: 1px solid var(--card-border);
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
+      overflow: hidden;
     }
     .mode-tab {
-      flex: 1;
-      padding: 10px 12px;
-      font-size: 12px;
+      padding: 8px 4px;
+      font-size: 11px;
       font-weight: 700;
       border: 1.5px solid var(--card-border);
       background: #FFFFFF;
       color: var(--text-muted);
-      border-radius: 12px;
+      border-radius: 11px;
       cursor: pointer;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 3px;
       transition: all 0.2s;
       white-space: nowrap;
+      text-align: center;
+      min-width: 0;
       box-shadow: 0 1px 3px rgba(0,0,0,0.03);
     }
     .mode-tab:hover {
@@ -525,20 +536,19 @@
       <img src="assets/mascot-moving.png" alt="Rydo Freight" style="width:42px; height:auto; object-fit:contain; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.15));" title="Rydo — Along With Mascot">
     </div>
     <div style="display:flex; align-items:center; gap:8px;">
-      <a href="login.html?redirect=alongwith.html" class="back-to-rides-btn" style="color:#D97706; font-weight:800;">🔐 Login</a>
-      <button id="header-profile-btn" onclick="openUnifiedProfileModal()" style="background:#F8FAFC; border:1.5px solid var(--card-border); color:#0F172A; border-radius:99px; padding:6px 14px; font-size:11.5px; font-weight:800; display:flex; align-items:center; gap:5px; cursor:pointer;">
+      <button id="header-profile-btn" onclick="switchMode('profile')" style="background:#F8FAFC; border:1.5px solid var(--card-border); color:#0F172A; border-radius:99px; padding:6px 14px; font-size:11.5px; font-weight:800; display:flex; align-items:center; gap:5px; cursor:pointer;">
         👤 <span id="header-profile-name">Profile</span>
       </button>
-      <a href="index.html" class="back-to-rides-btn">← Rides</a>
+      <a href="index.html" class="back-to-rides-btn">← Home</a>
     </div>
   </div>
 
-  <!-- Mode Switcher (4 Clean Pillars) -->
+  <!-- Mode Switcher (4 Clean Pillars — Zero Scroll) -->
   <div class="mode-switch-bar">
-    <button class="mode-tab active" id="tab-sender" onclick="switchMode('sender')">📦 Send Cargo</button>
-    <button class="mode-tab" id="tab-driver" onclick="switchMode('driver')">🚚 Post Trip</button>
-    <button class="mode-tab" id="tab-warehouse" onclick="switchMode('warehouse')">🏬 Warehouse</button>
-    <button class="mode-tab" id="tab-profile" onclick="switchMode('profile')">👤 Profile & Orders</button>
+    <button class="mode-tab active" id="tab-sender" onclick="switchMode('sender')"><span style="font-size:15px;">📦</span><span>Send Cargo</span></button>
+    <button class="mode-tab" id="tab-shipments" onclick="switchMode('shipments')"><span style="font-size:15px;">📋</span><span>Shipments</span></button>
+    <button class="mode-tab" id="tab-driver" onclick="switchMode('driver')"><span style="font-size:15px;">🚚</span><span>Post Trip</span></button>
+    <button class="mode-tab" id="tab-warehouse" onclick="switchMode('warehouse')"><span style="font-size:15px;">🏬</span><span>Warehouse</span></button>
   </div>
 
   <!-- Live Admin Broadcast Announcement Banner -->
@@ -553,8 +563,8 @@
   <!-- ==================== SENDER VIEW (Shopkeepers / Cargo Booking / Truck Parking Lot) ==================== -->
   <div class="content-view active" id="view-sender">
     
-    <!-- Along With Goodz: Native Light Intercity Action Button -->
-    <a href="goodz.html" class="goodz-action-btn" style="text-decoration:none; display:flex; align-items:center; justify-content:space-between; background:#FFFFFF; border:1.5px solid #FDE68A; border-radius:16px; padding:12px 14px; margin-bottom:14px; box-shadow:0 2px 10px rgba(245,158,11,0.08); transition:all 0.15s ease;">
+    <!-- Along With Goodz: Native Light Intercity Action Button (Controlled by Admin Goodz Toggle) -->
+    <a href="goodz.html" id="alongwith-goodz-card" class="goodz-action-btn" style="text-decoration:none; display:flex; align-items:center; justify-content:space-between; background:#FFFFFF; border:1.5px solid #FDE68A; border-radius:16px; padding:12px 14px; margin-bottom:14px; box-shadow:0 2px 10px rgba(245,158,11,0.08); transition:all 0.15s ease;">
       <div style="display:flex; align-items:center; gap:12px;">
         <img src="assets/goodz-z-icon.png" alt="Along With Goodz Logo" style="width:38px; height:38px; border-radius:10px; object-fit:contain; border:1.5px solid #FDE68A; background:#FFFBEB; flex-shrink:0;">
         <div>
@@ -563,7 +573,7 @@
             <span style="font-size:9.5px; font-weight:800; background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; padding:2px 7px; border-radius:99px; text-transform:uppercase; letter-spacing:0.4px;">⚡ Intercity Relay</span>
           </div>
           <div style="font-size:11.5px; font-weight:600; color:#64748B; margin-top:2px;">
-            Warangal ⇄ Hyderabad parcel bus relay • From ₹349
+            Fast intercity parcel &amp; goods relay • From ₹349
           </div>
         </div>
       </div>
@@ -675,26 +685,29 @@
       <span id="trips-count-badge" style="font-size: 11px; color: #4ade80; font-weight: 700;">Loading...</span>
     </div>
     <div id="sender-trips-list"></div>
+  </div>
 
-    <!-- Customer Active Cargo Bookings / Tracking & History Section -->
-    <div style="margin-top: 28px; border-top: 1.5px solid var(--card-border); padding-top: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <h3 style="font-size: 13px; font-weight: 800; text-transform: uppercase; color: #0F172A; letter-spacing: 0.5px;">📦 My Cargo Shipments</h3>
-        <div style="display:flex; gap:4px; background:#F1F5F9; padding:3px; border-radius:8px; border:1px solid var(--card-border);">
-          <button id="sender-toggle-active" onclick="setSenderBookingTab('active')" style="background:var(--accent); color:#0F172A; font-weight:900; border:none; padding:4px 10px; border-radius:6px; font-size:11px; cursor:pointer;">Live Active</button>
-          <button id="sender-toggle-history" onclick="setSenderBookingTab('history')" style="background:none; color:var(--text-muted); border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">📜 History</button>
-        </div>
+  <!-- ==================== MY CARGO SHIPMENTS VIEW (Dedicated Tracking & History Page) ==================== -->
+  <div class="content-view" id="view-shipments">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+      <div>
+        <h3 style="font-size: 15px; font-weight: 900; color: #0F172A; margin: 0;">📦 My Cargo Shipments</h3>
+        <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">Track live intercity deliveries &amp; past orders</div>
       </div>
-
-      <!-- Quick Phone Filter Bar -->
-      <div style="display: flex; gap: 8px; margin-bottom: 12px; background: #F8FAFC; padding: 8px; border-radius: 12px; border: 1.5px solid var(--card-border); align-items:center;">
-        <input type="tel" id="track-phone-input" class="form-input" placeholder="📱 Enter phone to track any shipment" style="margin-bottom:0; font-size:12px; padding:8px 12px; flex:1;">
-        <button type="button" onclick="clearTrackPhone()" style="background:#FFFFFF; border:1px solid var(--card-border); color:var(--text-muted); padding:8px 10px; border-radius:8px; font-size:11px; cursor:pointer;" title="Clear">✕</button>
-        <button type="button" class="btn-action" style="width:auto; padding:8px 14px; font-size:11.5px; margin:0;" onclick="saveAndTrackPhone()">🔍 Track</button>
+      <div style="display:flex; gap:4px; background:#F1F5F9; padding:3px; border-radius:8px; border:1px solid var(--card-border);">
+        <button id="sender-toggle-active" onclick="setSenderBookingTab('active')" style="background:var(--accent); color:#0F172A; font-weight:900; border:none; padding:5px 10px; border-radius:6px; font-size:11px; cursor:pointer;">Live Active</button>
+        <button id="sender-toggle-history" onclick="setSenderBookingTab('history')" style="background:none; color:var(--text-muted); border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">📜 History</button>
       </div>
-
-      <div id="sender-bookings-list"></div>
     </div>
+
+    <!-- Quick Phone Filter Bar -->
+    <div style="display: flex; gap: 8px; margin-bottom: 14px; background: #F8FAFC; padding: 8px; border-radius: 12px; border: 1.5px solid var(--card-border); align-items:center;">
+      <input type="tel" id="track-phone-input" class="form-input" placeholder="📱 Enter phone to track any shipment" style="margin-bottom:0; font-size:12px; padding:8px 12px; flex:1;">
+      <button type="button" onclick="clearTrackPhone()" style="background:#FFFFFF; border:1px solid var(--card-border); color:var(--text-muted); padding:8px 10px; border-radius:8px; font-size:11px; cursor:pointer;" title="Clear">✕</button>
+      <button type="button" class="btn-action" style="width:auto; padding:8px 14px; font-size:11.5px; margin:0;" onclick="saveAndTrackPhone()">🔍 Track</button>
+    </div>
+
+    <div id="sender-bookings-list"></div>
   </div>
 
   <!-- ==================== DRIVER VIEW (Truck Drivers Posting Trips) ==================== -->
@@ -1487,7 +1500,9 @@
 <script src="geofence.js"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND
-  var SUPABASE_URL = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var SUPABASE_ANON_KEY = 'rydealot_d1_edge_key';
 
   // 8 Slot Coordinates for the Visual Parking Lot SVG (Two facing rows across center lane)
@@ -1540,21 +1555,35 @@
   function switchMode(mode) {
     document.querySelectorAll('.mode-tab').forEach(function(el) { el.classList.remove('active'); });
     document.querySelectorAll('.content-view').forEach(function(el) { el.classList.remove('active'); });
-    
+    var headerProfBtn = document.getElementById('header-profile-btn');
+    if (headerProfBtn) {
+      headerProfBtn.style.background = mode === 'profile' ? 'var(--accent)' : '#F8FAFC';
+      headerProfBtn.style.borderColor = mode === 'profile' ? 'var(--accent)' : 'var(--card-border)';
+    }
+
     if (mode === 'sender') {
-      document.getElementById('tab-sender').classList.add('active');
+      var tabSender = document.getElementById('tab-sender');
+      if (tabSender) tabSender.classList.add('active');
       document.getElementById('view-sender').classList.add('active');
       loadParkingLotTrips();
+    } else if (mode === 'shipments') {
+      var tabShipments = document.getElementById('tab-shipments');
+      if (tabShipments) tabShipments.classList.add('active');
+      document.getElementById('view-shipments').classList.add('active');
+      loadMySenderBookings();
     } else if (mode === 'driver') {
-      document.getElementById('tab-driver').classList.add('active');
+      var tabDriver = document.getElementById('tab-driver');
+      if (tabDriver) tabDriver.classList.add('active');
       document.getElementById('view-driver').classList.add('active');
       loadMyDriverTrips();
     } else if (mode === 'warehouse') {
-      document.getElementById('tab-warehouse').classList.add('active');
+      var tabWarehouse = document.getElementById('tab-warehouse');
+      if (tabWarehouse) tabWarehouse.classList.add('active');
       document.getElementById('view-warehouse').classList.add('active');
       loadWarehousePackages();
     } else if (mode === 'profile') {
-      document.getElementById('tab-profile').classList.add('active');
+      var tabProfile = document.getElementById('tab-profile');
+      if (tabProfile) tabProfile.classList.add('active');
       document.getElementById('view-profile').classList.add('active');
       loadAlongWithProfileView();
     }
@@ -3952,24 +3981,82 @@
   }
 
   // Initialize after all definitions are ready
+  function applyGoodzVisibility(isEnabled) {
+    var card = document.getElementById('alongwith-goodz-card');
+    if (document.documentElement) {
+      document.documentElement.classList.toggle('goodz-disabled', isEnabled === false);
+    }
+    if (card) {
+      card.style.display = isEnabled === false ? 'none' : 'flex';
+    }
+  }
+
+  function syncGoodzServiceToggle() {
+    try {
+      var cached = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      if (cached && typeof cached.goodz === 'boolean') {
+        applyGoodzVisibility(cached.goodz);
+      }
+    } catch (e) {}
+
+    sbRequest('GET', 'platform_services?id=eq.default').then(function(rows) {
+      if (!rows || !rows.length) return;
+      var r = Object.assign({}, rows[0]);
+      if (rows[0].json_data) {
+        try {
+          var extra = typeof rows[0].json_data === 'string' ? JSON.parse(rows[0].json_data) : rows[0].json_data;
+          if (extra && typeof extra === 'object') r = Object.assign({}, r, extra);
+        } catch (e) {}
+      }
+      var gVal = r.goodz_enabled;
+      var enabled = (gVal === false || gVal === 0 || gVal === '0' || gVal === 'false') ? false
+        : (gVal === true || gVal === 1 || gVal === '1' || gVal === 'true') ? true : undefined;
+      if (typeof enabled === 'boolean') {
+        applyGoodzVisibility(enabled);
+        try {
+          var prev = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {};
+          prev.goodz = enabled;
+          localStorage.setItem('rydealot_services_config', JSON.stringify(prev));
+        } catch (e) {}
+      }
+    }).catch(function() {});
+  }
+
+  window.addEventListener('storage', function(e) {
+    if (e.key === 'rydealot_services_config' && e.newValue) {
+      try {
+        var updated = JSON.parse(e.newValue);
+        if (typeof updated.goodz === 'boolean') applyGoodzVisibility(updated.goodz);
+      } catch (err) {}
+    }
+  });
+
   initDates();
   initUnifiedProfile();
+  syncGoodzServiceToggle();
   loadMySenderBookings();
   loadWarehousePackages();
   checkAlongWithBroadcast();
-  
+
+  try {
+    var initTab = new URLSearchParams(window.location.search).get('tab');
+    if (initTab && ['sender', 'shipments', 'driver', 'warehouse', 'profile'].indexOf(initTab) !== -1) {
+      switchMode(initTab);
+    }
+  } catch (e) {}
+
   // Smart Active-View Polling (Only refresh what the user is currently viewing & pause when tab is hidden)
   setInterval(function() {
     if (document.hidden) return; // Pause network activity when user switches tabs
 
     checkAlongWithBroadcast();
 
-    var senderView = document.getElementById('view-sender');
+    var shipmentsView = document.getElementById('view-shipments');
     var driverView = document.getElementById('view-driver');
     var warehouseView = document.getElementById('view-warehouse');
     var profileView = document.getElementById('view-profile');
 
-    if (senderView && senderView.classList.contains('active')) {
+    if (shipmentsView && shipmentsView.classList.contains('active')) {
       var trackInput = document.getElementById('track-phone-input');
       var savedPhone = '';
       try { savedPhone = localStorage.getItem('rydealot_sender_phone') || ''; } catch(e) {}

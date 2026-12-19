@@ -5,27 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Rydealot Supermaps — The Map That Never Dies in Signal Dead Zones</title>
   
-  <!-- Modern & Fast Web Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  
-  <!-- MapLibre GL JS & PMTiles Vector Engine (60 FPS WebGL) -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-  <script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
+  <!-- Offline-Ready Local Typography Fallbacks -->
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    code, pre, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  </style>
+
+  <!-- MapLibre GL JS & PMTiles Vector Engine (Vendored Locally • Zero External CDN) -->
+  <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/basemaps.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/three.module.js",
+      "three/addons/": "/vendor/three/"
+    }
+  }
+  </script>
 
   <!-- PWA Manifest & App Stylesheet -->
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=4.5">
+  <link rel="stylesheet" href="style.css?v=4.7">
   <meta name="theme-color" content="#0a0b0e">
 
   <!-- iOS Add to Home Screen -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Supermaps">
-  <link rel="apple-touch-icon" href="https://www.rydealot.com/images/logo.png">
+  <link rel="apple-touch-icon" href="../logo.png">
 
   <!-- Android / MS Edge Add to Home Screen -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -58,12 +67,23 @@
 
   <!-- Top Floating Header & Search -->
   <header class="top-header">
-    <div class="search-bar-card" id="search-bar-box">
-      <div class="brand-badge">SUPERMAPS</div>
-      <input type="text" id="search-input" class="search-input" placeholder="Search village, city, address, shops..." autocomplete="off" oninput="handlePlaceInput(event, 'search')">
-      <button class="search-action-btn" id="btn-open-directions" onclick="toggleDirectionsMode(true)" title="Get Directions">Directions</button>
-      <button class="search-action-btn icon-only" id="btn-clear-search" onclick="clearSearchInput()" title="Clear">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 1L13 13M13 1L1 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <div class="search-bar-card" id="search-bar-box" role="search">
+      <div class="search-brand-icon" aria-label="Rydealot Supermaps" title="Rydealot Supermaps">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#f59e0b"/>
+          <circle cx="12" cy="9" r="2.7" fill="#0a0b0e"/>
+        </svg>
+      </div>
+      <input type="search" id="search-input" class="search-input" placeholder="Search here" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search places, villages, cities, or shops" oninput="handlePlaceInput(event, 'search')" onkeydown="handleSearchKeydown(event)" onfocus="handleSearchInputFocus()">
+      <button type="button" class="search-clear-btn" id="btn-clear-search" onclick="clearSearchInput()" title="Clear search" aria-label="Clear search" style="display:none;">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span class="search-bar-divider" aria-hidden="true"></span>
+      <button type="button" class="search-dir-btn" id="btn-open-directions" onclick="openDirectionsFromSearchBar()" title="Directions" aria-label="Get Directions">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2.2L21.8 12 12 21.8 2.2 12 12 2.2z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M9 14.5v-3a1.5 1.5 0 0 1 1.5-1.5h4.2M12.8 7.8L15.2 10l-2.4 2.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
       </button>
     </div>
 
@@ -131,14 +151,13 @@
     <!-- Search Autocomplete Dropdown -->
     <div class="search-dropdown" id="search-dropdown"></div>
 
-    <!-- Category Filter Chips -->
+    <!-- Quick Navigation & Filter Chips -->
     <div class="chips-carousel">
-      <button class="chip-btn active" onclick="setCategoryFilter('all', this)">All Places</button>
-      <button class="chip-btn" onclick="setCategoryFilter('food', this)">Biryani &amp; Food</button>
-      <button class="chip-btn" onclick="setCategoryFilter('tea', this)">Irani Chai</button>
+      <a href="../index.html" class="chip-btn" style="text-decoration:none;" title="Return to Rydealot Home">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+        <span>Home</span>
+      </a>
       <button class="chip-btn" onclick="setCategoryFilter('auto', this)">Auto Stands</button>
-      <button class="chip-btn" onclick="setCategoryFilter('fuel', this)">Fuel &amp; EV</button>
-      <button class="chip-btn" onclick="setCategoryFilter('station', this)">Metro &amp; Trains</button>
     </div>
   </header>
 
@@ -197,7 +216,7 @@
         <line x1="12" y1="20" x2="12.01" y2="20"></line>
       </svg>
     </button>
-    <button class="dock-btn" onclick="openThemePicker()" title="Map Themes (Gold, Night, Neon, Chai, Heritage)">
+    <button class="dock-btn" onclick="openThemePicker()" title="Map Theme (Dark / Light)">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
         <polyline points="2 17 12 22 22 17"></polyline>
@@ -244,17 +263,17 @@
 
       <div class="theme-cards-grid">
 
-        <!-- Rydealot Gold -->
-        <div class="theme-card" data-theme="gold" onclick="setMapTheme('gold')">
+        <!-- Supermaps Dark (Default) -->
+        <div class="theme-card" data-theme="dark" onclick="setMapTheme('dark')">
           <div class="theme-preview-strip">
-            <div style="flex:2; background:#0a0a0a;"></div>
+            <div style="flex:2; background:#131720;"></div>
             <div style="flex:1; background:#f59e0b;"></div>
-            <div style="flex:1; background:#d97706;"></div>
-            <div style="flex:0.5; background:#1a1400;"></div>
+            <div style="flex:1; background:#3b4b63;"></div>
+            <div style="flex:0.8; background:#0c2238;"></div>
           </div>
           <div class="theme-card-body">
-            <div class="theme-card-name">Rydealot Gold</div>
-            <div class="theme-card-desc">Signature black &amp; gold. Your brand.</div>
+            <div class="theme-card-name">Dark Mode</div>
+            <div class="theme-card-desc">Crisp midnight slate, rich roads &amp; high-contrast night navigation.</div>
             <div class="theme-card-badge default-badge">DEFAULT</div>
           </div>
           <div class="theme-check">
@@ -262,72 +281,18 @@
           </div>
         </div>
 
-        <!-- Auto Night -->
-        <div class="theme-card" data-theme="autonight" onclick="setMapTheme('autonight')">
+        <!-- Supermaps Light -->
+        <div class="theme-card" data-theme="light" onclick="setMapTheme('light')">
           <div class="theme-preview-strip">
-            <div style="flex:2; background:#000000;"></div>
-            <div style="flex:1; background:#fbbf24;"></div>
-            <div style="flex:1; background:#f97316;"></div>
-            <div style="flex:0.5; background:#1c0800;"></div>
+            <div style="flex:2; background:#f4f5f7;"></div>
+            <div style="flex:1; background:#f59e0b;"></div>
+            <div style="flex:1; background:#ffffff;"></div>
+            <div style="flex:0.8; background:#a8d5f2;"></div>
           </div>
           <div class="theme-card-body">
-            <div class="theme-card-name">Auto Night</div>
-            <div class="theme-card-desc">Max contrast for night riding.</div>
-            <div class="theme-card-badge rider-badge">RIDER MODE</div>
-          </div>
-          <div class="theme-check">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7L6 11L12 3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-        </div>
-
-        <!-- Neon Bazaar -->
-        <div class="theme-card" data-theme="neon" onclick="setMapTheme('neon')">
-          <div class="theme-preview-strip">
-            <div style="flex:2; background:#000000;"></div>
-            <div style="flex:1; background:#ec4899;"></div>
-            <div style="flex:1; background:#a855f7;"></div>
-            <div style="flex:0.5; background:#0a001a;"></div>
-          </div>
-          <div class="theme-card-body">
-            <div class="theme-card-name">Neon Bazaar</div>
-            <div class="theme-card-desc">Electric pink &amp; purple. Night market.</div>
-            <div class="theme-card-badge festival-badge">FESTIVAL</div>
-          </div>
-          <div class="theme-check">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7L6 11L12 3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-        </div>
-
-        <!-- Chai Tapri -->
-        <div class="theme-card" data-theme="chai" onclick="setMapTheme('chai')">
-          <div class="theme-preview-strip">
-            <div style="flex:2; background:#f5e6c8;"></div>
-            <div style="flex:1; background:#c2440e;"></div>
-            <div style="flex:1; background:#8b2500;"></div>
-            <div style="flex:0.5; background:#d4b483;"></div>
-          </div>
-          <div class="theme-card-body">
-            <div class="theme-card-name">Chai Tapri</div>
-            <div class="theme-card-desc">Earthy &amp; warm. Indian bazaar tones.</div>
-            <div class="theme-card-badge warm-badge">WARM</div>
-          </div>
-          <div class="theme-check">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7L6 11L12 3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-        </div>
-
-        <!-- Heritage -->
-        <div class="theme-card" data-theme="heritage" onclick="setMapTheme('heritage')">
-          <div class="theme-preview-strip">
-            <div style="flex:2; background:#e8d5a3;"></div>
-            <div style="flex:1; background:#5c3317;"></div>
-            <div style="flex:1; background:#3d1f0a;"></div>
-            <div style="flex:0.5; background:#c4a87a;"></div>
-          </div>
-          <div class="theme-card-body">
-            <div class="theme-card-name">Heritage</div>
-            <div class="theme-card-desc">Old Survey of India parchment style.</div>
-            <div class="theme-card-badge vintage-badge">VINTAGE</div>
+            <div class="theme-card-name">Light Mode</div>
+            <div class="theme-card-desc">Clean daylight clarity for bright sun &amp; daytime driving.</div>
+            <div class="theme-card-badge warm-badge">DAYLIGHT</div>
           </div>
           <div class="theme-check">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7L6 11L12 3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -841,7 +806,9 @@
     <span class="toast-text" id="toast-text">Notification</span>
   </div>
 
-  <!-- Master Engine Script -->
-  <script src="supermaps.js?v=4.7"></script>
+  <!-- 3D Rydo Navigation Mascot, On-Device City Pack Engine & Master Engine Script -->
+  <script type="module" src="rydo-3d-mascot.js?v=1.1"></script>
+  <script src="city-pack-engine.js?v=1.0"></script>
+  <script src="supermaps.js?v=6.0"></script>
 </body>
 </html>

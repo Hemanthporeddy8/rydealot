@@ -6,12 +6,12 @@
   <title>Rydealot Admin Panel</title>
   <link rel="shortcut icon" href="logo.png" type="image/png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
-  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-  <script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-  <script src="supermaps-adapter.js"></script>
+  <!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+  <link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+  <script src="supermaps/vendor/maplibre-gl.js"></script>
+  <script src="supermaps/vendor/pmtiles.js"></script>
+  <script src="supermaps/vendor/basemaps.js"></script>
+  <script src="supermaps-adapter.js?v=6"></script>
   <style>
     :root {
       --bg: #0b0c0f;
@@ -353,6 +353,7 @@
     <button class="tab" onclick="showPanel('bookings', this)">📋 Taxi Rides</button>
     <button class="tab" onclick="showPanel('sage', this)">📦 Sage Parcels</button>
     <button class="tab" onclick="showPanel('alongwith', this)">🚚 AlongWith Cargo</button>
+    <button class="tab" onclick="showPanel('carpool', this)">🚗 Carpooling</button>
     <button class="tab" onclick="showPanel('escort', this)">🛡️ Night Escort</button>
     <button class="tab" onclick="showPanel('amorelot', this)">🛒 Amorelot (Q-Commerce)</button>
     <button class="tab" onclick="showPanel('verification', this)">🛡️ Biometric KYC &amp; Docs</button>
@@ -715,6 +716,48 @@
             <option value="false" selected>🔴 PAUSED / HIDDEN</option>
           </select>
         </div>
+
+        <!-- 11. Driver Bonuses & Offers -->
+        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
+              <span>🎁 Driver Bonuses &amp; Offers</span>
+            </div>
+            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Daily ride sprints &amp; driver incentive cards</div>
+          </div>
+          <select id="svc-toggle-bonuses" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncBonusesToggleFromServiceSwitch()">
+            <option value="true">🟢 ON</option>
+            <option value="false" selected>🔴 OFF / HIDDEN</option>
+          </select>
+        </div>
+
+        <!-- 12. Business Mode: Pure SaaS vs Non-Pure SaaS (Commission) -->
+        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
+              <span>⚖️ Business Mode (SaaS / Commission)</span>
+            </div>
+            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-commission-desc">Pure SaaS: 0% Commission • Flat Passes Only</div>
+          </div>
+          <select id="svc-toggle-commission" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncCommissionToggleFromServiceSwitch()">
+            <option value="false" selected>🟢 PURE SAAS (0% Comm)</option>
+            <option value="true">🟠 NON-PURE SAAS (Comm ON)</option>
+          </select>
+        </div>
+
+        <!-- 13. Carpooling (Shared Commute & Intercity) -->
+        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
+              <span>🚗 Carpooling (Cost-Sharing)</span>
+            </div>
+            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-carpool-desc">Open to all riders &amp; families • Fuel-share cap enforced</div>
+          </div>
+          <select id="svc-toggle-carpool" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncCarpoolToggleFromServiceSwitch()">
+            <option value="true" selected>🟢 ACTIVE</option>
+            <option value="false">🔴 OFF / HIDDEN</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -1039,8 +1082,17 @@
 
   <!-- ===== DRIVER BONUS & DAILY INCENTIVE SCHEMES SECTION ===== -->
   <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🎁 Driver Bonus & Daily Incentive Schemes Manager</h3>
-    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Add and control driver daily ride bonus schemes (applies during paid commission phase to keep platform cash-flow positive)</p>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+      <h3 style="font-size:1.1rem; font-weight:900; margin:0; color:var(--amber);">🎁 Driver Bonus &amp; Daily Incentive Schemes Manager</h3>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:0.75rem; font-weight:800; color:var(--mute);">OFFERS &amp; BONUSES:</span>
+        <select id="admin-bonuses-master-toggle" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="toggleAdminBonusesMaster(this.value)">
+          <option value="true">🟢 ON (Visible to Drivers)</option>
+          <option value="false" selected>🔴 OFF (Hidden)</option>
+        </select>
+      </div>
+    </div>
+    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Turn driver offers &amp; daily bonus schemes ON or OFF anytime. When OFF, the bonuses card is completely hidden in the Driver app.</p>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-bottom:20px;">
       <div>
@@ -1090,33 +1142,52 @@
 
   <!-- ===== COMMISSION ENGINE & REAL MONEY UPI PAYMENTS SECTION ===== -->
   <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">💳 Per-Ride Commission Engine & UPI Payment Controls</h3>
-    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Drivers can choose Per-Ride Commission (fixed ₹/trip) or Subscription Passes to go online. Real money is collected via your UPI QR Code.</p>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+      <div>
+        <h3 style="font-size:1.1rem; font-weight:900; margin:0 0 4px; color:var(--amber); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span>💳 Ride Commission &amp; Business Mode Controls</span>
+          <span id="admin-business-mode-badge" style="font-size:0.7rem; background:#10b981; color:#fff; padding:3px 9px; border-radius:99px; font-weight:800;">PURE SAAS • 0% COMMISSION</span>
+        </h3>
+        <p style="font-size:0.83rem; color:var(--mute); margin:0;">Switch between <strong>Pure SaaS</strong> (zero per-ride commission, flat passes only) and <strong>Non-Pure SaaS</strong> (per-ride commission settings ON).</p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="btn-mode-pure-saas" onclick="setAdminBusinessMode(false)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:2px solid #10b981; background:#10b981; color:#fff;">🟢 Pure SaaS (No Commission)</button>
+        <button type="button" id="btn-mode-non-pure-saas" onclick="setAdminBusinessMode(true)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:1.5px solid var(--border); background:var(--bg); color:var(--text);">🟠 Non-Pure SaaS (Commission ON)</button>
+      </div>
+    </div>
+
+    <div id="admin-business-mode-explainer" style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.35); border-radius:12px; padding:12px 14px; margin-bottom:18px; font-size:0.8rem; line-height:1.5; color:var(--text);">
+      <strong>🟢 Pure SaaS Active (0% Commission):</strong> Rydealot operates strictly as a software-pass platform (Daily ₹25 / Weekly ₹150). Per-ride commission is <strong>OFF</strong>, hidden from Driver Wallet, and customers pay drivers directly via Cash/UPI.
+    </div>
+
+    <div id="comm-settings-locked-banner" style="background:rgba(100,116,139,0.1); border:1px dashed var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; font-size:0.78rem; color:var(--mute); font-weight:700;">
+      🔒 Per-Ride Commission fields are locked because Pure SaaS Mode is active. Switch to <strong>Non-Pure SaaS (Commission ON)</strong> above to configure per-trip commission rates.
+    </div>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
       <div>
         <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">RAZORPAY API KEY ID (LIVE / TEST)</label>
         <input type="text" id="admin-rzp-key" value="rzp_test_TP8cQcN108C2KZ" class="auth-input" style="text-align:left; font-size:0.85rem; font-family:var(--mono);">
-        <span style="font-size:0.75rem; color:var(--green); font-weight:700;">Instant 2-Sec Auto-Recharge PG Key</span>
+        <span style="font-size:0.75rem; color:var(--green); font-weight:700;">Instant 2-Sec Driver Pass Recharge PG Key</span>
       </div>
-      <div>
+      <div id="comm-per-trip-wrap" style="opacity:0.45; transition:opacity 0.2s;">
         <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">PER-RIDE COMMISSION (₹/TRIP)</label>
-        <input type="number" id="comm-per-trip" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;">
-        <span style="font-size:0.75rem; color:var(--mute);">Deducted from driver wallet on per-ride mode</span>
+        <input type="number" id="comm-per-trip" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
+        <span style="font-size:0.75rem; color:var(--mute);">Active only in Non-Pure SaaS Mode</span>
       </div>
       <div>
         <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">ADMIN UPI ID FOR REAL MONEY RECHARGE</label>
         <input type="text" id="admin-upi-id" value="rydealot@upi" class="auth-input" style="text-align:left; font-size:0.9rem;">
-        <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">Receives real driver payments via GPay/PhonePe</span>
+        <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">Receives real driver pass payments via GPay/PhonePe</span>
       </div>
-      <div>
+      <div id="min-wallet-online-wrap" style="opacity:0.45; transition:opacity 0.2s;">
         <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">MINIMUM WALLET BALANCE TO GO ONLINE (₹)</label>
-        <input type="number" id="min-wallet-online" value="50" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        <input type="number" id="min-wallet-online" value="50" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
       </div>
     </div>
 
     <div style="display:flex; justify-content:flex-end; margin-bottom:20px;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveCommissionEngineSettings()">💾 Save Commission & UPI Rules</button>
+      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveCommissionEngineSettings()">💾 Save Commission &amp; UPI Rules</button>
     </div>
 
     <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Driver Real Money Wallet Recharge Requests</h4>
@@ -1588,6 +1659,182 @@
   </div>
 </div>
 
+<!-- ===== CARPOOLING CONTROL PANEL ===== -->
+<div class="panel" id="panel-carpool">
+  <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:20px; margin-bottom:20px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+      <div>
+        <h3 style="font-size:1.15rem; font-weight:900; margin:0; color:#38bdf8; display:flex; align-items:center; gap:8px;">
+          <span>🚗 Rydealot Carpooling (Shared Rides)</span>
+          <span id="admin-carpool-status-badge" style="font-size:0.7rem; background:#10b981; color:#fff; padding:3px 9px; border-radius:99px; font-weight:800;">ACTIVE</span>
+        </h3>
+        <p style="font-size:0.82rem; color:var(--mute); margin:4px 0 0;">Open to everyday drivers, families, students &amp; commuters (no mandatory corporate email). Enforces non-commercial daily ride &amp; fuel-share caps.</p>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <select id="admin-carpool-master-toggle" class="auth-input" style="width:auto; padding:8px 12px; font-size:0.82rem; font-weight:800;" onchange="toggleAdminCarpoolMaster(this.value)">
+          <option value="true">🟢 CARPOOLING ON</option>
+          <option value="false">🔴 CARPOOLING OFF</option>
+        </select>
+        <a href="carpool.html" target="_blank" class="btn btn-mute" style="text-decoration:none; font-size:0.8rem; padding:8px 12px;">↗ Open Carpool Page</a>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin-bottom:16px;">
+      <div>
+        <label style="font-size:0.74rem; color:var(--mute); display:block; margin-bottom:4px; font-weight:700;">MAX RIDES / DRIVER / DAY</label>
+        <input type="number" id="carpool-max-daily-rides" value="4" min="1" max="10" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        <span style="font-size:0.72rem; color:var(--mute);">Keeps white-plate trips strictly non-commercial</span>
+      </div>
+      <div>
+        <label style="font-size:0.74rem; color:var(--mute); display:block; margin-bottom:4px; font-weight:700;">MAX FUEL-SHARE CAP (₹ / KM / SEAT)</label>
+        <input type="number" id="carpool-max-rate-km" value="5" min="2" max="15" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        <span style="font-size:0.72rem; color:var(--mute);">Prevents commercial taxi overcharging</span>
+      </div>
+    </div>
+
+    <!-- Match Fee (Contact-Unlock • Strictly Non-Refundable) Switch -->
+    <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:12px; padding:14px; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <div>
+          <div style="font-size:0.9rem; font-weight:800; color:#f8fafc; display:flex; align-items:center; gap:8px;">
+            <span>💳 Contact-Unlock Match Fee (Non-Refundable)</span>
+            <span id="admin-carpool-fee-badge" style="font-size:0.68rem; background:#475569; color:#fff; padding:2px 8px; border-radius:99px; font-weight:800;">OFF • FREE LAUNCH</span>
+          </div>
+          <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Passengers pay only AFTER car owner approves seats to reveal Phone &amp; Boarding PIN. Strictly non-refundable once contact is unlocked (stops off-app bypass); drivers who cancel still face cooldown penalties.</div>
+        </div>
+        <select id="carpool-match-fee-toggle" class="auth-input" style="width:auto; padding:7px 12px; font-size:0.8rem; font-weight:800;" onchange="toggleCarpoolFeatureSwitch()">
+          <option value="false">🔴 MATCH FEE OFF (₹0 Free)</option>
+          <option value="true">🟢 MATCH FEE ON (Charge)</option>
+        </select>
+      </div>
+      <div id="carpool-match-fee-inputs" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+        <div>
+          <label style="font-size:0.72rem; color:var(--mute); display:block; margin-bottom:4px; font-weight:700;">MATCH FEE AMOUNT (₹ / SEAT)</label>
+          <input type="number" id="carpool-match-fee" value="25" min="0" max="200" class="auth-input" style="text-align:left; font-size:0.9rem;">
+          <span style="font-size:0.71rem; color:var(--mute);">e.g. ₹20–₹50 for Sankranthi / intercity family routes</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Car Owner Reliability Penalty & Cooldown Switch -->
+    <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:12px; padding:14px; margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <div>
+          <div style="font-size:0.9rem; font-weight:800; color:#f8fafc; display:flex; align-items:center; gap:8px;">
+            <span>🛡️ Last-Minute Cancel Penalty &amp; Cooldown</span>
+            <span id="admin-carpool-penalty-badge" style="font-size:0.68rem; background:#10b981; color:#fff; padding:2px 8px; border-radius:99px; font-weight:800;">ON • 24H COOLDOWN</span>
+          </div>
+          <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Protects festival &amp; family travelers: car owners who cancel rides with confirmed passengers get a posting cooldown &amp; lower reliability badge.</div>
+        </div>
+        <select id="carpool-penalty-toggle" class="auth-input" style="width:auto; padding:7px 12px; font-size:0.8rem; font-weight:800;" onchange="toggleCarpoolFeatureSwitch()">
+          <option value="true">🟢 PENALTY &amp; COOLDOWN ON</option>
+          <option value="false">🔴 PENALTY &amp; COOLDOWN OFF</option>
+        </select>
+      </div>
+      <div id="carpool-penalty-inputs" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+        <div>
+          <label style="font-size:0.72rem; color:var(--mute); display:block; margin-bottom:4px; font-weight:700;">POSTING COOLDOWN DURATION</label>
+          <select id="carpool-cooldown-hours" class="auth-input" style="text-align:left; font-size:0.88rem; font-weight:700;">
+            <option value="12">12 Hours Cooldown</option>
+            <option value="24" selected>24 Hours Cooldown (Default)</option>
+            <option value="48">48 Hours Cooldown (Festival / Sankranthi)</option>
+            <option value="72">72 Hours Cooldown (Strict)</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:0.72rem; color:var(--mute); display:block; margin-bottom:4px; font-weight:700;">RELIABILITY SCORE DEDUCTION</label>
+          <select id="carpool-penalty-points" class="auth-input" style="text-align:left; font-size:0.88rem; font-weight:700;">
+            <option value="10">-10 pts per confirmed cancel</option>
+            <option value="20" selected>-20 pts per confirmed cancel (Default)</option>
+            <option value="25">-25 pts per confirmed cancel</option>
+            <option value="30">-30 pts per confirmed cancel (Strict)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-mute" onclick="loadAdminCarpoolPanel()">↺ Refresh Trips</button>
+      <button type="button" class="btn btn-amber" onclick="saveCarpoolSettings()">💾 Save Carpool Rules</button>
+    </div>
+  </div>
+
+  <div class="stats-row" style="margin-bottom:18px;">
+    <div class="stat-card"><div class="stat-num" id="cp-stat-rides">0</div><div class="stat-label">Published Rides</div></div>
+    <div class="stat-card"><div class="stat-num" id="cp-stat-seats" style="color:#4ade80;">0</div><div class="stat-label">Open Seats</div></div>
+    <div class="stat-card"><div class="stat-num" id="cp-stat-approved" style="color:#38bdf8;">0</div><div class="stat-label">Approved Matches</div></div>
+    <div class="stat-card"><div class="stat-num" id="cp-stat-fees" style="color:#a78bfa;">₹0</div><div class="stat-label">Match Fees Collected</div></div>
+    <div class="stat-card"><div class="stat-num" id="cp-stat-requests" style="color:var(--amber);">0</div><div class="stat-label">Total Seat Requests</div></div>
+    <div class="stat-card"><div class="stat-num" id="cp-stat-cooldowns" style="color:#f87171;">0</div><div class="stat-label">Drivers on Cooldown</div></div>
+  </div>
+
+  <div style="background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:18px;">
+    <h4 style="margin:0 0 12px; font-size:0.95rem; font-weight:800; color:var(--text);">Published Carpool Trips</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Route &amp; Time</th>
+            <th>Car Owner &amp; Score</th>
+            <th>Vehicle &amp; Plate</th>
+            <th>Seats</th>
+            <th>Share / Seat</th>
+            <th>Badges</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="admin-carpool-rides-tbody">
+          <tr><td colspan="8" class="loading">Loading carpool trips...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div style="background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:18px;">
+    <h4 style="margin:0 0 12px; font-size:0.95rem; font-weight:800; color:var(--text);">Recent Passenger Seat Requests &amp; Match Fees</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Route</th>
+            <th>Passenger</th>
+            <th>Car Owner</th>
+            <th>Seats &amp; Share</th>
+            <th>Contact-Unlock Fee</th>
+            <th>Pickup PIN</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="admin-carpool-requests-tbody">
+          <tr><td colspan="7" class="loading">Loading seat requests...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div style="background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px;">
+    <h4 style="margin:0 0 12px; font-size:0.95rem; font-weight:800; color:var(--text);">🛡️ Car Owner Reliability Scores &amp; Active Cooldowns</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Car Owner</th>
+            <th>Reliability Score</th>
+            <th>Confirmed Cancels</th>
+            <th>Cooldown Status</th>
+            <th>Last Cancelled Route</th>
+            <th>Admin Action</th>
+          </tr>
+        </thead>
+        <tbody id="admin-carpool-drivers-tbody">
+          <tr><td colspan="6" class="loading">Loading reliability records...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 <!-- ===== AMORELOT QUICK COMMERCE PANEL ===== -->
 <div class="panel" id="panel-amorelot">
   <div style="background:var(--card); border:1.5px solid var(--border); border-radius:18px; padding:28px 24px; text-align:center; max-width:850px; margin:0 auto 24px;">
@@ -2031,7 +2278,9 @@
 <script src="geofence.js"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE D1 EDGE BACKEND (Direct High-Speed Edge Connection)
-  var CLOUDFLARE_D1_WORKER = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var allDrivers = [];
   var allBookings = [];
 
@@ -2101,6 +2350,7 @@
       if(name === 'fares') loadFareSettings();
       if(name === 'sage') loadSageParcels();
       if(name === 'alongwith') loadAlongWithDashboard();
+      if(name === 'carpool') loadAdminCarpoolPanel();
       if(name === 'escort') loadEscortPanel();
       if(name === 'security2fa') { renderTitansRoster(); updateEmergencyPasscodeUI(); }
     } catch(err) {
@@ -2120,7 +2370,9 @@
     // Default center on Warangal
     godViewMapInstance = L.map('god-view-map').setView([17.9689, 79.5941], 13);
 
-    var supermapsTileUrl = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/tiles/{z}/{x}/{y}.png';
+    var supermapsTileUrl = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+      ? (window.location.origin + '/api/supermaps/api/v1/tiles/{z}/{x}/{y}.png')
+      : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev/api/v1/tiles/{z}/{x}/{y}.png';
     var osmTileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
     var adminTileLayer = L.tileLayer(supermapsTileUrl, {
       maxZoom: 19,
@@ -2687,7 +2939,10 @@
       escort_plan1: false,
       escort_plan2: false,
       amorelot: false,
-      rentals: false
+      rentals: false,
+      bonuses: false,
+      commission: false,
+      carpool: true
     };
 
     try {
@@ -2706,12 +2961,21 @@
         if (typeof p.escort_plan2 === 'boolean') def.escort_plan2 = p.escort_plan2;
         if (typeof p.amorelot === 'boolean') def.amorelot = p.amorelot;
         if (typeof p.rentals === 'boolean') def.rentals = p.rentals;
+        if (typeof p.bonuses === 'boolean') def.bonuses = p.bonuses;
+        if (typeof p.commission === 'boolean') def.commission = p.commission;
+        if (typeof p.carpool === 'boolean') def.carpool = p.carpool;
       }
 
       try {
         var rows = await sb('platform_services?id=eq.default');
         if (rows && rows.length > 0) {
-          var r = rows[0];
+          var r = Object.assign({}, rows[0]);
+          if (rows[0].json_data) {
+            try {
+              var extra = typeof rows[0].json_data === 'string' ? JSON.parse(rows[0].json_data) : rows[0].json_data;
+              if (extra && typeof extra === 'object') r = Object.assign({}, r, extra);
+            } catch (e) {}
+          }
           if (typeof r.bike_enabled === 'boolean') def.bike = r.bike_enabled;
           if (typeof r.auto_enabled === 'boolean') def.auto = r.auto_enabled;
           if (typeof r.car_enabled === 'boolean') def.car = r.car_enabled;
@@ -2727,6 +2991,9 @@
           if (typeof r.escort_plan2_enabled === 'boolean') def.escort_plan2 = r.escort_plan2_enabled;
           if (typeof r.amorelot_enabled === 'boolean') def.amorelot = r.amorelot_enabled;
           if (typeof r.rentals_enabled === 'boolean') def.rentals = r.rentals_enabled;
+          if (typeof r.bonuses_enabled === 'boolean') def.bonuses = r.bonuses_enabled;
+          if (typeof r.commission_enabled === 'boolean') def.commission = r.commission_enabled;
+          if (typeof r.carpool_enabled === 'boolean') def.carpool = r.carpool_enabled;
           localStorage.setItem('rydealot_services_config', JSON.stringify(def));
         }
       } catch(e){}
@@ -2752,12 +3019,533 @@
         if (document.getElementById('svc-toggle-rentals')) {
           document.getElementById('svc-toggle-rentals').value = def.rentals ? 'true' : 'false';
         }
+        if (document.getElementById('svc-toggle-bonuses')) {
+          document.getElementById('svc-toggle-bonuses').value = def.bonuses ? 'true' : 'false';
+        }
+        if (document.getElementById('admin-bonuses-master-toggle')) {
+          document.getElementById('admin-bonuses-master-toggle').value = def.bonuses ? 'true' : 'false';
+        }
+        if (document.getElementById('svc-toggle-commission')) {
+          document.getElementById('svc-toggle-commission').value = def.commission ? 'true' : 'false';
+        }
+        if (document.getElementById('svc-toggle-carpool')) {
+          document.getElementById('svc-toggle-carpool').value = def.carpool ? 'true' : 'false';
+        }
+        if (document.getElementById('admin-carpool-master-toggle')) {
+          document.getElementById('admin-carpool-master-toggle').value = def.carpool ? 'true' : 'false';
+        }
         updateServiceBadge();
       }
 
+      updateBusinessModeUI(def.commission);
+      updateCarpoolBadgeUI(def.carpool);
       loadGeofenceSettings();
       loadEscortPanel();
     } catch(err){}
+  }
+
+  function updateCarpoolBadgeUI(isOn) {
+    var active = !!isOn;
+    var badge = document.getElementById('admin-carpool-status-badge');
+    var desc = document.getElementById('svc-carpool-desc');
+    var svcEl = document.getElementById('svc-toggle-carpool');
+    var masterEl = document.getElementById('admin-carpool-master-toggle');
+    if (svcEl) svcEl.value = active ? 'true' : 'false';
+    if (masterEl) masterEl.value = active ? 'true' : 'false';
+    if (badge) {
+      badge.textContent = active ? 'ACTIVE' : 'OFF / HIDDEN';
+      badge.style.background = active ? '#10b981' : '#ef4444';
+    }
+    if (desc) {
+      desc.textContent = active
+        ? 'Open to all riders & families • Fuel-share cap enforced'
+        : '⚠️ PAUSED / HIDDEN from customer app';
+      desc.style.color = active ? 'var(--mute)' : '#ef4444';
+    }
+  }
+
+  function syncCarpoolToggleFromServiceSwitch() {
+    var svcEl = document.getElementById('svc-toggle-carpool');
+    var active = svcEl ? svcEl.value === 'true' : true;
+    updateCarpoolBadgeUI(active);
+    updateServiceBadge();
+  }
+
+  function toggleAdminCarpoolMaster(val) {
+    var active = val === 'true';
+    updateCarpoolBadgeUI(active);
+    savePlatformServices();
+  }
+
+  function updateCarpoolFeatureBadgesUI(cfg) {
+    cfg = cfg || {};
+    var feeOn = !!cfg.matchFeeEnabled;
+    var feeAmt = Math.max(0, parseInt(cfg.matchFee, 10) || 0);
+    var penOn = cfg.penaltyEnabled !== false;
+    var cdHrs = Math.max(1, parseInt(cfg.cooldownHours, 10) || 24);
+
+    var feeBadge = document.getElementById('admin-carpool-fee-badge');
+    var feeWrap = document.getElementById('carpool-match-fee-inputs');
+    var feeSel = document.getElementById('carpool-match-fee-toggle');
+    if (feeSel) feeSel.value = feeOn ? 'true' : 'false';
+    if (feeBadge) {
+      feeBadge.textContent = feeOn ? ('ON • ₹' + feeAmt + '/SEAT') : 'OFF • FREE LAUNCH';
+      feeBadge.style.background = feeOn ? '#10b981' : '#475569';
+    }
+    if (feeWrap) feeWrap.style.opacity = feeOn ? '1' : '0.5';
+
+    var penBadge = document.getElementById('admin-carpool-penalty-badge');
+    var penWrap = document.getElementById('carpool-penalty-inputs');
+    var penSel = document.getElementById('carpool-penalty-toggle');
+    if (penSel) penSel.value = penOn ? 'true' : 'false';
+    if (penBadge) {
+      penBadge.textContent = penOn ? ('ON • ' + cdHrs + 'H COOLDOWN') : 'OFF • NO PENALTY';
+      penBadge.style.background = penOn ? '#10b981' : '#ef4444';
+    }
+    if (penWrap) penWrap.style.opacity = penOn ? '1' : '0.5';
+  }
+
+  function readCarpoolConfigFromInputs() {
+    return {
+      maxDailyRides: Math.max(1, parseInt(document.getElementById('carpool-max-daily-rides').value, 10) || 4),
+      maxRatePerKm: Math.max(2, parseFloat(document.getElementById('carpool-max-rate-km').value) || 5),
+      matchFeeEnabled: (document.getElementById('carpool-match-fee-toggle') && document.getElementById('carpool-match-fee-toggle').value === 'true'),
+      matchFee: Math.max(0, parseInt(document.getElementById('carpool-match-fee').value, 10) || 0),
+      penaltyEnabled: !(document.getElementById('carpool-penalty-toggle') && document.getElementById('carpool-penalty-toggle').value === 'false'),
+      cooldownHours: Math.max(1, parseInt(document.getElementById('carpool-cooldown-hours').value, 10) || 24),
+      penaltyPoints: Math.max(5, parseInt(document.getElementById('carpool-penalty-points').value, 10) || 20)
+    };
+  }
+
+  function toggleCarpoolFeatureSwitch() {
+    var cfg = readCarpoolConfigFromInputs();
+    updateCarpoolFeatureBadgesUI(cfg);
+    saveCarpoolSettings(true);
+  }
+
+  var serverAdminToken = '';
+  var _serverAdminAuthPromise = null;
+
+  function getServerAdminHeaders(extra) {
+    var headers = Object.assign({}, extra || {});
+    if (serverAdminToken) {
+      headers['Authorization'] = 'Bearer ' + serverAdminToken;
+    }
+    return headers;
+  }
+
+  function promptServerAdminAuth() {
+    if (_serverAdminAuthPromise) return _serverAdminAuthPromise;
+    _serverAdminAuthPromise = new Promise(async function(resolve) {
+      var isConfigured = true;
+      try {
+        var stRes = await fetch('/api/admin/status');
+        if (stRes.ok) {
+          var st = await stRes.json();
+          isConfigured = Boolean(st && st.configured);
+        }
+      } catch (e) {}
+
+      var existing = document.getElementById('server-admin-auth-modal');
+      if (existing) existing.remove();
+
+      var modal = document.createElement('div');
+      modal.id = 'server-admin-auth-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(2,6,23,0.78);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+      var card = document.createElement('div');
+      card.style.cssText = 'background:#0f172a;border:1px solid rgba(255,255,255,0.14);border-radius:14px;padding:20px;width:100%;max-width:360px;color:#f8fafc;font-family:inherit;box-shadow:0 20px 50px rgba(0,0,0,0.45);';
+
+      var title = document.createElement('h3');
+      title.style.cssText = 'margin:0 0 6px;font-size:1.05rem;font-weight:800;';
+      title.textContent = isConfigured ? 'Verify Server Admin Passcode' : 'Set Up Server Admin Passcode';
+
+      var desc = document.createElement('p');
+      desc.style.cssText = 'margin:0 0 12px;font-size:0.8rem;color:#94a3b8;line-height:1.4;';
+      desc.textContent = isConfigured
+        ? 'Enter your server admin passcode to unlock protected carpool controls.'
+        : 'First-run setup: create a server admin passcode (min 6 chars) to protect admin actions.';
+
+      var input = document.createElement('input');
+      input.type = 'password';
+      input.placeholder = isConfigured ? 'Server Admin Passcode' : 'New Server Admin Passcode';
+      input.autocomplete = isConfigured ? 'current-password' : 'new-password';
+      input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);background:#020617;color:#fff;font-size:0.9rem;margin-bottom:8px;';
+
+      var err = document.createElement('div');
+      err.style.cssText = 'font-size:0.76rem;color:#f87171;min-height:16px;margin-bottom:10px;';
+
+      var actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.style.cssText = 'padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:transparent;color:#cbd5e1;cursor:pointer;font-weight:700;';
+
+      var submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.textContent = isConfigured ? 'Unlock' : 'Save & Unlock';
+      submitBtn.style.cssText = 'padding:8px 14px;border-radius:8px;border:none;background:#f59e0b;color:#0f172a;cursor:pointer;font-weight:800;';
+
+      function cleanup(ok) {
+        modal.remove();
+        _serverAdminAuthPromise = null;
+        resolve(ok);
+      }
+
+      cancelBtn.onclick = function() { cleanup(false); };
+      submitBtn.onclick = async function() {
+        var pass = (input.value || '').trim();
+        if (pass.length < (isConfigured ? 1 : 6)) {
+          err.textContent = isConfigured ? 'Enter your passcode.' : 'Passcode must be at least 6 characters.';
+          return;
+        }
+        submitBtn.disabled = true;
+        err.textContent = '';
+        try {
+          var endpoint = isConfigured ? '/api/admin/login' : '/api/admin/setup';
+          var r = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passcode: pass })
+          });
+          var data = await r.json().catch(function() { return {}; });
+          if (!r.ok || !data.token) {
+            err.textContent = data.error || 'Authentication failed.';
+            submitBtn.disabled = false;
+            return;
+          }
+          serverAdminToken = data.token;
+          cleanup(true);
+        } catch (e) {
+          err.textContent = 'Server unreachable. Please try again.';
+          submitBtn.disabled = false;
+        }
+      };
+
+      input.addEventListener('keydown', function(ev) {
+        if (ev.key === 'Enter') submitBtn.click();
+      });
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(submitBtn);
+      card.appendChild(title);
+      card.appendChild(desc);
+      card.appendChild(input);
+      card.appendChild(err);
+      card.appendChild(actions);
+      modal.appendChild(card);
+      document.body.appendChild(modal);
+      setTimeout(function() { input.focus(); }, 40);
+    });
+    return _serverAdminAuthPromise;
+  }
+
+  async function adminApiFetch(url, options, retryAllowed) {
+    var opts = Object.assign({}, options || {});
+    opts.headers = getServerAdminHeaders(opts.headers);
+    var res = await fetch(url, opts);
+    if (res.status === 401 && retryAllowed !== false) {
+      serverAdminToken = '';
+      var unlocked = await promptServerAdminAuth();
+      if (unlocked) {
+        return adminApiFetch(url, options, false);
+      }
+    }
+    return res;
+  }
+
+  async function saveCarpoolSettings(isQuickToggle) {
+    var cfg = readCarpoolConfigFromInputs();
+    try {
+      var res = await adminApiFetch('/api/carpool/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg)
+      });
+      if (res.ok) {
+        cfg = await res.json();
+      } else {
+        var errData = await res.json().catch(function() { return {}; });
+        toast('🔒 ' + (errData.error || 'Admin verification required to save server rules.'));
+        return;
+      }
+    } catch (e) {}
+    localStorage.setItem('rydealot_carpool_config', JSON.stringify(cfg));
+    updateCarpoolFeatureBadgesUI(cfg);
+    var feeText = cfg.matchFeeEnabled ? ('Match Fee ON (₹' + cfg.matchFee + '/seat)') : 'Match Fee OFF (Free)';
+    var penText = cfg.penaltyEnabled ? ('Penalty ON (' + cfg.cooldownHours + 'h cooldown)') : 'Penalty OFF';
+    toast((isQuickToggle ? '✅ Updated: ' : '🚗 Carpool rules saved! ') + feeText + ' • ' + penText);
+  }
+
+  async function loadAdminCarpoolPanel() {
+    var cpCfg = {
+      maxDailyRides: 4,
+      maxRatePerKm: 5,
+      matchFeeEnabled: false,
+      matchFee: 25,
+      penaltyEnabled: true,
+      cooldownHours: 24,
+      penaltyPoints: 20
+    };
+    try {
+      var svcCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      updateCarpoolBadgeUI(svcCfg.carpool !== false);
+      var localCfg = JSON.parse(localStorage.getItem('rydealot_carpool_config') || '{}');
+      cpCfg = Object.assign(cpCfg, localCfg);
+    } catch (e) {}
+
+    var rides = [];
+    var requests = [];
+    var drivers = {};
+    try {
+      var res = await adminApiFetch('/api/carpool/data?role=admin', { method: 'GET' });
+      if (res.ok) {
+        var data = await res.json();
+        rides = Array.isArray(data.rides) ? data.rides : [];
+        requests = Array.isArray(data.requests) ? data.requests : [];
+        drivers = (data.drivers && typeof data.drivers === 'object') ? data.drivers : {};
+        if (data.config && typeof data.config === 'object') {
+          cpCfg = Object.assign(cpCfg, data.config);
+          localStorage.setItem('rydealot_carpool_config', JSON.stringify(cpCfg));
+        }
+      }
+    } catch (e) {}
+
+    if (document.getElementById('carpool-max-daily-rides')) document.getElementById('carpool-max-daily-rides').value = cpCfg.maxDailyRides || 4;
+    if (document.getElementById('carpool-max-rate-km')) document.getElementById('carpool-max-rate-km').value = cpCfg.maxRatePerKm || 5;
+    if (document.getElementById('carpool-match-fee-toggle')) document.getElementById('carpool-match-fee-toggle').value = cpCfg.matchFeeEnabled ? 'true' : 'false';
+    if (document.getElementById('carpool-match-fee')) document.getElementById('carpool-match-fee').value = cpCfg.matchFee !== undefined ? cpCfg.matchFee : 25;
+    if (document.getElementById('carpool-penalty-toggle')) document.getElementById('carpool-penalty-toggle').value = cpCfg.penaltyEnabled !== false ? 'true' : 'false';
+    if (document.getElementById('carpool-cooldown-hours')) document.getElementById('carpool-cooldown-hours').value = String(cpCfg.cooldownHours || 24);
+    if (document.getElementById('carpool-penalty-points')) document.getElementById('carpool-penalty-points').value = String(cpCfg.penaltyPoints || 20);
+    updateCarpoolFeatureBadgesUI(cpCfg);
+
+    if (!rides.length) {
+      try { rides = JSON.parse(localStorage.getItem('rydealot_carpool_rides') || '[]'); } catch (e) {}
+    }
+    if (!requests.length) {
+      try { requests = JSON.parse(localStorage.getItem('rydealot_carpool_requests') || '[]'); } catch (e) {}
+    }
+
+    var activeRides = rides.filter(function(r) { return r.status === 'active'; });
+    var openSeats = activeRides.reduce(function(sum, r) { return sum + (parseInt(r.seatsLeft, 10) || 0); }, 0);
+    var approvedReqs = requests.filter(function(rq) { return rq.status === 'approved'; }).length;
+    var totalFeesPaid = requests.reduce(function(sum, rq) {
+      return sum + ((rq.matchFeeStatus === 'paid' || rq.matchFeeStatus === 'paid_non_refundable') ? (Number(rq.matchFeePaid) || 0) : 0);
+    }, 0);
+    var driverList = Object.keys(drivers).map(function(k) { return drivers[k]; });
+    var activeCooldowns = driverList.filter(function(d) {
+      return d.cooldownUntil && new Date(d.cooldownUntil).getTime() > Date.now();
+    }).length;
+
+    if (document.getElementById('cp-stat-rides')) document.getElementById('cp-stat-rides').textContent = rides.length;
+    if (document.getElementById('cp-stat-seats')) document.getElementById('cp-stat-seats').textContent = openSeats;
+    if (document.getElementById('cp-stat-approved')) document.getElementById('cp-stat-approved').textContent = approvedReqs;
+    if (document.getElementById('cp-stat-fees')) document.getElementById('cp-stat-fees').textContent = '₹' + totalFeesPaid;
+    if (document.getElementById('cp-stat-requests')) document.getElementById('cp-stat-requests').textContent = requests.length;
+    if (document.getElementById('cp-stat-cooldowns')) document.getElementById('cp-stat-cooldowns').textContent = activeCooldowns;
+
+    var rTbody = document.getElementById('admin-carpool-rides-tbody');
+    if (rTbody) {
+      if (!rides.length) {
+        rTbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--mute);">No carpool rides published yet. Share carpool.html to start matching commuters &amp; families.</td></tr>';
+      } else {
+        rTbody.innerHTML = rides.map(function(r) {
+          var badges = (r.womenOnly ? '<span class="badge" style="background:#be185d;color:#fff;">👩 Women Only</span> ' : '') +
+            (r.idVerified ? '<span class="badge badge-green">🪪 ID Verified</span>' : '<span class="badge" style="background:#334155;color:#cbd5e1;">📱 Phone Verified</span>');
+          var stBadge = r.status === 'active'
+            ? '<span class="badge badge-green">ACTIVE</span>'
+            : '<span class="badge badge-red">' + escapeHtml(String(r.status || 'ended').toUpperCase()) + '</span>';
+          var score = typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100;
+          var scoreColor = score >= 85 ? '#4ade80' : (score >= 60 ? '#fbbf24' : '#f87171');
+          return '<tr>' +
+            '<td><strong>' + escapeHtml(r.from) + ' → ' + escapeHtml(r.to) + '</strong><br><span style="font-size:0.75rem;color:var(--mute);">' + escapeHtml((r.date || '') + ' ' + (r.time || '')) + ' • ' + (r.distanceKm || 0) + ' km</span></td>' +
+            '<td><strong>' + escapeHtml(r.driverName) + '</strong><br><span style="font-size:0.75rem;color:var(--mute);">' + escapeHtml(r.driverPhone) + '</span><br><span style="font-size:0.72rem;font-weight:800;color:' + scoreColor + ';">🛡️ ' + score + '% Reliable</span></td>' +
+            '<td>' + escapeHtml(r.carModel || 'Car') + '<br><span style="font-family:monospace;font-size:0.78rem;color:var(--amber);">' + escapeHtml(r.carPlate || '-') + '</span></td>' +
+            '<td><strong>' + (r.seatsLeft || 0) + '</strong> / ' + (r.totalSeats || 0) + '</td>' +
+            '<td><strong style="color:#4ade80;">₹' + (r.pricePerSeat || 0) + '</strong></td>' +
+            '<td>' + badges + '</td>' +
+            '<td>' + stBadge + '</td>' +
+            '<td><button type="button" class="btn btn-red" style="padding:4px 10px;font-size:0.74rem;" onclick="adminDeleteCarpoolRide(\'' + escapeHtml(r.id) + '\')">Remove</button></td>' +
+          '</tr>';
+        }).join('');
+      }
+    }
+
+    var qTbody = document.getElementById('admin-carpool-requests-tbody');
+    if (qTbody) {
+      if (!requests.length) {
+        qTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--mute);">No passenger seat requests yet.</td></tr>';
+      } else {
+        qTbody.innerHTML = requests.map(function(rq) {
+          var sColor = rq.status === 'approved' ? 'badge-green' : (rq.status === 'pending' ? 'badge-amber' : 'badge-red');
+          var feeHtml = '<span class="badge" style="background:#334155;color:#cbd5e1;">₹0 Free</span>';
+          if (rq.matchFeeStatus === 'paid') {
+            feeHtml = '<span class="badge badge-green">✅ Paid ₹' + (rq.matchFeePaid || 0) + ' (Unlocked)</span>';
+          } else if (rq.matchFeeStatus === 'paid_non_refundable') {
+            feeHtml = '<span class="badge" style="background:#7c3aed;color:#fff;">✅ ₹' + (rq.matchFeePaid || 0) + ' Kept (Non-Refundable)</span>';
+          } else if (rq.matchFeeStatus === 'awaiting_payment') {
+            feeHtml = '<span class="badge badge-amber">⏳ Due ₹' + (rq.matchFeeDue || 0) + '</span>';
+          } else if (rq.matchFeeStatus === 'pending_approval' && (rq.matchFeeDue || 0) > 0) {
+            feeHtml = '<span class="badge" style="background:#1e3a8a;color:#bfdbfe;">₹' + rq.matchFeeDue + ' on Approval</span>';
+          }
+          return '<tr>' +
+            '<td><strong>' + escapeHtml(rq.route || '-') + '</strong><br><span style="font-size:0.74rem;color:var(--mute);">' + escapeHtml((rq.date || '') + ' ' + (rq.time || '')) + '</span></td>' +
+            '<td><strong>' + escapeHtml(rq.passengerName) + '</strong><br><span style="font-size:0.74rem;color:var(--mute);">' + escapeHtml(rq.passengerPhone) + '</span></td>' +
+            '<td>' + escapeHtml(rq.driverName || '-') + '<br><span style="font-size:0.74rem;color:var(--mute);">' + escapeHtml(rq.carPlate || '') + '</span></td>' +
+            '<td>' + (rq.seats || 1) + ' seat(s) • <strong style="color:#4ade80;">₹' + (rq.totalShare || 0) + '</strong></td>' +
+            '<td>' + feeHtml + (rq.refundNote ? ('<br><span style="font-size:0.7rem;color:var(--mute);">' + escapeHtml(rq.refundNote) + '</span>') : '') + '</td>' +
+            '<td style="font-family:monospace;font-weight:800;color:var(--amber);">' + escapeHtml(rq.pin || '----') + '</td>' +
+            '<td><span class="badge ' + sColor + '">' + escapeHtml(String(rq.status || 'pending').replace(/_/g, ' ').toUpperCase()) + '</span></td>' +
+          '</tr>';
+        }).join('');
+      }
+    }
+
+    var dTbody = document.getElementById('admin-carpool-drivers-tbody');
+    if (dTbody) {
+      if (!driverList.length) {
+        dTbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:22px; color:var(--mute);">No car owner reliability records yet. Scores &amp; cooldowns appear here automatically as rides are published.</td></tr>';
+      } else {
+        dTbody.innerHTML = driverList.map(function(d) {
+          var score = typeof d.reliabilityScore === 'number' ? d.reliabilityScore : 100;
+          var scoreBadge = score >= 85 ? 'badge-green' : (score >= 60 ? 'badge-amber' : 'badge-red');
+          var remMs = d.cooldownUntil ? Math.max(0, new Date(d.cooldownUntil).getTime() - Date.now()) : 0;
+          var cdHtml = remMs > 0
+            ? '<span class="badge badge-red">⏳ ' + Math.ceil(remMs / 3600000) + 'h Cooldown Active</span>'
+            : '<span class="badge badge-green">✅ Clear</span>';
+          return '<tr>' +
+            '<td><strong>' + escapeHtml(d.name || 'Car Owner') + '</strong><br><span style="font-size:0.74rem;color:var(--mute);">' + escapeHtml(d.phone) + '</span></td>' +
+            '<td><span class="badge ' + scoreBadge + '">🛡️ ' + score + '%</span></td>' +
+            '<td><strong>' + (d.confirmedCancels || 0) + '</strong> cancel(s)</td>' +
+            '<td>' + cdHtml + '</td>' +
+            '<td style="font-size:0.78rem;color:var(--mute);">' + escapeHtml(d.lastCancelRoute || '—') + '</td>' +
+            '<td>' + (remMs > 0 || score < 100
+              ? '<button type="button" class="btn btn-mute" style="padding:4px 10px;font-size:0.72rem;" onclick="adminClearDriverCooldown(\'' + escapeHtml(d.phone) + '\')">🔓 Clear &amp; Reset</button>'
+              : '<span style="font-size:0.75rem;color:var(--mute);">Good standing</span>') + '</td>' +
+          '</tr>';
+        }).join('');
+      }
+    }
+  }
+
+  async function adminClearDriverCooldown(phone) {
+    try {
+      var res = await adminApiFetch('/api/carpool/drivers/' + encodeURIComponent(phone) + '/clear-cooldown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetScore: true })
+      });
+      if (!res.ok) {
+        toast('🔒 Admin verification required to clear cooldown.');
+        return;
+      }
+    } catch (e) {}
+    toast('🔓 Cooldown cleared & reliability score restored to 100%.');
+    loadAdminCarpoolPanel();
+  }
+
+  async function adminDeleteCarpoolRide(rideId) {
+    try {
+      var res = await adminApiFetch('/api/carpool/rides/' + encodeURIComponent(rideId), { method: 'DELETE' });
+      if (!res.ok) {
+        toast('🔒 Admin verification required to delete ride.');
+        return;
+      }
+    } catch (e) {}
+    try {
+      var localRides = JSON.parse(localStorage.getItem('rydealot_carpool_rides') || '[]').filter(function(r) { return r.id !== rideId; });
+      localStorage.setItem('rydealot_carpool_rides', JSON.stringify(localRides));
+      var localReqs = JSON.parse(localStorage.getItem('rydealot_carpool_requests') || '[]').filter(function(rq) { return rq.rideId !== rideId; });
+      localStorage.setItem('rydealot_carpool_requests', JSON.stringify(localReqs));
+    } catch (e) {}
+    toast('🗑️ Carpool trip removed.');
+    loadAdminCarpoolPanel();
+  }
+
+  function updateBusinessModeUI(isCommissionOn) {
+    var commOn = !!isCommissionOn;
+    var svcEl = document.getElementById('svc-toggle-commission');
+    var svcDesc = document.getElementById('svc-commission-desc');
+    var badge = document.getElementById('admin-business-mode-badge');
+    var btnPure = document.getElementById('btn-mode-pure-saas');
+    var btnNonPure = document.getElementById('btn-mode-non-pure-saas');
+    var explainer = document.getElementById('admin-business-mode-explainer');
+    var lockBanner = document.getElementById('comm-settings-locked-banner');
+    var perTripWrap = document.getElementById('comm-per-trip-wrap');
+    var minWalletWrap = document.getElementById('min-wallet-online-wrap');
+    var perTripInput = document.getElementById('comm-per-trip');
+    var minWalletInput = document.getElementById('min-wallet-online');
+
+    if (svcEl) svcEl.value = commOn ? 'true' : 'false';
+    if (svcDesc) {
+      svcDesc.textContent = commOn
+        ? 'Non-Pure SaaS: Per-Ride Commission ON + Online Checkout'
+        : 'Pure SaaS: 0% Commission • Flat Passes Only';
+      svcDesc.style.color = commOn ? '#d97706' : 'var(--mute)';
+    }
+    if (badge) {
+      badge.textContent = commOn ? 'NON-PURE SAAS • COMMISSION ON' : 'PURE SAAS • 0% COMMISSION';
+      badge.style.background = commOn ? '#f59e0b' : '#10b981';
+    }
+    if (btnPure) {
+      btnPure.style.background = commOn ? 'var(--bg)' : '#10b981';
+      btnPure.style.color = commOn ? 'var(--text)' : '#fff';
+      btnPure.style.border = commOn ? '1.5px solid var(--border)' : '2px solid #10b981';
+    }
+    if (btnNonPure) {
+      btnNonPure.style.background = commOn ? '#f59e0b' : 'var(--bg)';
+      btnNonPure.style.color = commOn ? '#000' : 'var(--text)';
+      btnNonPure.style.border = commOn ? '2px solid #f59e0b' : '1.5px solid var(--border)';
+    }
+    if (explainer) {
+      if (commOn) {
+        explainer.style.background = 'rgba(245,158,11,0.1)';
+        explainer.style.borderColor = 'rgba(245,158,11,0.45)';
+        explainer.innerHTML = '<strong>🟠 Non-Pure SaaS Active (Commission ON):</strong> Per-ride commission settings are unlocked below. Drivers can pick the <strong>Per-Ride Commission</strong> plan in their Wallet, and customers can also pay online via Razorpay on Sage Parcels.';
+      } else {
+        explainer.style.background = 'rgba(16,185,129,0.08)';
+        explainer.style.borderColor = 'rgba(16,185,129,0.35)';
+        explainer.innerHTML = '<strong>🟢 Pure SaaS Active (0% Commission):</strong> Rydealot operates strictly as a software-pass platform (Daily ₹25 / Weekly ₹150). Per-ride commission is <strong>OFF</strong>, hidden from Driver Wallet, and customers pay drivers directly via Cash/UPI.';
+      }
+    }
+    if (lockBanner) lockBanner.style.display = commOn ? 'none' : 'block';
+    if (perTripWrap) perTripWrap.style.opacity = commOn ? '1' : '0.45';
+    if (minWalletWrap) minWalletWrap.style.opacity = commOn ? '1' : '0.45';
+    if (perTripInput) perTripInput.disabled = !commOn;
+    if (minWalletInput) minWalletInput.disabled = !commOn;
+  }
+
+  function syncCommissionToggleFromServiceSwitch() {
+    var svcEl = document.getElementById('svc-toggle-commission');
+    var commOn = svcEl ? svcEl.value === 'true' : false;
+    updateBusinessModeUI(commOn);
+    updateServiceBadge();
+  }
+
+  function setAdminBusinessMode(enableCommission) {
+    var commOn = !!enableCommission;
+    var svcEl = document.getElementById('svc-toggle-commission');
+    if (svcEl) svcEl.value = commOn ? 'true' : 'false';
+    updateBusinessModeUI(commOn);
+    savePlatformServices();
+  }
+
+  function syncBonusesToggleFromServiceSwitch() {
+    var svcEl = document.getElementById('svc-toggle-bonuses');
+    var masterEl = document.getElementById('admin-bonuses-master-toggle');
+    if (svcEl && masterEl) masterEl.value = svcEl.value;
+    updateServiceBadge();
+  }
+
+  function toggleAdminBonusesMaster(val) {
+    var svcEl = document.getElementById('svc-toggle-bonuses');
+    var masterEl = document.getElementById('admin-bonuses-master-toggle');
+    if (svcEl) svcEl.value = val;
+    if (masterEl) masterEl.value = val;
+    savePlatformServices();
   }
 
   async function savePlatformServices() {
@@ -2771,6 +3559,9 @@
     var escortP2Val = document.getElementById('svc-toggle-escort-plan2') ? document.getElementById('svc-toggle-escort-plan2').value === 'true' : false;
     var amorelotVal = document.getElementById('svc-toggle-amorelot') ? document.getElementById('svc-toggle-amorelot').value === 'true' : false;
     var rentalsVal = document.getElementById('svc-toggle-rentals') ? document.getElementById('svc-toggle-rentals').value === 'true' : false;
+    var bonusesVal = document.getElementById('svc-toggle-bonuses') ? document.getElementById('svc-toggle-bonuses').value === 'true' : false;
+    var commissionVal = document.getElementById('svc-toggle-commission') ? document.getElementById('svc-toggle-commission').value === 'true' : false;
+    var carpoolVal = document.getElementById('svc-toggle-carpool') ? document.getElementById('svc-toggle-carpool').value === 'true' : true;
 
     var cfg = {
       bike: bikeVal,
@@ -2784,10 +3575,15 @@
       escort_plan1: escortP1Val,
       escort_plan2: escortP2Val,
       amorelot: amorelotVal,
-      rentals: rentalsVal
+      rentals: rentalsVal,
+      bonuses: bonusesVal,
+      commission: commissionVal,
+      carpool: carpoolVal
     };
 
     localStorage.setItem('rydealot_services_config', JSON.stringify(cfg));
+    updateBusinessModeUI(cfg.commission);
+    updateCarpoolBadgeUI(cfg.carpool);
     updateServiceBadge();
 
     try {
@@ -2806,10 +3602,13 @@
           escort_plan2_enabled: cfg.escort_plan2,
           amorelot_enabled: cfg.amorelot,
           rentals_enabled: cfg.rentals,
+          bonuses_enabled: cfg.bonuses,
+          commission_enabled: cfg.commission,
+          carpool_enabled: cfg.carpool,
           updated_at: new Date().toISOString()
         }
       });
-      toast('✅ Granular service switches saved & synced live across network!');
+      toast('✅ Service & Business Mode switches saved & synced live!');
     } catch(e) {
       try {
         await sb('platform_services', {
@@ -2827,7 +3626,10 @@
             escort_plan1_enabled: cfg.escort_plan1,
             escort_plan2_enabled: cfg.escort_plan2,
             amorelot_enabled: cfg.amorelot,
-            rentals_enabled: cfg.rentals
+            rentals_enabled: cfg.rentals,
+            bonuses_enabled: cfg.bonuses,
+            commission_enabled: cfg.commission,
+            carpool_enabled: cfg.carpool
           }
         });
         toast('✅ Granular switches initialized in cloud!');
@@ -3220,6 +4022,12 @@
     if (document.getElementById('comm-per-trip')) document.getElementById('comm-per-trip').value = commCfg.perTrip || 25;
     if (document.getElementById('admin-upi-id')) document.getElementById('admin-upi-id').value = commCfg.upiId || 'rydealot@upi';
     if (document.getElementById('min-wallet-online')) document.getElementById('min-wallet-online').value = commCfg.minBalance || 50;
+    try {
+      var svcCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      updateBusinessModeUI(svcCfg.commission === true);
+    } catch(e) {
+      updateBusinessModeUI(false);
+    }
     loadUpiRecharges();
   }
 

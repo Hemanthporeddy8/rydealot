@@ -363,6 +363,15 @@
       var previewIcon = document.getElementById('rd-kyc-preview-icon');
       if (previewImg) { previewImg.src = finalSnapshot; previewImg.style.display = 'block'; }
       if (previewIcon) previewIcon.style.display = 'none';
+      var selfieViewBtn = document.getElementById('rd-doc-selfie-view-btn');
+      if (selfieViewBtn) {
+        selfieViewBtn.style.display = 'inline-flex';
+        selfieViewBtn.onclick = function() {
+          if (typeof window.openDriverDocPreview === 'function') {
+            window.openDriverDocPreview(finalSnapshot, 'Official KYC Profile Photo');
+          }
+        };
+      }
 
       var avatarImg = document.getElementById('rd-profile-avatar-img');
       var avatarInitials = document.getElementById('rd-profile-avatar-initials');
@@ -403,7 +412,7 @@
 
     } catch(err) {
       console.error('KYC lock error:', err);
-      alert('Error extracting biometric vector: ' + err.message);
+      showToast('Could not process KYC photo: ' + (err.message || 'Please try again'));
     } finally {
       if (kycConfirmLockBtn) {
         kycConfirmLockBtn.disabled = false;
@@ -741,6 +750,42 @@
         stopKycCamera();
         startKycCameraView();
       };
+    }
+    if (kycFallbackBtn && kycFallbackInput) {
+      kycFallbackBtn.onclick = function() {
+        kycFallbackInput.click();
+      };
+      kycFallbackInput.addEventListener('change', function() {
+        var f = kycFallbackInput.files && kycFallbackInput.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+          var dataUrl = ev.target && ev.target.result;
+          if (!dataUrl) return;
+          var hiddenInput = document.getElementById('rd-doc-selfie-data');
+          if (hiddenInput) hiddenInput.value = dataUrl;
+          var previewImg = document.getElementById('rd-kyc-preview-img');
+          var previewIcon = document.getElementById('rd-kyc-preview-icon');
+          if (previewImg) { previewImg.src = dataUrl; previewImg.style.display = 'block'; }
+          if (previewIcon) previewIcon.style.display = 'none';
+          var selfieViewBtn = document.getElementById('rd-doc-selfie-view-btn');
+          if (selfieViewBtn) {
+            selfieViewBtn.style.display = 'inline-flex';
+            selfieViewBtn.onclick = function() {
+              if (typeof window.openDriverDocPreview === 'function') {
+                window.openDriverDocPreview(dataUrl, 'Official KYC Profile Photo');
+              }
+            };
+          }
+          var statusEl = document.getElementById('rd-doc-selfie-status');
+          if (statusEl) {
+            statusEl.innerHTML = '<span style="color:#16a34a; font-weight:800;">✅ Photo selected — tap Save Documents below</span>';
+          }
+          localStorage.setItem('rydealot_driver_live_face', dataUrl);
+          showToast('Photo captured! Tap Save Documents to upload.');
+        };
+        reader.readAsDataURL(f);
+      });
     }
   }
 

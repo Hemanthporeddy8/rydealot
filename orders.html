@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<title>My Orders • Rydealot</title>
+<link rel="icon" href="logo.png" type="image/png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<script>
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    document.documentElement.classList.add('app-is-offline');
+  }
+</script>
+<style>
+  html.app-is-offline body > *:not(#rydealot-offline-overlay) {
+    display: none !important;
+  }
+</style>
+<script src="offline-detector.js"></script>
+<style>
+  :root {
+    --canvas: #F7F8FA;
+    --surface: #FFFFFF;
+    --surface-subtle: #F1F5F9;
+    --ink: #0F172A;
+    --ink-secondary: #475569;
+    --ink-muted: #64748B;
+    --hairline: #E2E8F0;
+    --accent: #2563EB;
+    --accent-hover: #1D4ED8;
+    --ok: #059669;
+    --warn: #B45309;
+    --danger: #DC2626;
+    --radius-card: 16px;
+    --radius-control: 10px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--canvas);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    padding-bottom: 48px;
+  }
+
+  /* Compact Single-Row Top Bar (<= 56px) */
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    height: 56px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .top-bar-inner {
+    max-width: 980px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .top-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: color 0.15s ease;
+  }
+
+  .top-link:hover { color: var(--accent); }
+  .top-link:focus-visible,
+  .filter-btn:focus-visible,
+  .lookup-btn:focus-visible,
+  .order-action:focus-visible,
+  .empty-cta:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .page-heading {
+    font-family: 'Manrope', sans-serif;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Main Container */
+  .page-shell {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 20px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Summary & Lookup Strip */
+  .toolbar-row {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .intro-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .intro-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .intro-meta {
+    font-size: 13px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lookup-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .lookup-input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .lookup-input::placeholder { color: #94A3B8; }
+  .lookup-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .lookup-btn {
+    height: 44px;
+    padding: 0 18px;
+    border-radius: var(--radius-control);
+    border: none;
+    background: var(--ink);
+    color: #FFFFFF;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s ease, transform 0.15s ease;
+  }
+
+  .lookup-btn:hover { background: #1E293B; }
+  .lookup-btn:active { transform: scale(0.98); }
+
+  /* Interactive Segmented Filter Bar */
+  .filter-scroll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px;
+    background: var(--surface-subtle);
+    border-radius: 12px;
+    scrollbar-width: none;
+  }
+
+  .filter-scroll::-webkit-scrollbar { display: none; }
+
+  .filter-btn {
+    min-height: 40px;
+    padding: 8px 14px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .filter-btn:hover { color: var(--ink); }
+
+  .filter-btn.active {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  /* Orders Feed Grid */
+  .orders-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .order-card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .order-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .order-title-group {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .order-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .order-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.3;
+    word-break: break-word;
+  }
+
+  .order-amount {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* Clean Unboxed Metadata Line (Zero-Pill Discipline) */
+  .order-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-text { font-weight: 700; }
+  .status-ok { color: var(--ok); }
+  .status-active { color: var(--accent); }
+  .status-warn { color: var(--warn); }
+  .status-danger { color: var(--danger); }
+
+  .order-details {
+    border-top: 1px solid #F1F5F9;
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    line-height: 1.45;
+  }
+
+  .detail-line {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  .detail-key {
+    min-width: 56px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+
+  .detail-val {
+    color: var(--ink);
+    font-weight: 500;
+    word-break: break-word;
+  }
+
+  .mono-code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .order-foot {
+    border-top: 1px solid #F1F5F9;
+    padding-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .order-action {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-decoration: none;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .order-action:hover {
+    color: var(--accent-hover);
+    text-decoration: underline;
+  }
+
+  /* Loading & Empty States */
+  .state-box {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    padding: 40px 20px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .state-title {
+    font-family: 'Manrope', sans-serif;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .state-desc {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+    max-width: 360px;
+    line-height: 1.5;
+  }
+
+  .empty-cta {
+    margin-top: 6px;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: #FFFFFF;
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+  }
+
+  .empty-cta:hover { background: var(--accent-hover); }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--ink);
+    color: #FFFFFF;
+    padding: 11px 18px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+    z-index: 999;
+  }
+
+  .toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+  }
+
+  @media (min-width: 760px) {
+    .page-shell { padding: 28px 24px 48px; }
+    .toolbar-row {
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    .lookup-form { width: 320px; }
+    .orders-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top-bar">
+  <div class="top-bar-inner">
+    <a href="index.html" class="top-link">
+      <i class="ti ti-arrow-left" aria-hidden="true"></i>
+      <span>Home</span>
+    </a>
+    <h1 class="page-heading">My Orders</h1>
+    <a href="profile.html" class="top-link">
+      <span>Profile</span>
+      <i class="ti ti-user" aria-hidden="true"></i>
+    </a>
+  </div>
+</header>
+
+<main class="page-shell">
+
+  <section class="toolbar-row" aria-label="Order lookup and summary">
+    <div class="intro-line" style="flex-direction:column; gap:4px;">
+      <h2 class="intro-title">All Rides, Parcels &amp; Bookings</h2>
+      <div class="intro-meta" id="orders-summary-meta">Loading your orders...</div>
+    </div>
+
+    <form class="lookup-form" id="phone-lookup-form" onsubmit="handlePhoneLookup(event)">
+      <input
+        type="tel"
+        id="orders-phone-input"
+        class="lookup-input"
+        placeholder="Filter by 10-digit mobile number"
+        inputmode="numeric"
+        maxlength="14"
+        aria-label="Mobile number for order lookup"
+      >
+      <button type="submit" class="lookup-btn" id="btn-refresh-orders">Refresh</button>
+    </form>
+  </section>
+
+  <!-- Interactive Service Filter Tabs -->
+  <nav class="filter-scroll" id="orders-filter-bar" aria-label="Filter orders by service">
+    <button type="button" class="filter-btn active" data-filter="all" onclick="setOrderFilter('all')">All</button>
+    <button type="button" class="filter-btn" data-filter="rides" onclick="setOrderFilter('rides')">Rides</button>
+    <button type="button" class="filter-btn" data-filter="sage" onclick="setOrderFilter('sage')">Sage</button>
+    <button type="button" class="filter-btn" data-filter="alongwith" onclick="setOrderFilter('alongwith')">Along With</button>
+    <button type="button" class="filter-btn" data-filter="goodz" onclick="setOrderFilter('goodz')">Goodz</button>
+    <button type="button" class="filter-btn" data-filter="rentals" onclick="setOrderFilter('rentals')">Rentals</button>
+    <button type="button" class="filter-btn" data-filter="escort" onclick="setOrderFilter('escort')">Escort</button>
+  </nav>
+
+  <!-- Orders List -->
+  <section id="orders-feed" class="orders-grid" aria-live="polite"></section>
+
+</main>
+
+<div id="orders-toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var API_BASE = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1/rest/v1/')
+    : 'https://rydealot-api.rydealotoffical.workers.dev/rest/v1/';
+  var API_KEY = 'rydealot_d1_edge_key';
+
+  var allOrders = [];
+  var activeFilter = 'all';
+  var toastTimer = null;
+
+  var SERVICE_META = {
+    rides: { label: 'Rides', href: 'index.html', cta: 'Book a Ride', linkText: 'Open Rides' },
+    sage: { label: 'Sage Parcel', href: 'sage.html', cta: 'Send a Sage Parcel', linkText: 'Open Sage' },
+    alongwith: { label: 'Along With Cargo', href: 'alongwith.html', cta: 'Book Cargo Relay', linkText: 'Open Along With' },
+    goodz: { label: 'Along With Goodz', href: 'goodz.html', cta: 'Book Goodz Relay', linkText: 'Open Goodz' },
+    rentals: { label: 'Scooty Rentals', href: 'rentals.html', cta: 'Reserve a Scooty', linkText: 'Open Rentals' },
+    escort: { label: 'Night Safety Guardian', href: 'escort.html', cta: 'Open Night Guardian', linkText: 'Open Escort' }
+  };
+
+  function showToast(msg) {
+    var el = document.getElementById('orders-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('show');
+    }, 2600);
+  }
+
+  function safeJsonParse(raw, fallback) {
+    try {
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function cleanPhone(val) {
+    var digits = String(val || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  }
+
+  function parseTimestamp(val) {
+    if (!val) return 0;
+    if (typeof val === 'number') return val;
+    var ts = Date.parse(val);
+    return isNaN(ts) ? 0 : ts;
+  }
+
+  function formatDate(ts, fallbackStr) {
+    if (ts && ts > 0) {
+      return new Date(ts).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+    return fallbackStr || 'Recent';
+  }
+
+  function formatStatus(raw) {
+    var s = String(raw || 'confirmed').toLowerCase();
+    if (s === 'completed' || s === 'delivered' || s === 'paid' || s === 'active' || s === 'confirmed') {
+      return { text: s.charAt(0).toUpperCase() + s.slice(1), cls: 'status-ok' };
+    }
+    if (s === 'in_transit' || s === 'picked_up' || s === 'assigned' || s === 'accepted' || s === 'reserved') {
+      return { text: s.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }), cls: 'status-active' };
+    }
+    if (s === 'cancelled' || s === 'expired' || s === 'declined' || s === 'declined_full') {
+      return { text: s.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }), cls: 'status-danger' };
+    }
+    return { text: s.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }), cls: 'status-warn' };
+  }
+
+  function parsePaymentTagFromNotes(notes) {
+    if (!notes) return '';
+    var text = String(notes);
+    var txnMatch = text.match(/TXN:\s*([A-Za-z0-9_]+)/);
+    if (text.indexOf('RAZORPAY_ONLINE') !== -1) {
+      return txnMatch ? ('Paid via Razorpay (' + txnMatch[1].slice(0, 14) + ')') : 'Paid via Razorpay';
+    }
+    if (text.indexOf('RECEIVER_COD') !== -1) return 'Cash on Drop (COD)';
+    if (text.indexOf('SENDER_CASH_ON_PICKUP') !== -1) return 'Cash on Pickup';
+    return '';
+  }
+
+  async function apiGet(path) {
+    try {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 4500);
+      var res = await fetch(API_BASE + path, {
+        headers: {
+          apikey: API_KEY,
+          Authorization: 'Bearer ' + API_KEY
+        },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) return [];
+      var data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function getActiveUserContext() {
+    var sess = safeJsonParse(localStorage.getItem('rydealot_user_session'), {}) || {};
+    var legacy = safeJsonParse(localStorage.getItem('rydealot_user'), {}) || {};
+    var inputEl = document.getElementById('orders-phone-input');
+    var typedPhone = inputEl ? cleanPhone(inputEl.value) : '';
+    var storedPhone = cleanPhone(sess.phone || localStorage.getItem('rydealot_sender_phone') || legacy.phone || '');
+    return {
+      name: (sess.name || legacy.name || '').trim(),
+      phone: typedPhone || storedPhone
+    };
+  }
+
+  async function loadRidesOrders(ctx) {
+    var items = [];
+    var seen = {};
+
+    if (ctx.name) {
+      var rows = await apiGet('bookings?user_name=eq.' + encodeURIComponent(ctx.name) + '&order=created_at.desc&limit=25');
+      rows.forEach(function (b) {
+        var id = String(b.id || ('ride_' + b.created_at));
+        if (seen[id]) return;
+        seen[id] = true;
+        var vMap = { bike: 'Bike Taxi', auto: 'Auto Direct', auto_share: 'Auto Share', car: 'Cab Ride' };
+        items.push({
+          id: id,
+          service: 'rides',
+          title: vMap[b.vehicle_type] || 'Ride Booking',
+          amount: Number(b.fare) || 0,
+          status: b.status || 'completed',
+          timestamp: parseTimestamp(b.created_at),
+          dateLabel: formatDate(parseTimestamp(b.created_at)),
+          paymentLabel: b.payment_method || '',
+          pickup: b.pickup_label || '',
+          drop: b.drop_label || '',
+          refCode: b.id ? String(b.id).slice(0, 14) : '',
+          extra: b.rider_name ? ('Captain: ' + b.rider_name) : ''
+        });
+      });
+    }
+
+    var localTrips = safeJsonParse(localStorage.getItem('rydealot_customer_trips'), []);
+    if (Array.isArray(localTrips)) {
+      localTrips.forEach(function (t, idx) {
+        var id = String(t.id || ('local_ride_' + idx + '_' + (t.date || '')));
+        if (seen[id]) return;
+        seen[id] = true;
+        items.push({
+          id: id,
+          service: 'rides',
+          title: t.vehicle === 'auto' ? 'Auto Ride' : (t.vehicle === 'car' ? 'Cab Ride' : 'Bike Ride'),
+          amount: Number(t.fare) || 0,
+          status: t.status || 'completed',
+          timestamp: parseTimestamp(t.createdAt || t.date),
+          dateLabel: formatDate(parseTimestamp(t.createdAt), t.date || 'Completed'),
+          paymentLabel: t.paymentMethod || '',
+          pickup: t.pickup || 'Pickup',
+          drop: t.drop || 'Destination',
+          refCode: '',
+          extra: ''
+        });
+      });
+    }
+
+    return items;
+  }
+
+  async function loadSageOrders(ctx) {
+    var rows = [];
+    var seen = {};
+
+    if (ctx.phone && ctx.phone.length >= 10) {
+      var byPhone = await apiGet('sage_parcels?sender_phone=ilike.*' + encodeURIComponent(ctx.phone) + '*&order=created_at.desc&limit=25');
+      rows = rows.concat(byPhone);
+    }
+
+    var activeId = localStorage.getItem('rydealot_active_parcel_id');
+    if (activeId) {
+      var byId = await apiGet('sage_parcels?id=eq.' + encodeURIComponent(activeId));
+      rows = rows.concat(byId);
+    }
+
+    var items = [];
+    rows.forEach(function (p) {
+      if (!p || !p.id || seen[p.id]) return;
+      seen[p.id] = true;
+      var cat = p.package_category ? (p.package_category.charAt(0).toUpperCase() + p.package_category.slice(1)) : 'Parcel';
+      items.push({
+        id: p.id,
+        service: 'sage',
+        title: cat + ' Delivery',
+        amount: Number(p.fare) || 0,
+        status: p.status || 'pending',
+        timestamp: parseTimestamp(p.created_at),
+        dateLabel: formatDate(parseTimestamp(p.created_at)),
+        paymentLabel: parsePaymentTagFromNotes(p.notes),
+        pickup: p.pickup_address || '',
+        drop: p.drop_address || '',
+        refCode: p.permanent_ride_pin ? ('PIN ' + p.permanent_ride_pin) : '',
+        extra: p.receiver_name ? ('Receiver: ' + p.receiver_name) : ''
+      });
+    });
+
+    return items;
+  }
+
+  async function loadAlongWithOrders(ctx) {
+    var rows = [];
+    var seen = {};
+
+    if (ctx.phone && ctx.phone.length >= 10) {
+      var byPhone = await apiGet('cargo_bookings?sender_phone=ilike.*' + encodeURIComponent(ctx.phone) + '*&order=created_at.desc&limit=25');
+      rows = rows.concat(byPhone);
+    }
+
+    var bookedIds = safeJsonParse(localStorage.getItem('rydealot_booked_ids'), []);
+    if (Array.isArray(bookedIds) && bookedIds.length > 0) {
+      var cleanIds = bookedIds.slice(0, 8).filter(function (id) { return typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id); });
+      if (cleanIds.length > 0) {
+        var byIds = await apiGet('cargo_bookings?id=in.(' + cleanIds.join(',') + ')&order=created_at.desc');
+        rows = rows.concat(byIds);
+      }
+    }
+
+    var items = [];
+    rows.forEach(function (c) {
+      if (!c || !c.id || seen[c.id]) return;
+      seen[c.id] = true;
+      var fare = Number(c.total_fare || c.fare || c.price || 49) || 0;
+      items.push({
+        id: c.id,
+        service: 'alongwith',
+        title: (c.item_description || c.package_type || 'Intercity Cargo Shipment'),
+        amount: fare,
+        status: c.status || 'pending',
+        timestamp: parseTimestamp(c.created_at),
+        dateLabel: formatDate(parseTimestamp(c.created_at)),
+        paymentLabel: c.payment_id ? ('Token Paid (' + String(c.payment_id).slice(0, 14) + ')') : (c.payment_status || ''),
+        pickup: c.pickup_city || c.origin || c.pickup_address || '',
+        drop: c.drop_city || c.destination || c.drop_address || '',
+        refCode: c.handover_otp ? ('OTP ' + c.handover_otp) : String(c.id).slice(0, 12),
+        extra: c.receiver_name ? ('Receiver: ' + c.receiver_name) : ''
+      });
+    });
+
+    return items;
+  }
+
+  function loadGoodzOrders() {
+    var list = safeJsonParse(localStorage.getItem('rydealot_goodz_bookings'), []);
+    if (!Array.isArray(list)) return [];
+    return list.map(function (g, idx) {
+      var fromCity = g.pickupCity ? (g.pickupCity.charAt(0).toUpperCase() + g.pickupCity.slice(1)) : 'Pickup';
+      var toCity = g.dropCity ? (g.dropCity.charAt(0).toUpperCase() + g.dropCity.slice(1)) : 'Drop';
+      var modeLabel = g.vehicleMode === 'cab' ? 'Cab Boot Relay' : 'Bus Cargo Relay';
+      return {
+        id: g.id || ('goodz_' + idx),
+        service: 'goodz',
+        title: fromCity + ' to ' + toCity + ' · ' + modeLabel,
+        amount: Number(g.amount) || 0,
+        status: 'confirmed',
+        timestamp: parseTimestamp(g.createdAt),
+        dateLabel: formatDate(parseTimestamp(g.createdAt)),
+        paymentLabel: g.paymentMethod === 'razorpay'
+          ? ('Paid via Razorpay' + (g.paymentId ? (' (' + String(g.paymentId).slice(0, 12) + ')') : ''))
+          : 'Pay on Handover',
+        pickup: g.pickupAddress || fromCity,
+        drop: toCity + (g.deliveryMode === 'doorstep' ? ' (Doorstep)' : ' (Hub / Meetup)'),
+        refCode: g.id || '',
+        extra: g.receiverName ? ('Receiver: ' + g.receiverName) : ''
+      };
+    });
+  }
+
+  function loadRentalOrders() {
+    var list = safeJsonParse(localStorage.getItem('rydealot_rental_passes'), []);
+    if (!Array.isArray(list)) return [];
+    return list.map(function (r, idx) {
+      var tokenNum = parseInt(String(r.token || '0').replace(/[^0-9]/g, ''), 10) || 0;
+      var balNum = parseInt(String(r.balance || '0').replace(/[^0-9]/g, ''), 10) || 0;
+      return {
+        id: r.id || ('rental_' + idx),
+        service: 'rentals',
+        title: (r.vehicle || 'Scooty Rental') + (r.bay ? (' · Bay #' + r.bay) : ''),
+        amount: tokenNum + balNum,
+        status: 'reserved',
+        timestamp: parseTimestamp(r.date) || (Date.now() - idx * 60000),
+        dateLabel: r.date || 'Booked',
+        paymentLabel: r.paymentMethod === 'razorpay'
+          ? ('Token ' + (r.token || '') + ' Paid via Razorpay')
+          : ('Token ' + (r.token || '') + ' at Counter'),
+        pickup: r.hub || (r.destination || 'Rental Counter'),
+        drop: r.luggage && r.luggage !== 'None' ? ('Luggage: ' + r.luggage) : ('Counter balance: ' + (r.balance || '₹0')),
+        refCode: r.id || '',
+        extra: r.paymentId ? ('Ref: ' + String(r.paymentId).slice(0, 14)) : ''
+      };
+    });
+  }
+
+  function loadEscortOrders() {
+    var raw = safeJsonParse(localStorage.getItem('rydealot_active_escort_plan'), null);
+    if (!raw) return [];
+    var list = Array.isArray(raw) ? raw : [raw];
+    return list.map(function (e, idx) {
+      return {
+        id: e.paymentId || ('escort_' + idx),
+        service: 'escort',
+        title: e.label || 'Night Safety Guardian',
+        amount: Number(e.price) || 29,
+        status: 'active',
+        timestamp: parseTimestamp(e.activatedAt),
+        dateLabel: formatDate(parseTimestamp(e.activatedAt)),
+        paymentLabel: e.paymentMethod === 'razorpay'
+          ? ('Paid via Razorpay' + (e.paymentId ? (' (' + String(e.paymentId).slice(0, 12) + ')') : ''))
+          : 'Added to Ride Fare',
+        pickup: '50m corridor observation & voice check active',
+        drop: '',
+        refCode: e.paymentId ? String(e.paymentId).slice(0, 14) : 'ACTIVE',
+        extra: ''
+      };
+    });
+  }
+
+  function updateFilterCounts() {
+    var counts = { all: allOrders.length, rides: 0, sage: 0, alongwith: 0, goodz: 0, rentals: 0, escort: 0 };
+    allOrders.forEach(function (o) {
+      if (counts[o.service] !== undefined) counts[o.service]++;
+    });
+
+    var labels = {
+      all: 'All',
+      rides: 'Rides',
+      sage: 'Sage',
+      alongwith: 'Along With',
+      goodz: 'Goodz',
+      rentals: 'Rentals',
+      escort: 'Escort'
+    };
+
+    var btns = document.querySelectorAll('#orders-filter-bar .filter-btn');
+    btns.forEach(function (btn) {
+      var key = btn.getAttribute('data-filter');
+      var count = counts[key] || 0;
+      btn.textContent = count > 0 ? (labels[key] + ' (' + count + ')') : labels[key];
+      btn.classList.toggle('active', key === activeFilter);
+    });
+  }
+
+  function renderOrderCard(order) {
+    var meta = SERVICE_META[order.service] || SERVICE_META.rides;
+    var st = formatStatus(order.status);
+
+    var card = document.createElement('article');
+    card.className = 'order-card';
+
+    // Header: Service kicker + Title + Amount
+    var head = document.createElement('div');
+    head.className = 'order-head';
+
+    var titleGroup = document.createElement('div');
+    titleGroup.className = 'order-title-group';
+
+    var kicker = document.createElement('div');
+    kicker.className = 'order-kicker';
+    kicker.textContent = meta.label;
+
+    var title = document.createElement('h3');
+    title.className = 'order-title';
+    title.textContent = order.title;
+
+    titleGroup.appendChild(kicker);
+    titleGroup.appendChild(title);
+
+    var amt = document.createElement('div');
+    amt.className = 'order-amount';
+    amt.textContent = '₹' + (Number(order.amount) || 0);
+
+    head.appendChild(titleGroup);
+    head.appendChild(amt);
+    card.appendChild(head);
+
+    // Unboxed Metadata Row (Date · Status · Payment)
+    var metaRow = document.createElement('div');
+    metaRow.className = 'order-meta';
+
+    var statusSpan = document.createElement('span');
+    statusSpan.className = 'status-text ' + st.cls;
+    statusSpan.textContent = st.text;
+    metaRow.appendChild(statusSpan);
+
+    if (order.dateLabel) {
+      var sep1 = document.createElement('span');
+      sep1.setAttribute('aria-hidden', 'true');
+      sep1.textContent = '·';
+      var dateSpan = document.createElement('span');
+      dateSpan.textContent = order.dateLabel;
+      metaRow.appendChild(sep1);
+      metaRow.appendChild(dateSpan);
+    }
+
+    if (order.paymentLabel) {
+      var sep2 = document.createElement('span');
+      sep2.setAttribute('aria-hidden', 'true');
+      sep2.textContent = '·';
+      var paySpan = document.createElement('span');
+      paySpan.textContent = order.paymentLabel;
+      metaRow.appendChild(sep2);
+      metaRow.appendChild(paySpan);
+    }
+
+    card.appendChild(metaRow);
+
+    // Details (Route / Hub / Extra)
+    if (order.pickup || order.drop || order.extra) {
+      var details = document.createElement('div');
+      details.className = 'order-details';
+
+      if (order.pickup) {
+        var row1 = document.createElement('div');
+        row1.className = 'detail-line';
+        var k1 = document.createElement('span');
+        k1.className = 'detail-key';
+        k1.textContent = order.service === 'rentals' ? 'Hub' : (order.service === 'escort' ? 'Shield' : 'From');
+        var v1 = document.createElement('span');
+        v1.className = 'detail-val';
+        v1.textContent = order.pickup;
+        row1.appendChild(k1);
+        row1.appendChild(v1);
+        details.appendChild(row1);
+      }
+
+      if (order.drop) {
+        var row2 = document.createElement('div');
+        row2.className = 'detail-line';
+        var k2 = document.createElement('span');
+        k2.className = 'detail-key';
+        k2.textContent = order.service === 'rentals' ? 'Notes' : 'To';
+        var v2 = document.createElement('span');
+        v2.className = 'detail-val';
+        v2.textContent = order.drop;
+        row2.appendChild(k2);
+        row2.appendChild(v2);
+        details.appendChild(row2);
+      }
+
+      if (order.extra) {
+        var row3 = document.createElement('div');
+        row3.className = 'detail-line';
+        var k3 = document.createElement('span');
+        k3.className = 'detail-key';
+        k3.textContent = 'Info';
+        var v3 = document.createElement('span');
+        v3.className = 'detail-val';
+        v3.textContent = order.extra;
+        row3.appendChild(k3);
+        row3.appendChild(v3);
+        details.appendChild(row3);
+      }
+
+      card.appendChild(details);
+    }
+
+    // Footer: Reference Code + Direct Action Link
+    var foot = document.createElement('div');
+    foot.className = 'order-foot';
+
+    var refSpan = document.createElement('span');
+    refSpan.className = 'mono-code';
+    refSpan.textContent = order.refCode || '';
+
+    var link = document.createElement('a');
+    link.className = 'order-action';
+    link.href = meta.href;
+    link.textContent = meta.linkText + ' →';
+
+    foot.appendChild(refSpan);
+    foot.appendChild(link);
+    card.appendChild(foot);
+
+    return card;
+  }
+
+  function renderFeed() {
+    var feed = document.getElementById('orders-feed');
+    if (!feed) return;
+    feed.textContent = '';
+
+    var filtered = activeFilter === 'all'
+      ? allOrders
+      : allOrders.filter(function (o) { return o.service === activeFilter; });
+
+    if (filtered.length === 0) {
+      var box = document.createElement('div');
+      box.className = 'state-box';
+      box.style.gridColumn = '1 / -1';
+
+      var meta = SERVICE_META[activeFilter] || { label: 'Rydealot', href: 'index.html', cta: 'Explore Services' };
+
+      var heading = document.createElement('h3');
+      heading.className = 'state-title';
+      heading.textContent = activeFilter === 'all'
+        ? 'No orders yet'
+        : ('No ' + meta.label + ' orders found');
+
+      var desc = document.createElement('p');
+      desc.className = 'state-desc';
+      desc.textContent = activeFilter === 'all'
+        ? 'Your Rides, Sage parcels, Along With cargo, Goodz relays, Scooty Rentals, and Escort bookings will appear here automatically. You can also enter a mobile number above to look up orders.'
+        : ('Bookings you place in ' + meta.label + ' will show up here with live status and payment details.');
+
+      var cta = document.createElement('a');
+      cta.className = 'empty-cta';
+      cta.href = meta.href;
+      cta.textContent = meta.cta;
+
+      box.appendChild(heading);
+      box.appendChild(desc);
+      box.appendChild(cta);
+      feed.appendChild(box);
+      return;
+    }
+
+    filtered.forEach(function (order) {
+      feed.appendChild(renderOrderCard(order));
+    });
+  }
+
+  function renderLoading() {
+    var feed = document.getElementById('orders-feed');
+    if (!feed) return;
+    feed.textContent = '';
+    var box = document.createElement('div');
+    box.className = 'state-box';
+    box.style.gridColumn = '1 / -1';
+    var t = document.createElement('div');
+    t.className = 'state-title';
+    t.textContent = 'Syncing your orders...';
+    var d = document.createElement('p');
+    d.className = 'state-desc';
+    d.textContent = 'Checking Rides, Sage, Along With, Goodz, Rentals, and Escort.';
+    box.appendChild(t);
+    box.appendChild(d);
+    feed.appendChild(box);
+  }
+
+  async function loadAllOrders(fromManualSubmit) {
+    renderLoading();
+    var ctx = getActiveUserContext();
+    var summaryEl = document.getElementById('orders-summary-meta');
+
+    var results = await Promise.all([
+      loadRidesOrders(ctx),
+      loadSageOrders(ctx),
+      loadAlongWithOrders(ctx)
+    ]);
+
+    var combined = []
+      .concat(results[0])
+      .concat(results[1])
+      .concat(results[2])
+      .concat(loadGoodzOrders())
+      .concat(loadRentalOrders())
+      .concat(loadEscortOrders());
+
+    combined.sort(function (a, b) {
+      return (b.timestamp || 0) - (a.timestamp || 0);
+    });
+
+    allOrders = combined;
+    updateFilterCounts();
+    renderFeed();
+
+    if (summaryEl) {
+      var who = ctx.name || (ctx.phone ? ('+91 ' + ctx.phone) : 'this device');
+      summaryEl.textContent = allOrders.length + ' order' + (allOrders.length === 1 ? '' : 's') + ' found for ' + who;
+    }
+
+    if (fromManualSubmit) {
+      showToast('Orders refreshed');
+    }
+  }
+
+  window.setOrderFilter = function (filterKey) {
+    activeFilter = filterKey || 'all';
+    updateFilterCounts();
+    renderFeed();
+  };
+
+  window.handlePhoneLookup = function (e) {
+    if (e) e.preventDefault();
+    var input = document.getElementById('orders-phone-input');
+    var digits = cleanPhone(input ? input.value : '');
+    if (input && input.value.trim() && digits.length < 10) {
+      showToast('Enter a valid 10-digit mobile number');
+      return;
+    }
+    if (digits.length === 10) {
+      localStorage.setItem('rydealot_sender_phone', digits);
+    }
+    loadAllOrders(true);
+  };
+
+  window.addEventListener('DOMContentLoaded', function () {
+    var ctx = getActiveUserContext();
+    var input = document.getElementById('orders-phone-input');
+    if (input && ctx.phone) {
+      input.value = ctx.phone;
+    }
+
+    // Optional URL hash/query filter e.g. orders.html?tab=sage
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var tab = params.get('tab');
+      if (tab && SERVICE_META[tab]) {
+        activeFilter = tab;
+      }
+    } catch (e) {}
+
+    loadAllOrders(false);
+  });
+})();
+</script>
+</body>
+</html>

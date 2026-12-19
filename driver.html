@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=3.4">
-<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles) • Zero Leaflet • Zero OpenStreetMap -->
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
-<script src="https://unpkg.com/@protomaps/basemaps@5.2.0/dist/basemaps.js" crossorigin="anonymous"></script>
-<script src="supermaps-adapter.js"></script>
+<!-- Rydealot Supermaps Vector Engine (MapLibre GL + PMTiles • Vendored Locally) -->
+<link rel="stylesheet" href="supermaps/vendor/maplibre-gl.css" />
+<script src="supermaps/vendor/maplibre-gl.js"></script>
+<script src="supermaps/vendor/pmtiles.js"></script>
+<script src="supermaps/vendor/basemaps.js"></script>
+<script src="supermaps-adapter.js?v=6"></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 <script>
   if (typeof ort !== 'undefined') {
@@ -124,7 +124,6 @@
   <!-- Top Switch Header -->
   <div class="driver-switch-bar switch-bar">
     <a href="index.html" class="driver-switch-link">&larr; Passenger App</a>
-    <a href="login.html?redirect=driver.html" class="driver-switch-link" style="color:#2563eb; font-weight:800;">🔐 Login / OTP</a>
     <button class="switch-link-inline pwa-install-btn" style="display:none; color:var(--signal); font-weight:700;">Install App &darr;</button>
   </div>
 
@@ -142,21 +141,29 @@
     <!-- 1. SETUP / EDIT PROFILE SECTION -->
     <div class="section" id="rd-setup-section" style="display:none; flex-direction:column; gap:12px;">
       <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1.5px solid var(--border); padding-bottom:10px; margin-bottom:6px;">
-        <h2 style="font-size:16px; font-weight:900; margin:0;" id="rd-profile-title">✏️ Edit Driver Profile</h2>
-        <button type="button" id="rd-setup-back-btn" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-weight:700; font-size:11px; cursor:pointer;">&larr; Back to Dashboard</button>
+        <h2 style="font-size:16px; font-weight:900; margin:0;" id="rd-profile-title">✏️ Driver Profile</h2>
+        <button type="button" id="rd-setup-back-btn" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-weight:700; font-size:11px; cursor:pointer;">&larr; Dashboard</button>
       </div>
-      <div class="field">
-        <label>Your Full Name</label>
-        <input type="text" id="rd-rider-name" placeholder="e.g. Arjun Mehta">
+      <div id="rd-account-identity-card" style="display:none; background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:10px 12px; align-items:center; justify-content:space-between; gap:10px;">
+        <div style="min-width:0;">
+          <div style="font-size:10px; font-weight:800; color:#64748b; text-transform:uppercase; letter-spacing:0.4px;">Account Profile</div>
+          <div id="rd-account-identity-name" style="font-size:14px; font-weight:900; color:#0f172a; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">—</div>
+          <div id="rd-account-identity-phone" style="font-size:11.5px; font-weight:700; color:#475569; margin-top:1px;">—</div>
+        </div>
+        <span style="font-size:10px; font-weight:800; background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; padding:3px 8px; border-radius:99px; flex-shrink:0;">Synced</span>
+      </div>
+      <div class="field" id="rd-rider-name-field">
+        <label>Full Name</label>
+        <input type="text" id="rd-rider-name" placeholder="Enter full name">
       </div>
       <div class="field">
         <label>Vehicle Type</label>
         <select id="rd-rider-vtype">
-          <option value="bike" selected>🛵 Bike Taxi Only (Passengers Only)</option>
-          <option value="bike_and_sage">🛵📦 Bike Taxi + Sage Parcels (Both - Max Earnings)</option>
-          <option value="sage_only">📦 Sage Parcels Only (No Passengers - Deliveries Only)</option>
-          <option value="auto">🛺 Auto (Direct)</option>
-          <option value="auto_share">👥 Auto Share (Pool)</option>
+          <option value="bike" selected>🛵 Bike Taxi</option>
+          <option value="bike_and_sage">🛵📦 Bike Taxi + Sage Parcels</option>
+          <option value="sage_only">📦 Sage Parcels Only</option>
+          <option value="auto">🛺 Auto</option>
+          <option value="auto_share">👥 Auto Share</option>
           <option value="car">🚗 Cab / Commercial EV</option>
         </select>
         <script>
@@ -168,8 +175,8 @@
                 if (sel) {
                   var b1 = sel.querySelector('option[value="bike"]');
                   var b2 = sel.querySelector('option[value="bike_and_sage"]');
-                  if (b1) { b1.disabled = true; b1.textContent = '🛵 Bike Taxi (Paused by Admin)'; }
-                  if (b2) { b2.disabled = true; b2.textContent = '🛵📦 Bike + Sage (Paused by Admin)'; }
+                  if (b1) { b1.disabled = true; b1.hidden = true; }
+                  if (b2) { b2.disabled = true; b2.hidden = true; }
                   if (sel.value === 'bike' || sel.value === 'bike_and_sage') sel.value = 'sage_only';
                 }
               }
@@ -179,77 +186,123 @@
       </div>
       <div class="field">
         <label>Vehicle Model</label>
-        <input type="text" id="rd-rider-vlabel" placeholder="e.g. Hero Splendor / Bajaj Compact">
+        <input type="text" id="rd-rider-vlabel" placeholder="Enter vehicle model">
       </div>
       <div class="field">
         <label>Vehicle Plate Number</label>
-        <input type="text" id="rd-rider-plate" placeholder="e.g. TS 03 AB 4521">
+        <input type="text" id="rd-rider-plate" placeholder="Enter plate number">
       </div>
-      <div class="field">
-        <label>Phone Number (for passenger calls)</label>
-        <input type="tel" id="rd-rider-phone" placeholder="98765 43210">
-      </div>
-
-      <!-- Document Verification Section -->
-      <div style="margin-top:16px; padding-top:16px; border-top:1.5px solid var(--border);">
-        <h3 style="font-size:14px; font-weight:800; color:var(--text); margin-bottom:4px;">📄 Driver Document Verification</h3>
-        <p style="font-size:11px; color:var(--text-mute); margin-bottom:12px;">Upload photos of your official documents for admin verification</p>
-
-        <div class="field" style="margin-bottom:12px;">
-          <label style="font-size:11px;">1. Driving License (DL)</label>
-          <input type="file" id="rd-doc-dl" accept="image/*" style="font-size:12px; padding:6px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:3px;">
-            <span id="rd-doc-dl-status" class="helptext" style="color:var(--amber); font-weight:700;">⏳ Upload pending</span>
-          </div>
-        </div>
-
-        <div class="field" style="margin-bottom:12px;">
-          <label style="font-size:11px;">2. Vehicle Registration Certificate (RC)</label>
-          <input type="file" id="rd-doc-rc" accept="image/*" style="font-size:12px; padding:6px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:3px;">
-            <span id="rd-doc-rc-status" class="helptext" style="color:var(--amber); font-weight:700;">⏳ Upload pending</span>
-          </div>
-        </div>
-
-        <div class="field" style="margin-bottom:12px;">
-          <label style="font-size:11px;">3. Aadhaar Card</label>
-          <input type="file" id="rd-doc-aadhaar" accept="image/*" style="font-size:12px; padding:6px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:3px;">
-            <span id="rd-doc-aadhaar-status" class="helptext" style="color:var(--amber); font-weight:700;">⏳ Upload pending</span>
-          </div>
-        </div>
-
-        <div class="field" style="margin-bottom:14px; background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px;">
-          <label style="font-size:12px; font-weight:800; display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span>📸 4. Official KYC Profile Photo</span>
-            <span style="font-size:9px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-weight:800;">LIVE CAMERA ONLY</span>
-          </label>
-          <p style="font-size:11px; color:#64748b; margin:0 0 10px; line-height:1.4;">
-            Take a real-time live selfie using your device's camera for KYC facial recognition.
-          </p>
-          <div style="display:flex; align-items:center; gap:12px;">
-            <div id="rd-kyc-preview-wrap" style="width:60px; height:60px; border-radius:50%; border:2px dashed #94a3b8; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e2e8f0; flex-shrink:0;">
-              <img id="rd-kyc-preview-img" src="" alt="KYC Selfie" style="display:none; width:100%; height:100%; object-fit:cover;">
-              <span id="rd-kyc-preview-icon" style="font-size:24px;">👤</span>
-            </div>
-            <div style="flex:1;">
-              <button type="button" id="rd-open-kyc-cam-btn" class="btn" style="padding:8px 12px; font-size:12px; font-weight:800; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; gap:6px; margin:0; border-radius:8px;">
-                <span>📸 Take Live KYC Selfie</span>
-              </button>
-              <button type="button" id="rd-open-kyc-fallback-btn" style="background:transparent; color:#475569; border:1px solid #cbd5e1; border-radius:6px; padding:5px 8px; font-size:10.5px; font-weight:700; margin-top:5px; cursor:pointer; width:100%; text-align:center;">📱 Having camera issues? Tap to Snap Photo</button>
-              <div id="rd-doc-selfie-status" class="helptext" style="color:var(--amber); font-weight:700; margin-top:4px;">⏳ KYC Selfie pending</div>
-            </div>
-          </div>
-          <input type="file" id="rd-doc-selfie-fallback" accept="image/*" capture="user" style="display:none;">
-          <input type="hidden" id="rd-doc-selfie-data" value="">
-        </div>
+      <div class="field" id="rd-rider-phone-field">
+        <label>Phone Number</label>
+        <input type="tel" id="rd-rider-phone" placeholder="Enter phone number">
       </div>
 
-      <p style="font-size:11px; color:#94a3b8; text-align:center; margin:12px 0 6px; line-height:1.4;">
-        By saving documents and registering, you agree to the <a href="terms.html" target="_blank" style="color:#38bdf8; text-decoration:underline; font-weight:700;">Driver Partner Terms</a> (Platform Access Fee • No Guaranteed Ride Volume) &amp; <a href="privacy.html" target="_blank" style="color:#38bdf8; text-decoration:underline; font-weight:700;">Privacy Policy</a>.
+      <button type="button" id="rd-setup-open-docs-btn" style="width:100%; display:flex; align-items:center; justify-content:space-between; background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:12px; padding:12px 14px; margin-top:4px; cursor:pointer; color:#0f172a; font-weight:800; font-size:13px;">
+        <span style="display:flex; align-items:center; gap:8px;"><span>📄</span> <span>Driver Documents &amp; KYC</span></span>
+        <span style="font-size:12px; color:#2563eb;">Open &rarr;</span>
+      </button>
+
+      <p style="font-size:11px; color:#94a3b8; text-align:center; margin:8px 0 4px; line-height:1.4;">
+        By continuing, you agree to the <a href="terms.html" target="_blank" style="color:#38bdf8; text-decoration:underline; font-weight:700;">Driver Terms</a> &amp; <a href="privacy.html" target="_blank" style="color:#38bdf8; text-decoration:underline; font-weight:700;">Privacy Policy</a>.
       </p>
 
-      <button class="btn" id="rd-save-profile-btn" style="margin-top:6px; background:var(--accent);">💾 Save & Update All Documents</button>
+      <button class="btn" id="rd-save-profile-btn" style="margin-top:4px; background:var(--accent);">💾 Save Profile</button>
+    </div>
+
+    <!-- 1B. DEDICATED DRIVER DOCUMENTS & KYC SECTION -->
+    <div class="section" id="rd-docs-section" style="display:none; flex-direction:column; gap:12px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1.5px solid var(--border); padding-bottom:10px; margin-bottom:2px;">
+        <div>
+          <h2 style="font-size:16px; font-weight:900; margin:0; color:var(--text);">📄 Driver Documents</h2>
+          <p style="font-size:11px; color:var(--text-mute); margin:2px 0 0;">Upload or view your verification documents</p>
+        </div>
+        <button type="button" id="rd-docs-back-btn" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-weight:700; font-size:11px; cursor:pointer;">&larr; Back</button>
+      </div>
+
+      <!-- 1. Driving License -->
+      <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="rd-doc-dl-preview-wrap" style="width:54px; height:54px; border-radius:10px; border:1.5px dashed #94a3b8; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e2e8f0; flex-shrink:0;">
+            <img id="rd-doc-dl-preview-img" src="" alt="Driving License" style="display:none; width:100%; height:100%; object-fit:cover;">
+            <span id="rd-doc-dl-preview-icon" style="font-size:22px;">🪪</span>
+          </div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:6px;">1. Driving License (DL)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <label for="rd-doc-dl" style="display:inline-flex; align-items:center; justify-content:center; gap:5px; background:#0f172a; color:#fff; border-radius:8px; padding:7px 12px; font-size:11.5px; font-weight:800; cursor:pointer;">📤 Choose Photo</label>
+              <button type="button" id="rd-doc-dl-view-btn" style="display:none; align-items:center; justify-content:center; gap:4px; background:#fff; color:#1d4ed8; border:1.5px solid #93c5fd; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:800; cursor:pointer;">👁️ View</button>
+            </div>
+            <input type="file" id="rd-doc-dl" accept="image/*" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
+          </div>
+        </div>
+        <div id="rd-doc-dl-status" class="helptext" style="color:var(--amber); font-weight:700; margin-top:8px;">⏳ Upload pending</div>
+      </div>
+
+      <!-- 2. Vehicle RC -->
+      <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="rd-doc-rc-preview-wrap" style="width:54px; height:54px; border-radius:10px; border:1.5px dashed #94a3b8; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e2e8f0; flex-shrink:0;">
+            <img id="rd-doc-rc-preview-img" src="" alt="Vehicle RC" style="display:none; width:100%; height:100%; object-fit:cover;">
+            <span id="rd-doc-rc-preview-icon" style="font-size:22px;">📋</span>
+          </div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:6px;">2. Vehicle Registration (RC)</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <label for="rd-doc-rc" style="display:inline-flex; align-items:center; justify-content:center; gap:5px; background:#0f172a; color:#fff; border-radius:8px; padding:7px 12px; font-size:11.5px; font-weight:800; cursor:pointer;">📤 Choose Photo</label>
+              <button type="button" id="rd-doc-rc-view-btn" style="display:none; align-items:center; justify-content:center; gap:4px; background:#fff; color:#1d4ed8; border:1.5px solid #93c5fd; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:800; cursor:pointer;">👁️ View</button>
+            </div>
+            <input type="file" id="rd-doc-rc" accept="image/*" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
+          </div>
+        </div>
+        <div id="rd-doc-rc-status" class="helptext" style="color:var(--amber); font-weight:700; margin-top:8px;">⏳ Upload pending</div>
+      </div>
+
+      <!-- 3. Aadhaar Card -->
+      <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="rd-doc-aadhaar-preview-wrap" style="width:54px; height:54px; border-radius:10px; border:1.5px dashed #94a3b8; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e2e8f0; flex-shrink:0;">
+            <img id="rd-doc-aadhaar-preview-img" src="" alt="Aadhaar Card" style="display:none; width:100%; height:100%; object-fit:cover;">
+            <span id="rd-doc-aadhaar-preview-icon" style="font-size:22px;">🆔</span>
+          </div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:6px;">3. Aadhaar Card</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <label for="rd-doc-aadhaar" style="display:inline-flex; align-items:center; justify-content:center; gap:5px; background:#0f172a; color:#fff; border-radius:8px; padding:7px 12px; font-size:11.5px; font-weight:800; cursor:pointer;">📤 Choose Photo</label>
+              <button type="button" id="rd-doc-aadhaar-view-btn" style="display:none; align-items:center; justify-content:center; gap:4px; background:#fff; color:#1d4ed8; border:1.5px solid #93c5fd; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:800; cursor:pointer;">👁️ View</button>
+            </div>
+            <input type="file" id="rd-doc-aadhaar" accept="image/*" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
+          </div>
+        </div>
+        <div id="rd-doc-aadhaar-status" class="helptext" style="color:var(--amber); font-weight:700; margin-top:8px;">⏳ Upload pending</div>
+      </div>
+
+      <!-- 4. Official KYC Profile Photo -->
+      <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:12.5px; font-weight:800; color:#0f172a;">📸 4. Official KYC Profile Photo</span>
+          <span style="font-size:9px; background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-weight:800;">LIVE CAMERA</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="rd-kyc-preview-wrap" style="width:58px; height:58px; border-radius:50%; border:2px dashed #94a3b8; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e2e8f0; flex-shrink:0;">
+            <img id="rd-kyc-preview-img" src="" alt="KYC Selfie" style="display:none; width:100%; height:100%; object-fit:cover;">
+            <span id="rd-kyc-preview-icon" style="font-size:24px;">👤</span>
+          </div>
+          <div style="flex:1;">
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" id="rd-open-kyc-cam-btn" class="btn" style="flex:1; padding:8px 10px; font-size:11.5px; font-weight:800; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:center; gap:5px; margin:0; border-radius:8px;">
+                <span>📸 Take Live Selfie</span>
+              </button>
+              <button type="button" id="rd-doc-selfie-view-btn" style="display:none; align-items:center; justify-content:center; background:#fff; color:#1d4ed8; border:1.5px solid #93c5fd; border-radius:8px; padding:7px 9px; font-size:11.5px; font-weight:800; cursor:pointer;">👁️</button>
+            </div>
+            <button type="button" id="rd-open-kyc-fallback-btn" style="background:transparent; color:#475569; border:1px solid #cbd5e1; border-radius:6px; padding:5px 8px; font-size:10.5px; font-weight:700; margin-top:5px; cursor:pointer; width:100%; text-align:center;">📱 Tap to Snap Photo</button>
+          </div>
+        </div>
+        <div id="rd-doc-selfie-status" class="helptext" style="color:var(--amber); font-weight:700; margin-top:8px;">⏳ KYC Selfie pending</div>
+        <input type="file" id="rd-doc-selfie-fallback" accept="image/*" capture="user" style="display:none;">
+        <input type="hidden" id="rd-doc-selfie-data" value="">
+      </div>
+
+      <button type="button" class="btn" id="rd-save-docs-btn" style="margin-top:4px; background:var(--accent);">💾 Save Documents</button>
     </div>
 
     <!-- 2. MAIN DASHBOARD SECTION -->
@@ -303,22 +356,13 @@
         </div>
       </div>
 
-      <!-- Driver Incentives & Daily Bonus Timeline Card -->
-      <div style="background:linear-gradient(135deg, rgba(29,158,117,0.12), rgba(255,176,32,0.12)); border:1.5px solid #1d9e75; border-radius:14px; padding:14px; margin-bottom:14px;">
+      <!-- Driver Incentives & Daily Bonus Timeline Card (Controlled by Admin ON/OFF) -->
+      <div id="rd-bonuses-card" style="display:none; background:linear-gradient(135deg, rgba(29,158,117,0.12), rgba(255,176,32,0.12)); border:1.5px solid #1d9e75; border-radius:14px; padding:14px; margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <span style="font-size:12px; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">🎁 Driver Bonuses & Daily Incentives</span>
-          <span style="font-size:10px; font-weight:800; background:#1d9e75; color:#fff; padding:2px 8px; border-radius:99px;">ACTIVE TODAY</span>
+          <span style="font-size:12px; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">🎁 Driver Bonuses &amp; Offers</span>
+          <span style="font-size:10px; font-weight:800; background:#1d9e75; color:#fff; padding:2px 8px; border-radius:99px;">ACTIVE</span>
         </div>
-        <div style="font-size:11px; color:var(--text-mute); display:flex; flex-direction:column; gap:6px;" id="rd-bonus-schemes-list">
-          <div style="display:flex; align-items:center; justify-content:space-between; background:var(--card); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">
-            <span>🌟 <strong>5 Rides Daily Sprint:</strong> Complete 5 rides today</span>
-            <span style="color:#1d9e75; font-weight:800;">+ ₹15 Bonus</span>
-          </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; background:var(--card); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">
-            <span>🤝 <strong>Driver Buddy Referral:</strong> Invite a driver friend</span>
-            <span style="color:var(--amber); font-weight:800;">+ ₹50 Wallet</span>
-          </div>
-        </div>
+        <div style="font-size:11px; color:var(--text-mute); display:flex; flex-direction:column; gap:6px;" id="rd-bonus-schemes-list"></div>
       </div>
 
       <!-- Modern Driver Profile Identity Card -->
@@ -334,10 +378,10 @@
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px;">
               <h3 id="rd-display-name" style="font-size:16px; font-weight:900; margin:0; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Driver</h3>
-              <span id="rd-display-verified-badge" style="font-size:14px;" title="Verified Captain">🛡️</span>
+              <span id="rd-display-verified-badge" style="display:none; font-size:14px;" title="Verified Captain">🛡️</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; margin-top:3px;">
-              <span style="background:#fef3c7; color:#b45309; font-size:11px; font-weight:800; padding:2px 7px; border-radius:6px; display:inline-flex; align-items:center; gap:3px;">★ 4.9</span>
+              <span id="rd-display-rating" style="background:#f1f5f9; color:#475569; font-size:11px; font-weight:800; padding:2px 7px; border-radius:6px; display:inline-flex; align-items:center; gap:3px;">New • 0 trips</span>
               <span style="font-size:11px; color:var(--text-mute); font-weight:600;">Captain</span>
             </div>
           </div>
@@ -352,7 +396,7 @@
               <div id="rd-display-plate" style="font-size:11px; font-weight:700; color:#475569; font-family:'IBM Plex Mono', monospace; letter-spacing:0.5px;">-- -- ----</div>
             </div>
           </div>
-          <span id="rd-display-verification" style="font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:99px; background:#ecfdf5; color:#059669;">Verified</span>
+          <span id="rd-display-verification" style="font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:99px; background:#fef2f2; color:#dc2626;">Not Verified</span>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px;">
@@ -373,8 +417,8 @@
         </div>
       </div>
 
-      <button class="btn btn-toggle-off" id="rd-toggle-online-btn">Go online</button>
-      <p class="helptext" id="rd-location-help" style="text-align:center;">Going online shares your live location so nearby users can see you.</p>
+      <button class="btn btn-toggle-off" id="rd-toggle-online-btn" disabled style="opacity:0.55; cursor:not-allowed;">🔒 Complete KYC to Go Online</button>
+      <p class="helptext" id="rd-location-help" style="text-align:center;">Complete and verify your KYC documents to go online.</p>
 
       <!-- Practice Sobriety & Reflex Challenge Button -->
       <button type="button" class="btn" style="background:rgba(16,185,129,0.12); color:#059669; border:1.5px solid rgba(16,185,129,0.35); margin-top:8px; display:flex; align-items:center; justify-content:center; gap:8px; font-weight:800; font-size:12.5px; border-radius:12px; padding:11px;" id="rd-practice-sobriety-btn">
@@ -445,7 +489,10 @@
         </div>
       </div>
 
-      <button class="btn" style="background:#fff;color:var(--text-mute);border:1px solid var(--border);margin-top:20px;" id="rd-edit-profile-btn">Edit profile</button>
+      <div style="display:flex; gap:8px; margin-top:20px;">
+        <button class="btn" style="flex:1; background:#fff; color:var(--text-mute); border:1px solid var(--border); margin:0;" id="rd-edit-profile-btn">✏️ Edit Profile</button>
+        <button class="btn" style="flex:1; background:#f8fafc; color:#0f172a; border:1px solid #cbd5e1; margin:0;" id="rd-open-docs-btn">📄 Documents</button>
+      </div>
 
       <!-- Along With Driver Portal Banner -->
       <a href="alongwith.html" style="display:flex; align-items:center; justify-content:space-between; background:linear-gradient(135deg,#1e2229,#141721); border:1.5px solid var(--border); border-radius:14px; padding:12px 14px; margin-top:12px; text-decoration:none; color:#fff;">
@@ -510,8 +557,8 @@
       <!-- Subscription Passes -->
       <div style="background:linear-gradient(135deg, rgba(29,158,117,0.1), rgba(255,176,32,0.1)); border:1.5px solid var(--signal); border-radius:14px; padding:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <span style="font-size:13px; font-weight:900; color:var(--text);">⚡ Choose Online Plan & Pass</span>
-          <span style="font-size:10px; font-weight:800; background:var(--signal); color:#fff; padding:2px 8px; border-radius:99px;">2 OPTIONS AVAILABLE</span>
+          <span style="font-size:13px; font-weight:900; color:var(--text);">⚡ Choose Online Plan &amp; Pass</span>
+          <span id="rd-plan-options-badge" style="font-size:10px; font-weight:800; background:var(--signal); color:#fff; padding:2px 8px; border-radius:99px;">0% COMMISSION • SAAS</span>
         </div>
 
         <div style="display:flex; flex-direction:column; gap:8px;">
@@ -533,13 +580,13 @@
             <button type="button" class="btn-sub-pass" data-pass="weekly" style="background:var(--amber); color:#000; border:none; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:800; cursor:pointer;">Activate ₹150</button>
           </div>
 
-          <!-- Per-Ride Commission -->
-          <div style="display:flex; align-items:center; justify-content:space-between; background:var(--card); padding:10px 12px; border-radius:10px; border:1px solid var(--border);">
+          <!-- Per-Ride Commission (Visible only when Admin switches to Non-Pure SaaS / Commission ON) -->
+          <div id="rd-plan-commission-card" style="display:none; align-items:center; justify-content:space-between; background:var(--card); padding:10px 12px; border-radius:10px; border:1px solid var(--border);">
             <div>
-              <div style="font-size:12px; font-weight:800; color:var(--text);">🚗 Per-Ride Commission — ₹25 / trip</div>
+              <div id="rd-plan-commission-title" style="font-size:12px; font-weight:800; color:var(--text);">🚗 Per-Ride Commission — ₹25 / trip</div>
               <div style="font-size:10px; color:var(--text-mute);">Pay fixed commission per trip from wallet</div>
             </div>
-            <button type="button" class="btn-sub-pass" data-pass="commission" style="background:var(--accent-teal); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:800; cursor:pointer;">Select ₹25/trip</button>
+            <button type="button" id="rd-plan-commission-btn" class="btn-sub-pass" data-pass="commission" style="background:var(--accent-teal); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:800; cursor:pointer;">Select ₹25/trip</button>
           </div>
         </div>
 
@@ -992,12 +1039,25 @@
   </div>
 </div>
 
+<!-- IN-APP DOCUMENT PREVIEW LIGHTBOX MODAL -->
+<div id="rd-doc-lightbox-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.9); z-index:100000; flex-direction:column; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;">
+  <div style="background:#1e2229; border:1.5px solid #334155; border-radius:18px; padding:16px; max-width:400px; width:100%; display:flex; flex-direction:column; gap:12px; box-sizing:border-box;">
+    <div style="display:flex; align-items:center; justify-content:space-between;">
+      <h3 id="rd-doc-lightbox-title" style="margin:0; font-size:14px; font-weight:800; color:#fff;">Document Preview</h3>
+      <button type="button" id="rd-doc-lightbox-close-btn" style="background:#334155; color:#fff; border:none; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:800; cursor:pointer;">✕ Close</button>
+    </div>
+    <div style="background:#0f172a; border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center; max-height:68vh;">
+      <img id="rd-doc-lightbox-img" src="" alt="Document Preview" style="max-width:100%; max-height:68vh; object-fit:contain; display:block;">
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="rd-toast"></div>
 
 <script src="driver-tracker.js?v=2.0"></script>
 <script src="driver-compliance.js?v=3.4"></script>
 <script src="animations.js?v=3.4"></script>
-<script src="app.js?v=5.6"></script>
-<script src="driver-kyc.js?v=6.0"></script>
+<script src="app.js?v=5.9"></script>
+<script src="driver-kyc.js?v=6.1"></script>
 </body>
 </html>

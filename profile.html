@@ -148,20 +148,84 @@
     color: var(--ink-soft);
     line-height: 1.4;
   }
+  .user-phone {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .phone-add-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 99px;
+    background: var(--accent-light);
+    color: var(--accent);
+    border: 1px solid #BFDBFE;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .phone-add-btn:hover {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .phone-add-btn.is-edit {
+    background: var(--bg);
+    color: var(--ink-soft);
+    border-color: var(--line);
+    font-size: 12px;
+  }
+  .phone-add-btn.is-edit:hover {
+    background: var(--accent-light);
+    color: var(--accent);
+    border-color: #BFDBFE;
+  }
   .status-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     font-size: 11px;
     font-weight: 700;
-    padding: 3px 8px;
+    padding: 4px 9px;
     border-radius: 99px;
+    background: var(--amber-light);
+    color: var(--amber);
+    margin-top: 6px;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+  }
+  .status-badge.badge-verified {
     background: var(--green-light);
     color: var(--green);
-    margin-top: 4px;
+    border-color: #BBF7D0;
+  }
+  .status-badge.badge-rider {
+    background: var(--accent-light);
+    color: var(--accent);
+    border-color: #BFDBFE;
+  }
+  .status-badge.badge-pending,
+  .status-badge.badge-unverified {
+    background: var(--amber-light);
+    color: #B45309;
+    border-color: #FDE68A;
+    cursor: pointer;
+  }
+  .status-badge.badge-rejected {
+    background: var(--red-light);
+    color: var(--red);
+    border-color: #FECACA;
+    cursor: pointer;
   }
 
-  /* Permanent Ride PIN Card (Method B) */
+  /* Permanent Ride PIN Card */
   .pin-card {
     background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
     color: #fff;
@@ -171,6 +235,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
   }
   .pin-info h4 {
     font-size: 12px;
@@ -192,18 +257,20 @@
     color: #94A3B8;
     margin-top: 4px;
   }
-  .pin-action-btn {
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    color: #fff;
-    padding: 8px 14px;
+  .pin-lock-badge {
+    background: rgba(74, 222, 128, 0.12);
+    border: 1px solid rgba(74, 222, 128, 0.28);
+    color: #4ADE80;
+    padding: 7px 12px;
     border-radius: 12px;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
-    cursor: pointer;
-    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
-  .pin-action-btn:hover { background: rgba(255, 255, 255, 0.2); }
 
   /* Stats Grid */
   .stats-grid {
@@ -406,9 +473,7 @@
       <i class="ti ti-arrow-left"></i> Rides
     </a>
     <h1 class="page-title">My Profile</h1>
-    <div class="nav-spacer">
-      <a href="index.html" style="text-decoration:none; font-size:12px; font-weight:700; color:var(--accent);">Book Ride</a>
-    </div>
+    <div class="nav-spacer"></div>
   </div>
 
   <div class="content">
@@ -420,24 +485,29 @@
         <div class="user-name">
           <span id="prof-name">Hemanth Poreddy</span>
         </div>
-        <div class="user-phone" id="prof-phone">+91 98765 43210</div>
+        <div class="user-phone" id="prof-phone">
+          <span id="prof-phone-text">No phone linked</span>
+          <button type="button" class="phone-add-btn" id="btn-link-phone" onclick="openPhoneLinkModal()" title="Link phone number" aria-label="Link phone number">
+            <i class="ti ti-plus"></i>
+          </button>
+        </div>
         <div class="user-email" id="prof-email">hemanth@rydealot.com</div>
-        <div class="status-badge">
-          <i class="ti ti-circle-check"></i> Verified Rider
+        <div class="status-badge badge-unverified" id="prof-status-badge">
+          <i class="ti ti-alert-circle"></i> Checking status...
         </div>
       </div>
     </div>
 
-    <!-- Permanent Ride PIN (Method B) -->
+    <!-- Permanent Ride PIN -->
     <div class="pin-card">
       <div class="pin-info">
         <h4>Permanent Ride PIN</h4>
-        <div class="pin-digits" id="prof-pin-display">8598</div>
-        <div class="pin-note">🔒 Tell this PIN to captain on boarding</div>
+        <div class="pin-digits" id="prof-pin-display">••••</div>
+        <div class="pin-note">🔒 Fixed personal PIN • Tell captain on boarding</div>
       </div>
-      <button type="button" class="pin-action-btn" onclick="changeRidePin()">
-        ✏️ Change PIN
-      </button>
+      <div class="pin-lock-badge" title="Permanently assigned to your account">
+        <i class="ti ti-lock"></i> Permanent
+      </div>
     </div>
 
     <!-- Stats Grid -->
@@ -487,7 +557,7 @@
     <div class="section-card">
       <div class="section-header">
         <span class="section-title">Recent Trips</span>
-        <span style="font-size:11.5px; color:var(--ink-soft);" id="rides-badge-count">Live</span>
+        <a href="orders.html" style="font-size:12px; font-weight:700; color:var(--accent); text-decoration:none;">All Orders &rarr;</a>
       </div>
 
       <div id="prof-rides-list">
@@ -497,17 +567,8 @@
       </div>
     </div>
 
-    <!-- App Navigation Links -->
+    <!-- Account Actions -->
     <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
-      <a href="index.html" class="btn-primary">
-        🚗 Book a Ride (Passenger App)
-      </a>
-      <a href="alongwith.html" class="btn-primary" style="background:#1E293B;">
-        🚚 Along With — Send Cargo / Freight
-      </a>
-      <a id="nav-become-driver" href="driver.html" class="btn-primary" style="background:#D97706;">
-        🛺 Become a Rydealot Driver
-      </a>
       <button type="button" class="btn-logout" onclick="handleLogout()">
         🚪 Logout Account
       </button>
@@ -527,6 +588,93 @@
 <div class="toast" id="toast"></div>
 
 <script>
+  var D1_BASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
+  var D1_ANON_KEY = 'rydealot_d1_edge_key';
+
+  var COUNTRY_PHONE_RULES = [
+    { code: '+91', label: 'India (+91)', minDigits: 10, maxDigits: 10, pattern: /^[6-9]\d{9}$/, hint: '10 digits starting with 6–9' },
+    { code: '+1', label: 'USA / Canada (+1)', minDigits: 10, maxDigits: 10, pattern: /^[2-9]\d{9}$/, hint: '10 digits' },
+    { code: '+44', label: 'United Kingdom (+44)', minDigits: 10, maxDigits: 10, pattern: /^7\d{9}$/, hint: '10 digits starting with 7' },
+    { code: '+971', label: 'UAE (+971)', minDigits: 9, maxDigits: 9, pattern: /^5\d{8}$/, hint: '9 digits starting with 5' },
+    { code: '+65', label: 'Singapore (+65)', minDigits: 8, maxDigits: 8, pattern: /^[89]\d{7}$/, hint: '8 digits starting with 8 or 9' },
+    { code: '+61', label: 'Australia (+61)', minDigits: 9, maxDigits: 9, pattern: /^4\d{8}$/, hint: '9 digits starting with 4' },
+    { code: '+966', label: 'Saudi Arabia (+966)', minDigits: 9, maxDigits: 9, pattern: /^5\d{8}$/, hint: '9 digits starting with 5' },
+    { code: '+974', label: 'Qatar (+974)', minDigits: 8, maxDigits: 8, pattern: /^[3567]\d{7}$/, hint: '8 digits' },
+    { code: '+60', label: 'Malaysia (+60)', minDigits: 9, maxDigits: 10, pattern: /^1\d{8,9}$/, hint: '9 or 10 digits starting with 1' },
+    { code: '+49', label: 'Germany (+49)', minDigits: 10, maxDigits: 11, pattern: /^1[567]\d{8,9}$/, hint: '10 or 11 digits' },
+    { code: '+81', label: 'Japan (+81)', minDigits: 10, maxDigits: 10, pattern: /^[789]0\d{8}$/, hint: '10 digits' }
+  ];
+
+  var WEAK_RIDE_PINS = new Set([
+    '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
+    '1234', '2345', '3456', '4567', '5678', '6789', '0123',
+    '9876', '8765', '7654', '6543', '5432', '4321', '3210',
+    '1122', '2211', '1212', '2121', '0007', '8598', '6309', '2026'
+  ]);
+
+  function isValidPermanentPin(pin) {
+    var s = String(pin || '').trim();
+    if (!/^\d{4}$/.test(s)) return false;
+    if (WEAK_RIDE_PINS.has(s)) return false;
+    if (/^(\d)\1{3}$/.test(s)) return false;
+    return true;
+  }
+
+  function generateUniqueRidePin(usedPinsSet) {
+    for (var attempt = 0; attempt < 250; attempt++) {
+      var num;
+      if (window.crypto && window.crypto.getRandomValues) {
+        var arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        num = 1000 + (arr[0] % 9000);
+      } else {
+        num = Math.floor(1000 + Math.random() * 9000);
+      }
+      var candidate = String(num);
+      if (isValidPermanentPin(candidate) && (!usedPinsSet || !usedPinsSet.has(candidate))) {
+        return candidate;
+      }
+    }
+    return String(Math.floor(1000 + Math.random() * 9000));
+  }
+
+  function parseD1Row(row) {
+    if (!row || typeof row !== 'object') return row;
+    if (typeof row.json_data === 'string' && row.json_data) {
+      try {
+        return Object.assign({}, row, JSON.parse(row.json_data));
+      } catch (e) {}
+    }
+    return row;
+  }
+
+  async function d1Fetch(path, options) {
+    var method = (options && options.method) || 'GET';
+    var headers = {
+      'apikey': D1_ANON_KEY,
+      'Authorization': 'Bearer ' + D1_ANON_KEY,
+      'Content-Type': 'application/json'
+    };
+    if (options && options.prefer) headers['Prefer'] = options.prefer;
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function() { controller.abort(); }, 6000) : null;
+    try {
+      var res = await fetch(D1_BASE_URL + '/rest/v1/' + path, {
+        method: method,
+        headers: headers,
+        body: options && options.body ? JSON.stringify(options.body) : undefined,
+        signal: controller ? controller.signal : undefined
+      });
+      var text = await res.text();
+      if (!res.ok) throw new Error('D1 HTTP ' + res.status);
+      try { return text ? JSON.parse(text) : null; } catch (e) { return text; }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   function showToast(msg) {
     var t = document.getElementById('toast');
     if (!t) return;
@@ -535,12 +683,127 @@
     setTimeout(function() { t.classList.remove('show'); }, 2500);
   }
 
-  function loadUserProfile() {
+  function getSession() {
     var raw = localStorage.getItem('rydealot_user_session');
-    var sess = null;
-    if (raw) {
-      try { sess = JSON.parse(raw); } catch(e){}
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
+
+  function saveSession(sess) {
+    try {
+      localStorage.setItem('rydealot_user_session', JSON.stringify(sess));
+      if (sess && sess.permanent_ride_pin) {
+        localStorage.setItem('rydealot_ride_pin', sess.permanent_ride_pin);
+      }
+    } catch (e) {}
+  }
+
+  function parsePhoneParts(rawPhone) {
+    var s = String(rawPhone || '').trim();
+    if (!s) return { code: '+91', digits: '' };
+    var sorted = COUNTRY_PHONE_RULES.slice().sort(function(a, b) {
+      return b.code.length - a.code.length;
+    });
+    for (var i = 0; i < sorted.length; i++) {
+      if (s.indexOf(sorted[i].code) === 0) {
+        return {
+          code: sorted[i].code,
+          digits: s.slice(sorted[i].code.length).replace(/\D/g, '')
+        };
+      }
     }
+    var onlyDigits = s.replace(/\D/g, '');
+    if (onlyDigits.length === 12 && onlyDigits.indexOf('91') === 0) {
+      return { code: '+91', digits: onlyDigits.slice(2) };
+    }
+    return { code: '+91', digits: onlyDigits.slice(-10) };
+  }
+
+  function formatPhoneDisplay(rawPhone) {
+    if (!rawPhone || !String(rawPhone).trim()) return '';
+    var parts = parsePhoneParts(rawPhone);
+    if (!parts.digits) return '';
+    return parts.code + ' ' + parts.digits;
+  }
+
+  function renderPhoneUI(phoneStr) {
+    var textEl = document.getElementById('prof-phone-text');
+    var btnEl = document.getElementById('btn-link-phone');
+    if (!textEl || !btnEl) return;
+
+    var formatted = formatPhoneDisplay(phoneStr);
+    if (formatted) {
+      textEl.textContent = formatted;
+      textEl.style.color = 'var(--ink)';
+      textEl.style.fontWeight = '600';
+      btnEl.className = 'phone-add-btn is-edit';
+      btnEl.title = 'Update phone number';
+      btnEl.setAttribute('aria-label', 'Update phone number');
+      btnEl.innerHTML = '<i class="ti ti-pencil"></i>';
+    } else {
+      textEl.textContent = 'No phone linked';
+      textEl.style.color = 'var(--ink-soft)';
+      textEl.style.fontWeight = '500';
+      btnEl.className = 'phone-add-btn';
+      btnEl.title = 'Link phone number';
+      btnEl.setAttribute('aria-label', 'Link phone number');
+      btnEl.innerHTML = '<i class="ti ti-plus"></i>';
+    }
+  }
+
+  function renderStatusBadge(opts) {
+    var badge = document.getElementById('prof-status-badge');
+    if (!badge) return;
+    opts = opts || {};
+    var rider = opts.rider || null;
+    var docs = Array.isArray(opts.docs) ? opts.docs : [];
+    var sess = opts.sess || null;
+
+    var riderId = (rider && rider.id) || localStorage.getItem('ridelot_rider_id') || (sess && sess.id);
+    var localDocsAll = {};
+    try { localDocsAll = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}'); } catch (e) {}
+    var rLocal = (riderId && localDocsAll[riderId]) ? localDocsAll[riderId] : {};
+
+    var reqTypes = ['driving_license', 'vehicle_rc', 'aadhaar', 'selfie'];
+    var getDocStatus = function(type) {
+      var d = docs.find(function(item) { return item && item.doc_type === type; });
+      if (d && d.status) return d.status;
+      if (rLocal[type] && rLocal[type].status) return rLocal[type].status;
+      if ((d && d.file_url) || (rLocal[type] && rLocal[type].url)) return 'pending';
+      return 'not_uploaded';
+    };
+
+    var statuses = reqTypes.map(getDocStatus);
+    var allApproved = statuses.every(function(st) { return st === 'approved'; });
+    var anyRejected = statuses.some(function(st) { return st === 'rejected'; });
+    var anyUploaded = statuses.some(function(st) { return st !== 'not_uploaded'; });
+    var isVerifiedDriver = (rider && rider.is_verified === true) || allApproved;
+
+    badge.onclick = null;
+    if (isVerifiedDriver) {
+      badge.className = 'status-badge badge-verified';
+      badge.innerHTML = '<i class="ti ti-shield-check"></i> Verified Driver';
+    } else if (anyRejected) {
+      badge.className = 'status-badge badge-rejected';
+      badge.innerHTML = '<i class="ti ti-alert-circle"></i> Driver KYC Rejected · Fix';
+      badge.onclick = function() { window.location.href = 'driver.html'; };
+    } else if (anyUploaded) {
+      badge.className = 'status-badge badge-pending';
+      badge.innerHTML = '<i class="ti ti-clock"></i> Driver Verification Pending';
+      badge.onclick = function() { window.location.href = 'driver.html'; };
+    } else if (sess && sess.phone && String(sess.phone).trim()) {
+      badge.className = 'status-badge badge-rider';
+      badge.innerHTML = '<i class="ti ti-user-check"></i> Phone Linked · Rider';
+    } else {
+      badge.className = 'status-badge badge-unverified';
+      badge.innerHTML = '<i class="ti ti-alert-circle"></i> Unverified · Link Phone';
+      badge.onclick = function() { openPhoneLinkModal(); };
+    }
+  }
+
+  function loadUserProfile() {
+    var sess = getSession();
+    var isGuest = false;
 
     var ua = navigator.userAgent || '';
     if (ua.indexOf('RydealotNative') !== -1 || ua.indexOf('; wv)') !== -1) {
@@ -549,15 +812,29 @@
     }
 
     if (!sess) {
-      // If no session, show clean guest defaults
+      isGuest = true;
       sess = {
         name: 'Guest Rider',
         email: '',
         phone: '',
         savedHome: null,
-        savedWork: null,
-        permanent_ride_pin: '8598'
+        savedWork: null
       };
+    }
+
+    // Ensure valid permanent Ride PIN (never default to weak/hardcoded 8598)
+    var candidatePin = sess.permanent_ride_pin || localStorage.getItem('rydealot_ride_pin');
+    if (!isValidPermanentPin(candidatePin)) {
+      candidatePin = generateUniqueRidePin(null);
+      if (!isGuest) {
+        sess.permanent_ride_pin = candidatePin;
+        saveSession(sess);
+      } else {
+        localStorage.setItem('rydealot_ride_pin', candidatePin);
+      }
+    } else if (!isGuest && !sess.permanent_ride_pin) {
+      sess.permanent_ride_pin = candidatePin;
+      saveSession(sess);
     }
 
     // Set UI elements
@@ -569,16 +846,105 @@
     document.getElementById('prof-name').textContent = name;
     document.getElementById('prof-avatar').textContent = initials;
     document.getElementById('prof-email').textContent = email || 'No email linked';
-    document.getElementById('prof-phone').textContent = phone ? ('+91 ' + phone.replace(/^\+91/,'')) : 'No phone linked';
+    renderPhoneUI(phone);
     document.getElementById('prof-home-label').textContent = sess.savedHome || 'Not set';
     document.getElementById('prof-work-label').textContent = sess.savedWork || 'Not set';
+    document.getElementById('prof-pin-display').textContent = candidatePin;
 
-    // Ride PIN
-    var pin = sess.permanent_ride_pin || localStorage.getItem('rydealot_ride_pin') || '8598';
-    document.getElementById('prof-pin-display').textContent = pin;
+    // Immediate local badge before D1 sync
+    renderStatusBadge({ sess: isGuest ? null : sess });
 
     // Load recent trip history
     loadRideHistory();
+
+    // Background sync with D1 for real verification status & collision-free permanent PIN
+    if (!isGuest && navigator.onLine) {
+      syncProfileWithD1(sess);
+    }
+  }
+
+  async function syncProfileWithD1(sess) {
+    try {
+      var rows = await d1Fetch('riders?limit=500');
+      if (!Array.isArray(rows)) return;
+
+      var parsedRows = rows.map(parseD1Row);
+      var usedPins = new Set();
+      for (var i = 0; i < parsedRows.length; i++) {
+        if (parsedRows[i] && parsedRows[i].permanent_ride_pin) {
+          usedPins.add(String(parsedRows[i].permanent_ride_pin).trim());
+        }
+      }
+
+      var riderIdLocal = localStorage.getItem('ridelot_rider_id');
+      var cleanSessEmail = sess.email ? String(sess.email).trim().toLowerCase() : '';
+      var cleanSessPhone = sess.phone ? String(sess.phone).replace(/\D/g, '').slice(-10) : '';
+
+      var matchedRider = parsedRows.find(function(r) {
+        if (!r) return false;
+        if (sess.id && r.id === sess.id) return true;
+        if (riderIdLocal && r.id === riderIdLocal) return true;
+        if (cleanSessEmail && r.email && String(r.email).trim().toLowerCase() === cleanSessEmail) return true;
+        if (cleanSessPhone && r.phone && String(r.phone).replace(/\D/g, '').slice(-10) === cleanSessPhone) return true;
+        return false;
+      });
+
+      var docs = [];
+      if (matchedRider && matchedRider.id) {
+        try {
+          var rawDocs = await d1Fetch('driver_documents?rider_id=eq.' + encodeURIComponent(matchedRider.id));
+          if (Array.isArray(rawDocs)) docs = rawDocs.map(parseD1Row);
+        } catch (e) {}
+
+        var needsPatch = false;
+        var patchPayload = {};
+
+        // Sync permanent unique Ride PIN across DB & session
+        if (matchedRider.permanent_ride_pin && isValidPermanentPin(matchedRider.permanent_ride_pin)) {
+          if (sess.permanent_ride_pin !== matchedRider.permanent_ride_pin) {
+            sess.permanent_ride_pin = matchedRider.permanent_ride_pin;
+            saveSession(sess);
+            document.getElementById('prof-pin-display').textContent = sess.permanent_ride_pin;
+          }
+        } else {
+          var chosenPin = (isValidPermanentPin(sess.permanent_ride_pin) && !usedPins.has(sess.permanent_ride_pin))
+            ? sess.permanent_ride_pin
+            : generateUniqueRidePin(usedPins);
+          sess.permanent_ride_pin = chosenPin;
+          saveSession(sess);
+          document.getElementById('prof-pin-display').textContent = chosenPin;
+          patchPayload.permanent_ride_pin = chosenPin;
+          needsPatch = true;
+        }
+
+        // Sync phone from DB if missing locally
+        if (!sess.phone && matchedRider.phone) {
+          sess.phone = matchedRider.phone;
+          saveSession(sess);
+          renderPhoneUI(sess.phone);
+        }
+
+        if (needsPatch) {
+          try {
+            await d1Fetch('riders?id=eq.' + encodeURIComponent(matchedRider.id), {
+              method: 'PATCH',
+              body: patchPayload
+            });
+          } catch (e) {}
+        }
+      } else {
+        // Ensure local PIN doesn't collide with any existing rider in the pool
+        if (!isValidPermanentPin(sess.permanent_ride_pin) || usedPins.has(sess.permanent_ride_pin)) {
+          sess.permanent_ride_pin = generateUniqueRidePin(usedPins);
+          saveSession(sess);
+          document.getElementById('prof-pin-display').textContent = sess.permanent_ride_pin;
+        }
+      }
+
+      renderStatusBadge({ rider: matchedRider, docs: docs, sess: sess });
+    } catch (e) {
+      console.warn('Profile D1 sync:', e);
+    }
   }
 
   function loadRideHistory() {
@@ -637,21 +1003,249 @@
     showToast('✅ Saved ' + type + ' address!');
   }
 
-  function changeRidePin() {
-    var newPin = prompt('Enter your new 4-digit secret Ride PIN:');
-    if (!newPin || newPin.length !== 4 || isNaN(newPin)) {
-      alert('Please enter a valid 4-digit number (e.g. 8598)');
-      return;
+  function isPlausiblePhoneDigits(digits, rule) {
+    if (!digits || !rule) return false;
+    if (!/^\d+$/.test(digits)) return false;
+    if (digits.length < rule.minDigits || digits.length > rule.maxDigits) return false;
+    if (!rule.pattern.test(digits)) return false;
+    if (/^(\d)\1+$/.test(digits)) return false; // Block repeating fake numbers like 9999999999
+    var seqBlock = ['0123456789', '1234567890', '6789012345', '9876543210', '9988776655', '9898989898'];
+    if (seqBlock.indexOf(digits) !== -1) return false;
+    return true;
+  }
+
+  async function persistLinkedPhone(formattedPhone, sourceTag) {
+    var currentSess = getSession() || {
+      id: 'usr_' + Date.now(),
+      name: 'Guest Rider',
+      email: '',
+      savedHome: null,
+      savedWork: null
+    };
+
+    var digitsOnly = String(formattedPhone).replace(/\D/g, '').slice(-10);
+
+    // Sync linked phone to D1 riders table (with 1-phone-per-account check)
+    if (navigator.onLine) {
+      try {
+        var cleanEmail = currentSess.email ? String(currentSess.email).trim().toLowerCase() : '';
+        var riderIdLocal = localStorage.getItem('ridelot_rider_id');
+        var rows = await d1Fetch('riders?limit=500');
+        var matched = null;
+        if (Array.isArray(rows)) {
+          var parsedRows = rows.map(parseD1Row);
+          var claimedByOther = parsedRows.find(function(r) {
+            if (!r || !r.phone) return false;
+            var rDigits = String(r.phone).replace(/\D/g, '').slice(-10);
+            if (!rDigits || rDigits !== digitsOnly) return false;
+            if (currentSess.id && r.id === currentSess.id) return false;
+            if (riderIdLocal && r.id === riderIdLocal) return false;
+            if (cleanEmail && r.email && String(r.email).trim().toLowerCase() === cleanEmail) return false;
+            return true;
+          });
+          if (claimedByOther) {
+            return { ok: false, error: 'This phone number is already linked to another Rydealot account.' };
+          }
+
+          matched = parsedRows.find(function(r) {
+            if (!r) return false;
+            if (currentSess.id && r.id === currentSess.id) return true;
+            if (riderIdLocal && r.id === riderIdLocal) return true;
+            if (cleanEmail && r.email && String(r.email).trim().toLowerCase() === cleanEmail) return true;
+            return false;
+          });
+        }
+
+        if (!isValidPermanentPin(currentSess.permanent_ride_pin)) {
+          currentSess.permanent_ride_pin = generateUniqueRidePin(null);
+        }
+
+        if (matched && matched.id) {
+          await d1Fetch('riders?id=eq.' + encodeURIComponent(matched.id), {
+            method: 'PATCH',
+            body: {
+              phone: formattedPhone,
+              phone_source: sourceTag || 'manual',
+              permanent_ride_pin: currentSess.permanent_ride_pin
+            }
+          });
+        } else if (cleanEmail) {
+          await d1Fetch('riders', {
+            method: 'POST',
+            prefer: 'return=minimal',
+            body: {
+              name: currentSess.name || 'Rydealot Rider',
+              email: cleanEmail,
+              phone: formattedPhone,
+              phone_source: sourceTag || 'manual',
+              permanent_ride_pin: currentSess.permanent_ride_pin,
+              vehicle_type: 'bike',
+              vehicle_label: 'User: ' + cleanEmail,
+              plate: 'CUST-' + currentSess.permanent_ride_pin,
+              status: 'offline',
+              auth_provider: currentSess.auth_provider || 'email'
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Phone D1 sync skipped:', e);
+      }
     }
 
-    var raw = localStorage.getItem('rydealot_user_session');
-    var sess = raw ? JSON.parse(raw) : {};
-    sess.permanent_ride_pin = newPin;
-    localStorage.setItem('rydealot_user_session', JSON.stringify(sess));
-    localStorage.setItem('rydealot_ride_pin', newPin);
+    currentSess.phone = formattedPhone;
+    currentSess.phone_source = sourceTag || 'manual';
+    if (!isValidPermanentPin(currentSess.permanent_ride_pin)) {
+      currentSess.permanent_ride_pin = generateUniqueRidePin(null);
+    }
+    saveSession(currentSess);
+    renderPhoneUI(formattedPhone);
+    loadUserProfile();
+    return { ok: true };
+  }
 
-    document.getElementById('prof-pin-display').textContent = newPin;
-    showToast('🔐 Permanent Ride PIN updated to ' + newPin);
+  window.handleNativePhoneHintResult = async function(data) {
+    if (!data || !data.phone) {
+      openPhoneLinkModal({ skipNativeHint: true });
+      return;
+    }
+    var parts = parsePhoneParts(data.phone);
+    var rule = COUNTRY_PHONE_RULES.find(function(r) { return r.code === parts.code; }) || COUNTRY_PHONE_RULES[0];
+    if (!isPlausiblePhoneDigits(parts.digits, rule)) {
+      openPhoneLinkModal({ skipNativeHint: true });
+      return;
+    }
+    var formattedPhone = rule.code + ' ' + parts.digits;
+    var res = await persistLinkedPhone(formattedPhone, 'google_sim_hint');
+    if (!res.ok) {
+      showToast('⚠️ ' + res.error);
+      return;
+    }
+    showToast('📱 SIM number linked: ' + formattedPhone);
+  };
+
+  window.handleNativePhoneHintFallback = function(reason) {
+    // Status 16 = user explicitly dismissed Google's bottom sheet; do not reopen modal
+    if (String(reason) === '16') return;
+    openPhoneLinkModal({ skipNativeHint: true });
+  };
+
+  function openPhoneLinkModal(opts) {
+    opts = opts || {};
+    if (!opts.skipNativeHint && window.RydealotAndroid && typeof window.RydealotAndroid.startPhoneNumberHint === 'function') {
+      try {
+        window.RydealotAndroid.startPhoneNumberHint();
+        return;
+      } catch (e) {}
+    }
+
+    var existing = document.getElementById('rydealot-phone-modal');
+    if (existing) existing.remove();
+
+    var sess = getSession() || {};
+    var parsed = parsePhoneParts(sess.phone || '');
+
+    var modal = document.createElement('div');
+    modal.id = 'rydealot-phone-modal';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); z-index:9999999; display:flex; align-items:center; justify-content:center; padding:18px; font-family:Inter,-apple-system,BlinkMacSystemFont,sans-serif;';
+
+    var optionsHtml = COUNTRY_PHONE_RULES.map(function(rule) {
+      var sel = rule.code === parsed.code ? ' selected' : '';
+      return '<option value="' + rule.code + '"' + sel + '>' + rule.label + '</option>';
+    }).join('');
+
+    modal.innerHTML =
+      '<div style="background:#ffffff; border-radius:24px; max-width:360px; width:100%; padding:24px 20px 20px; box-shadow:0 25px 60px rgba(0,0,0,0.3);">' +
+        '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">' +
+          '<h3 style="font-family:Manrope,sans-serif; font-size:17px; font-weight:800; color:#0f172a; margin:0;">Link Phone Number</h3>' +
+          '<button type="button" id="btn-close-phone-modal" aria-label="Close" style="width:30px; height:30px; border-radius:99px; border:1px solid #e2e8f0; background:#f8fafc; color:#475569; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:15px;">✕</button>' +
+        '</div>' +
+        '<p style="font-size:12.5px; color:#64748b; line-height:1.45; margin:0 0 14px;">Select your nationality country code and enter your mobile number in digits so drivers can contact you.</p>' +
+        '<label for="phone-country-select" style="display:block; font-size:11.5px; font-weight:700; color:#334155; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.4px;">Nationality / Country Code</label>' +
+        '<select id="phone-country-select" style="width:100%; padding:11px 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:13.5px; font-weight:600; color:#0f172a; background:#f8fafc; margin-bottom:12px; outline:none;">' +
+          optionsHtml +
+        '</select>' +
+        '<label for="phone-digits-input" style="display:block; font-size:11.5px; font-weight:700; color:#334155; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.4px;">Phone Number (Digits Only)</label>' +
+        '<div style="display:flex; align-items:center; gap:8px;">' +
+          '<span id="phone-code-prefix" style="padding:11px 12px; background:#eff6ff; color:#2563eb; border:1.5px solid #bfdbfe; border-radius:12px; font-family:IBM Plex Mono,monospace; font-size:13.5px; font-weight:700; min-width:58px; text-align:center;">' + parsed.code + '</span>' +
+          '<input id="phone-digits-input" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="Enter digits" value="' + parsed.digits + '" style="flex:1; padding:11px 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-family:IBM Plex Mono,monospace; font-size:14.5px; font-weight:600; color:#0f172a; outline:none;" />' +
+        '</div>' +
+        '<div id="phone-format-hint" style="font-size:11.5px; color:#64748b; margin-top:6px;"></div>' +
+        '<div id="phone-modal-error" style="display:none; font-size:12px; font-weight:600; color:#dc2626; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:8px 10px; margin-top:10px;"></div>' +
+        '<div style="display:flex; flex-direction:column; gap:8px; margin-top:16px;">' +
+          '<button type="button" id="btn-save-phone" style="width:100%; padding:13px; background:linear-gradient(135deg, #2563eb, #1d4ed8); color:#fff; border:none; border-radius:14px; font-weight:800; font-size:13.5px; cursor:pointer;">Save Phone Number</button>' +
+          '<button type="button" id="btn-cancel-phone" style="width:100%; padding:11px; background:#f1f5f9; color:#475569; border:none; border-radius:14px; font-weight:700; font-size:13px; cursor:pointer;">Cancel</button>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(modal);
+
+    var selectEl = document.getElementById('phone-country-select');
+    var prefixEl = document.getElementById('phone-code-prefix');
+    var inputEl = document.getElementById('phone-digits-input');
+    var hintEl = document.getElementById('phone-format-hint');
+    var errEl = document.getElementById('phone-modal-error');
+    var saveBtn = document.getElementById('btn-save-phone');
+
+    function getSelectedRule() {
+      var code = selectEl.value;
+      return COUNTRY_PHONE_RULES.find(function(r) { return r.code === code; }) || COUNTRY_PHONE_RULES[0];
+    }
+
+    function syncRuleUI() {
+      var rule = getSelectedRule();
+      prefixEl.textContent = rule.code;
+      inputEl.maxLength = rule.maxDigits;
+      inputEl.value = inputEl.value.replace(/\D/g, '').slice(0, rule.maxDigits);
+      hintEl.textContent = rule.label + ' • Enter ' + rule.hint;
+      errEl.style.display = 'none';
+    }
+
+    selectEl.onchange = syncRuleUI;
+    inputEl.oninput = function() {
+      var rule = getSelectedRule();
+      this.value = this.value.replace(/\D/g, '').slice(0, rule.maxDigits);
+      errEl.style.display = 'none';
+    };
+    syncRuleUI();
+    setTimeout(function() { inputEl.focus(); }, 100);
+
+    var closeModal = function() { modal.remove(); };
+    document.getElementById('btn-close-phone-modal').onclick = closeModal;
+    document.getElementById('btn-cancel-phone').onclick = closeModal;
+    modal.onclick = function(e) { if (e.target === modal) closeModal(); };
+
+    saveBtn.onclick = async function() {
+      var rule = getSelectedRule();
+      var digits = (inputEl.value || '').trim();
+
+      if (!rule || !COUNTRY_PHONE_RULES.some(function(r) { return r.code === selectEl.value; })) {
+        errEl.textContent = 'Please select a valid nationality country code.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (!isPlausiblePhoneDigits(digits, rule)) {
+        errEl.textContent = 'Please enter a real phone number for ' + rule.label + ' (' + rule.hint + ').';
+        errEl.style.display = 'block';
+        inputEl.focus();
+        return;
+      }
+
+      var formattedPhone = rule.code + ' ' + digits;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+
+      var res = await persistLinkedPhone(formattedPhone, 'manual');
+      if (!res.ok) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save Phone Number';
+        errEl.textContent = res.error;
+        errEl.style.display = 'block';
+        return;
+      }
+
+      closeModal();
+      showToast('📱 Phone number linked: ' + formattedPhone);
+    };
   }
 
   // Branded Native In-App Confirmation Modal (Replaces browser confirm() dialogs)
