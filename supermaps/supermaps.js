@@ -8,9 +8,24 @@ const SUPERMAPS_API_BASE = SUPERMAPS_USE_PROXY
   ? `${window.location.origin}/api/supermaps`
   : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
 
+const SUPERMAPS_R2_BASE_URL = (() => {
+  try {
+    const w = (typeof window !== 'undefined' && typeof window.SUPERMAPS_R2_BASE_URL === 'string') ? window.SUPERMAPS_R2_BASE_URL : '';
+    const s = (typeof localStorage !== 'undefined' && localStorage.getItem('supermaps_r2_base_url')) || '';
+    const raw = (w || s || '').trim().replace(/\/+$/, '');
+    return /^https:\/\//i.test(raw) ? raw : '';
+  } catch (e) {
+    return '';
+  }
+})();
+
 const CONFIG = {
-  // Proprietary Vector Archive Streamed via Supermaps Edge Proxy (Zero CORS / Zero D1 writes)
-  PMTILES_SOURCE: `${SUPERMAPS_API_BASE}/api/v1/pmtiles/india.pmtiles`,
+  // Proprietary Vector Archive: Direct Cloudflare R2 custom domain when configured (0 Worker reqs, $0 egress),
+  // falling back automatically to the Supermaps Edge Proxy -> Hugging Face.
+  PMTILES_SOURCE: SUPERMAPS_R2_BASE_URL
+    ? `${SUPERMAPS_R2_BASE_URL}/india.pmtiles`
+    : `${SUPERMAPS_API_BASE}/api/v1/pmtiles/india.pmtiles`,
+  PMTILES_FALLBACK_SOURCE: `${SUPERMAPS_API_BASE}/api/v1/pmtiles/india.pmtiles`,
   VECTOR_TILES_URL: 'supermaps://vector/{z}/{x}/{y}.pbf',
   D1_WORKER: SUPERMAPS_API_BASE,
   OSRM_ROUTING: `${SUPERMAPS_API_BASE}/route/v1/driving/`,
@@ -536,6 +551,7 @@ function initMapEngine() {
     renderAdminGisOverlays();
     renderFlyoverOverlays();
     loadCommunityShortcuts();
+    loadRoadHazards();
     checkUrlLaunchParameters();
   });
 
@@ -545,6 +561,7 @@ function initMapEngine() {
     renderAdminGisOverlays();
     renderFlyoverOverlays();
     loadCommunityShortcuts();
+    renderRoadHazardsOverlay();
     if (_styleReloadPending) {
       const routeGeom = (isNavigating && _activeNavRoute) || _pendingRouteGeometry || _activeNavRoute;
       if (isNavigating && routeGeom) {
@@ -1001,6 +1018,9 @@ function searchManualLocation(query) {
     let items = [];
     const bias = getSearchBiasCoord();
     if (window.SupermapsPackEngine) {
+      if (!window.SupermapsPackEngine.hasTownsIndex()) {
+        await window.SupermapsPackEngine.ensureTownsIndex().catch(() => false);
+      }
       const localPackHits = window.SupermapsPackEngine.searchLocalCityPlaces(query.trim(), bias, 6);
       items = localPackHits.map(p => ({
         title: String(p.display_name || '').split(',')[0].trim(),
@@ -1008,38 +1028,6 @@ function searchManualLocation(query) {
         lng: p.lon,
         lat: p.lat
       }));
-    }
-
-    if (items.length < 4 && navigator.onLine) {
-      try {
-        const url = `/api/geo/photon?q=${encodeURIComponent(query.trim())}&bbox=68.1,7.9,97.4,35.5&limit=6`;
-        const res = await fetch(url);
-        const data = res.ok ? await res.json() : { features: [] };
-        const photonItems = (data.features || []).map(f => ({
-          title: f.properties.name || f.properties.street || f.properties.city || 'Location',
-          subtitle: [f.properties.street, f.properties.city || f.properties.county, f.properties.state].filter(Boolean).join(', '),
-          lng: f.geometry.coordinates[0],
-          lat: f.geometry.coordinates[1]
-        }));
-        items = [...items, ...photonItems].slice(0, 6);
-      } catch (e) {}
-    }
-
-    if (items.length === 0 && navigator.onLine) {
-      try {
-        const nomUrl = `/api/geo/search?q=${encodeURIComponent(query.trim())}&limit=5`;
-        const res2 = await fetch(nomUrl);
-        const rows = res2.ok ? await res2.json() : [];
-        items = (rows || []).map(r => {
-          const parts = (r.display_name || '').split(',');
-          return {
-            title: parts[0].trim(),
-            subtitle: parts.slice(1, 4).map(s => s.trim()).filter(Boolean).join(', '),
-            lng: parseFloat(r.lon),
-            lat: parseFloat(r.lat)
-          };
-        });
-      } catch (e) {}
     }
 
     el.innerHTML = '';
@@ -1444,10 +1432,12 @@ async function fetchPlaceSuggestions(query, targetType, opts = {}) {
   dropdown.appendChild(statusEl);
   dropdown.style.display = 'block';
 
-  const INDIA_BBOX = '68.1,7.9,97.4,35.5';
   const bias = getSearchBiasCoord();
+  if (window.SupermapsPackEngine && !window.SupermapsPackEngine.hasTownsIndex()) {
+    await window.SupermapsPackEngine.ensureTownsIndex().catch(() => false);
+  }
   const packMatches = window.SupermapsPackEngine
-    ? window.SupermapsPackEngine.searchLocalCityPlaces(query, bias, 8)
+    ? window.SupermapsPackEngine.searchLocalCityPlaces(query, bias, 10)
     : [];
   const localMatches = [...findMatchingLocalPlaces(query), ...packMatches];
   const searchCacheKey = `q:${query.toLowerCase().trim()}:${bias ? `${bias[1].toFixed(2)},${bias[0].toFixed(2)}` : 'in'}`;
@@ -1458,69 +1448,6 @@ async function fetchPlaceSuggestions(query, targetType, opts = {}) {
     if (Array.isArray(cachedSearch) && cachedSearch.length > 0) {
       remoteResults = cachedSearch;
     }
-  }
-
-  // --- PRIMARY: Photon (komoot) with local India proximity bias (only when local packs don't already cover query) ---
-  if (localMatches.length < 4 && remoteResults.length === 0 && navigator.onLine) {
-    try {
-      let photonUrl = `/api/geo/photon?q=${encodeURIComponent(query)}&bbox=${INDIA_BBOX}&limit=8`;
-      if (bias) {
-        photonUrl += `&lat=${encodeURIComponent(bias[1].toFixed(5))}&lon=${encodeURIComponent(bias[0].toFixed(5))}`;
-      }
-      const res = await fetch(photonUrl, { signal: controller.signal });
-      const geojson = res.ok ? await res.json() : { features: [] };
-
-      if (geojson.features && geojson.features.length > 0) {
-        remoteResults = geojson.features.map(f => ({
-          lat: f.geometry.coordinates[1],
-          lon: f.geometry.coordinates[0],
-          display_name: [
-            f.properties.name,
-            f.properties.street,
-            f.properties.city || f.properties.county,
-            f.properties.state,
-            'India'
-          ].filter(Boolean).join(', '),
-          type: f.properties.osm_value || f.properties.type || 'place',
-          _source: 'photon'
-        }));
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
-  }
-
-  // --- FALLBACK: Nominatim when Photon & local packs return empty ---
-  if (localMatches.length === 0 && remoteResults.length === 0 && navigator.onLine) {
-    try {
-      let nomUrl = `/api/geo/search?q=${encodeURIComponent(query)}&limit=8`;
-      if (bias) {
-        const vb = [
-          (bias[0] - 1.2).toFixed(4),
-          (bias[1] + 1.2).toFixed(4),
-          (bias[0] + 1.2).toFixed(4),
-          (bias[1] - 1.2).toFixed(4)
-        ].join(',');
-        nomUrl += `&viewbox=${encodeURIComponent(vb)}`;
-      }
-      const res2 = await fetch(nomUrl, { signal: controller.signal });
-      const results = res2.ok ? await res2.json() : [];
-      if (results && results.length > 0) {
-        remoteResults = results.map(r => ({
-          lat: parseFloat(r.lat),
-          lon: parseFloat(r.lon),
-          display_name: r.display_name,
-          type: r.type || r.class || 'place',
-          _source: 'nominatim'
-        }));
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
-  }
-
-  if (remoteResults.length > 0 && window.SupermapsPackEngine) {
-    window.SupermapsPackEngine.vaultSet('search', searchCacheKey, remoteResults);
   }
 
   if (controller.signal.aborted) return;
@@ -1802,17 +1729,6 @@ async function handleMapDestinationClick(lngLat) {
     const localLabel = await window.SupermapsPackEngine.reverseGeocodeLocalFirst(lngLat.lng, lngLat.lat);
     if (localLabel) {
       label = localLabel;
-    } else if (navigator.onLine) {
-      try {
-        const res = await fetch(`/api/geo/reverse?lat=${encodeURIComponent(lngLat.lat)}&lon=${encodeURIComponent(lngLat.lng)}`);
-        if (res.ok) {
-          const d = await res.json();
-          if (d && d.display_name) {
-            label = d.display_name.split(',').slice(0, 2).map(s => s.trim()).join(', ');
-            window.SupermapsPackEngine.cacheReverseGeocode(lngLat.lng, lngLat.lat, label);
-          }
-        }
-      } catch (e) {}
     }
   }
   document.getElementById('dir-to-input').value = label;
@@ -1917,7 +1833,8 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
   try {
     let data = null;
 
-    // 2. PHASE 3: ON-DEVICE TURN-BY-TURN ROUTING IN WEB WORKER (Zero Server, Bike/Car/Walk Aware)
+    // 2. ON-DEVICE TURN-BY-TURN ROUTING (Local city/grid pack + lazy Hugging Face india-backbone)
+    // Zero external OpenStreetMap / public OSRM server calls.
     if (window.SupermapsPackEngine) {
       await window.SupermapsPackEngine.ensureCityForLocation(startCoord[0], startCoord[1]).catch(() => false);
       const workerResp = await window.SupermapsPackEngine.computeRouteInWorker(
@@ -1926,45 +1843,24 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
         activeVehicleMode
       );
       if (workerResp && !workerResp.fallbackRequired && workerResp.result && workerResp.result.routes?.length > 0) {
-        console.log('[Supermaps RoutingWorker] ⚡ Computed route on-device off main thread');
+        console.log(`[Supermaps RoutingWorker] ⚡ Route computed via ${workerResp.result.source || 'on-device'}`);
         data = workerResp.result;
-      }
-    }
-
-    // 3. CROSS-BOUNDARY / OUTSIDE-PACK AUTOMATIC FALLBACK TO OSRM
-    if (!data || !data.routes || data.routes.length === 0) {
-      const profile = activeVehicleMode === 'walk' ? 'foot' : 'driving';
-      const coords = `${startCoord[0]},${startCoord[1]};${destLng},${destLat}`;
-      const query = isDataSaverActive
-        ? `?overview=simplified&geometries=geojson&steps=false&alternatives=true`
-        : `?overview=full&geometries=geojson&steps=true&alternatives=true`;
-
-      const backends = [
-        `${CONFIG.D1_WORKER}/route/v1/${profile}/${coords}${query}`,
-        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords}${query}`,
-        `https://router.project-osrm.org/route/v1/${profile}/${coords}${query}`
-      ];
-
-      for (let b of backends) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 3500);
-          const res = await fetch(b, { signal: controller.signal });
-          clearTimeout(timeoutId);
-          if (res && res.ok) {
-            const parsed = await res.json();
-            if (parsed && parsed.routes && parsed.routes.length > 0) {
-              data = parsed;
-              break;
-            }
-          }
-        } catch(e) {}
+        const avoided = Number(workerResp.result.avoidedHazardsCount || 0);
+        if (avoided > 0 && typeof showSupermapsToast === 'function') {
+          showSupermapsToast(
+            `Rerouted around ${avoided} reported road hazard${avoided === 1 ? '' : 's'}`,
+            '🚧',
+            'warning'
+          );
+        }
       }
     }
 
     if (!data || !data.routes || data.routes.length === 0) {
       if (etaEl) etaEl.innerText = 'No route';
-      if (distEl) distEl.innerText = 'Could not find a route to this location';
+      if (distEl) distEl.innerText = navigator.onLine
+        ? 'Could not compute a route on Supermaps packs'
+        : 'Connect once to download this area route pack';
       return;
     }
 
@@ -3962,7 +3858,7 @@ function registerServiceWorker() {
       }).catch(() => {});
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=5.2')
+    navigator.serviceWorker.register('./sw.js?v=5.6')
       .then(reg => {
         reg.update();
       })
@@ -4763,5 +4659,305 @@ function showSupermapsToast(msg, icon = '✓', type = 'info') {
     toast.classList.remove('show');
   }, 2600);
 }
+
+// =========================================================================
+// 11. LIVE ALL-INDIA ROAD HAZARDS & RIDER REPORTING
+// =========================================================================
+const HAZARD_LOCAL_KEY = 'supermaps_local_hazards';
+const HAZARD_REPORTER_ID_KEY = 'supermaps_reporter_id';
+const HAZARD_META = {
+  closed:       { icon: '⛔', label: 'Road Closed' },
+  construction: { icon: '🚧', label: 'Construction' },
+  waterlogging: { icon: '🌊', label: 'Waterlogging' },
+  traffic:      { icon: '🚦', label: 'Heavy Traffic' },
+  wrong_turn:   { icon: '↩️', label: 'Wrong Turn' },
+  missing_road: { icon: '🛣️', label: 'Missing Road' }
+};
+
+let _selectedHazardType = 'closed';
+let _hazardLocMode = 'gps';
+let _activeHazardsCache = [];
+let _hazardMarkers = [];
+
+function getHazardReporterId() {
+  try {
+    let id = localStorage.getItem(HAZARD_REPORTER_ID_KEY);
+    if (!id) {
+      id = 'r_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(HAZARD_REPORTER_ID_KEY, id);
+    }
+    return id;
+  } catch (e) {
+    return 'r_anon';
+  }
+}
+
+function readLocalHazards() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HAZARD_LOCAL_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const now = Date.now();
+    const alive = raw.filter((h) => h && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)) && (!h.expiresAt || Date.parse(h.expiresAt) > now));
+    if (alive.length !== raw.length) {
+      localStorage.setItem(HAZARD_LOCAL_KEY, JSON.stringify(alive));
+    }
+    return alive;
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalHazard(entry) {
+  try {
+    const list = readLocalHazards().filter((h) => h.id !== entry.id);
+    list.unshift(entry);
+    localStorage.setItem(HAZARD_LOCAL_KEY, JSON.stringify(list.slice(0, 60)));
+  } catch (e) {}
+}
+
+function getHazardApiBase() {
+  if (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol)) {
+    return window.location.origin;
+  }
+  return '';
+}
+
+function mergeHazardsList(serverList, localList) {
+  const seen = new Set();
+  const merged = [];
+  (serverList || []).forEach((h) => {
+    if (!h || !Number.isFinite(Number(h.lat)) || !Number.isFinite(Number(h.lng))) return;
+    const key = h.id || `${Number(h.lat).toFixed(3)},${Number(h.lng).toFixed(3)}:${h.type}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push({ ...h, lat: Number(h.lat), lng: Number(h.lng), _source: 'server' });
+  });
+  (localList || []).forEach((h) => {
+    if (!h || !Number.isFinite(Number(h.lat)) || !Number.isFinite(Number(h.lng))) return;
+    const cellKey = `${Number(h.lat).toFixed(3)},${Number(h.lng).toFixed(3)}:${h.type}`;
+    if (seen.has(h.id) || merged.some((s) => `${s.lat.toFixed(3)},${s.lng.toFixed(3)}:${s.type}` === cellKey)) {
+      return;
+    }
+    seen.add(h.id || cellKey);
+    merged.push({ ...h, lat: Number(h.lat), lng: Number(h.lng), _source: 'local' });
+  });
+  return merged;
+}
+
+function syncHazardsToRoutingEngine() {
+  const routingHazards = _activeHazardsCache.filter(
+    (h) => h && (h.status === 'active' || h._source === 'local') && h.type !== 'wrong_turn' && h.type !== 'missing_road'
+  );
+  if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.setActiveHazards === 'function') {
+    window.SupermapsPackEngine.setActiveHazards(routingHazards);
+  }
+}
+
+function renderRoadHazardsOverlay() {
+  if (!map || typeof maplibregl === 'undefined') return;
+  _hazardMarkers.forEach((m) => {
+    try { m.remove(); } catch (e) {}
+  });
+  _hazardMarkers = [];
+
+  _activeHazardsCache.forEach((h) => {
+    const meta = HAZARD_META[h.type] || HAZARD_META.closed;
+    const el = document.createElement('div');
+    const safeType = HAZARD_META[h.type] ? h.type : 'closed';
+    el.className = `hazard-map-pin hazard-${safeType}${h.status !== 'active' ? ' hazard-local-pending' : ''}`;
+    el.textContent = meta.icon;
+    el.title = meta.label;
+
+    const popupCard = document.createElement('div');
+    popupCard.className = 'hazard-popup-card';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'hazard-popup-title';
+    titleEl.textContent = `${meta.icon} ${h.label || meta.label}`;
+    popupCard.appendChild(titleEl);
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'hazard-popup-meta';
+    const statusText = h.status === 'active'
+      ? `Confirmed (${h.reportCount || 3} reports)`
+      : (h.status === 'pending_review' ? 'Pending admin review' : `Reported by you (${h.reportCount || 1}/3)`);
+    metaEl.textContent = statusText;
+    popupCard.appendChild(metaEl);
+
+    if (h.note) {
+      const noteEl = document.createElement('div');
+      noteEl.className = 'hazard-popup-note';
+      noteEl.textContent = String(h.note);
+      popupCard.appendChild(noteEl);
+    }
+
+    const popup = new maplibregl.Popup({ offset: 18, closeButton: true }).setDOMContent(popupCard);
+    const marker = new maplibregl.Marker({ element: el })
+      .setLngLat([h.lng, h.lat])
+      .setPopup(popup)
+      .addTo(map);
+    _hazardMarkers.push(marker);
+  });
+}
+
+async function loadRoadHazards() {
+  const localList = readLocalHazards();
+  let serverList = [];
+  const base = getHazardApiBase();
+  if (base && navigator.onLine) {
+    try {
+      const res = await fetch(`${base}/api/supermaps/hazards`, { cache: 'default' });
+      if (res.ok) {
+        const payload = await res.json();
+        if (payload && Array.isArray(payload.hazards)) {
+          serverList = payload.hazards;
+        }
+      }
+    } catch (e) {}
+  }
+  _activeHazardsCache = mergeHazardsList(serverList, localList);
+  syncHazardsToRoutingEngine();
+  renderRoadHazardsOverlay();
+}
+
+function getSelectedHazardCoords() {
+  if (_hazardLocMode === 'center' && map && typeof map.getCenter === 'function') {
+    const c = map.getCenter();
+    if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+      return [c.lng, c.lat];
+    }
+  }
+  if (Array.isArray(userLngLat) && userLngLat.length === 2 && Number.isFinite(userLngLat[0]) && Number.isFinite(userLngLat[1])) {
+    return [userLngLat[0], userLngLat[1]];
+  }
+  if (map && typeof map.getCenter === 'function') {
+    const c = map.getCenter();
+    if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+      return [c.lng, c.lat];
+    }
+  }
+  return null;
+}
+
+function updateHazardCoordsDisplay() {
+  const el = document.getElementById('hazard-coords-display');
+  if (!el) return;
+  const coords = getSelectedHazardCoords();
+  if (!coords) {
+    el.textContent = 'Location unavailable — move the map first';
+    return;
+  }
+  const sourceLabel = (_hazardLocMode === 'center' || !Array.isArray(userLngLat)) ? 'Map Center' : 'My GPS';
+  el.textContent = `${sourceLabel}: ${coords[1].toFixed(5)}, ${coords[0].toFixed(5)}`;
+}
+
+function openReportHazardModal() {
+  const noteEl = document.getElementById('hazard-note-input');
+  if (noteEl) noteEl.value = '';
+  if (typeof userLngLat === 'undefined' || !Array.isArray(userLngLat)) {
+    setHazardLocMode('center');
+  } else {
+    setHazardLocMode('gps');
+  }
+  openModal('modal-report-hazard');
+}
+
+function selectHazardType(type, btnEl) {
+  if (!HAZARD_META[type]) return;
+  _selectedHazardType = type;
+  document.querySelectorAll('#hazard-type-grid .hazard-type-btn').forEach((b) => b.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+}
+
+function setHazardLocMode(mode) {
+  _hazardLocMode = mode === 'center' ? 'center' : 'gps';
+  const gpsBtn = document.getElementById('hazard-loc-gps');
+  const ctrBtn = document.getElementById('hazard-loc-center');
+  if (gpsBtn) gpsBtn.classList.toggle('active', _hazardLocMode === 'gps');
+  if (ctrBtn) ctrBtn.classList.toggle('active', _hazardLocMode === 'center');
+  updateHazardCoordsDisplay();
+}
+
+async function submitRoadHazardReport() {
+  const coords = getSelectedHazardCoords();
+  if (!coords) {
+    showSupermapsToast('Location unavailable. Move map and try again.', '⚠️', 'warning');
+    return;
+  }
+  const [lng, lat] = coords;
+  const noteEl = document.getElementById('hazard-note-input');
+  const note = (noteEl ? noteEl.value : '').trim().slice(0, 240);
+  const meta = HAZARD_META[_selectedHazardType] || HAZARD_META.closed;
+  const submitBtn = document.getElementById('btn-submit-hazard');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Submitting...';
+  }
+
+  const localEntry = {
+    id: `local_${Date.now()}`,
+    type: _selectedHazardType,
+    label: meta.label,
+    lat,
+    lng,
+    radiusM: _selectedHazardType === 'traffic' ? 140 : (_selectedHazardType === 'closed' ? 90 : 110),
+    penalty: _selectedHazardType === 'closed' ? 25 : (_selectedHazardType === 'waterlogging' ? 8 : (_selectedHazardType === 'construction' ? 4 : 2.5)),
+    status: (_selectedHazardType === 'wrong_turn' || _selectedHazardType === 'missing_road') ? 'pending_review' : 'pending',
+    reportCount: 1,
+    note,
+    updatedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString()
+  };
+
+  let sentToServer = false;
+  const base = getHazardApiBase();
+  if (base && navigator.onLine) {
+    try {
+      const res = await fetch(`${base}/api/supermaps/hazards/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: _selectedHazardType,
+          lat,
+          lng,
+          note,
+          reporterId: getHazardReporterId()
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        sentToServer = true;
+        if (data && data.hazard) {
+          saveLocalHazard({ ...localEntry, ...data.hazard });
+        } else {
+          saveLocalHazard(localEntry);
+        }
+        if (data && data.duplicate) {
+          showSupermapsToast('You already reported this spot recently.', 'ℹ️', 'info');
+        } else if (data && data.hazard && data.hazard.status === 'active') {
+          showSupermapsToast(`${meta.label} confirmed live! Rerouting riders.`, meta.icon, 'success');
+        } else if (data && data.hazard && data.hazard.status === 'pending_review') {
+          showSupermapsToast(`Sent for admin review: ${meta.label}`, meta.icon, 'success');
+        } else {
+          const count = data && data.hazard ? (data.hazard.reportCount || 1) : 1;
+          showSupermapsToast(`Reported ${meta.label} (${count}/3 to confirm live)`, meta.icon, 'success');
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (!sentToServer) {
+    saveLocalHazard(localEntry);
+    showSupermapsToast(`Saved locally: ${meta.label} (will avoid on your device)`, meta.icon, 'info');
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Submit Report';
+  }
+  closeModal('modal-report-hazard');
+  await loadRoadHazards();
+}
+
 
 

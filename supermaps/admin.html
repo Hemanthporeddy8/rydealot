@@ -376,6 +376,7 @@
       <button class="tab-btn" onclick="switchAdminTab('trails')">🚗 5-Car Alerts</button>
       <button class="tab-btn" onclick="switchAdminTab('shops')">🏪 Shops</button>
       <button class="tab-btn" onclick="switchAdminTab('feedback')">⭐ Rider Feedback</button>
+      <button class="tab-btn" onclick="switchAdminTab('hazards')">🚧 Road Hazards</button>
     </div>
 
     <!-- TAB 1: ROADS GIS (ADD, CHANGE, DEMOLISH/BLOCK ROADS) -->
@@ -641,6 +642,36 @@
       <div id="admin-feedback-feed" style="display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 280px); overflow-y:auto; padding-right:4px;">
         <!-- Injected dynamically -->
       </div>
+    </div>
+
+    <!-- TAB 7: LIVE ROAD HAZARDS MODERATION -->
+    <div class="tab-content" id="tab-hazards" style="display:none;">
+      <div class="info-box">
+        🚧 <strong>Live Road Hazards:</strong> Auto-confirmed at 3 unique rider reports. Wrong turn &amp; missing road reports wait here for your approval.
+      </div>
+
+      <div id="hazards-auth-bar" style="display:none; background:#1b1f2a; border:1px solid #4b5563; border-radius:10px; padding:10px; margin-bottom:12px;">
+        <div style="font-size:0.76rem; color:#e5e7eb; font-weight:700; margin-bottom:6px;">Sign in to moderate live hazard reports</div>
+        <div style="display:flex; gap:6px;">
+          <input type="password" id="hazards-admin-pass" class="form-control" placeholder="Admin passcode" style="flex:1; padding:7px 10px; font-size:0.8rem;" onkeydown="if(event.key==='Enter')loginHazardAdmin()">
+          <button type="button" onclick="loginHazardAdmin()" style="background:var(--gold); border:none; color:#000; font-weight:800; font-size:0.75rem; padding:7px 12px; border-radius:6px; cursor:pointer;">Unlock</button>
+        </div>
+        <div id="hazards-auth-err" style="color:#f87171; font-size:0.72rem; margin-top:6px; display:none;"></div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+        <span style="font-size:0.78rem; font-weight:800; color:var(--gold);" id="admin-hazards-count">0 reports</span>
+        <button type="button" onclick="loadAdminHazards()" style="background:rgba(245,158,11,0.15); border:1px solid var(--gold); color:var(--gold); border-radius:6px; padding:4px 10px; font-size:0.75rem; cursor:pointer; font-weight:700;">🔄 Refresh</button>
+      </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="hazards-filter-bar">
+        <button type="button" class="hazard-filter-btn" data-filter="all" onclick="setHazardFilter('all', this)" style="background:var(--gold); color:#000; border:none; border-radius:999px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:pointer;">All</button>
+        <button type="button" class="hazard-filter-btn" data-filter="active" onclick="setHazardFilter('active', this)" style="background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:999px; padding:4px 10px; font-size:0.72rem; font-weight:700; cursor:pointer;">Active</button>
+        <button type="button" class="hazard-filter-btn" data-filter="pending" onclick="setHazardFilter('pending', this)" style="background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:999px; padding:4px 10px; font-size:0.72rem; font-weight:700; cursor:pointer;">Pending</button>
+        <button type="button" class="hazard-filter-btn" data-filter="pending_review" onclick="setHazardFilter('pending_review', this)" style="background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:999px; padding:4px 10px; font-size:0.72rem; font-weight:700; cursor:pointer;">Review</button>
+      </div>
+
+      <div id="admin-hazards-feed" style="display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 340px); overflow-y:auto; padding-right:4px;"></div>
     </div>
   </aside>
 
@@ -1469,6 +1500,9 @@
       if (tab === 'feedback') {
         loadAdminFeedback();
       }
+      if (tab === 'hazards') {
+        loadAdminHazards();
+      }
     }
 
     async function loadAdminFeedback() {
@@ -2023,6 +2057,212 @@
       transfers = transfers.filter(t => t.id !== id);
       localStorage.setItem('rydealot_shop_transfers', JSON.stringify(transfers));
       renderAdminShopsAndTransfers();
+    }
+
+    // =========================================================================
+    // LIVE ROAD HAZARDS MODERATION (Bearer JWT in memory only)
+    // =========================================================================
+    let _hazardAdminToken = '';
+    let _adminHazardsData = [];
+    let _adminHazardFilter = 'all';
+
+    function escapeHazardHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function setHazardFilter(filter, btnEl) {
+      _adminHazardFilter = filter || 'all';
+      document.querySelectorAll('#hazards-filter-bar .hazard-filter-btn').forEach((b) => {
+        const active = b === btnEl;
+        b.style.background = active ? 'var(--gold)' : '#1e293b';
+        b.style.color = active ? '#000' : '#cbd5e1';
+        b.style.border = active ? 'none' : '1px solid #334155';
+        b.style.fontWeight = active ? '800' : '700';
+      });
+      renderAdminHazardsList();
+    }
+
+    async function loginHazardAdmin() {
+      const input = document.getElementById('hazards-admin-pass');
+      const errEl = document.getElementById('hazards-auth-err');
+      const passcode = (input ? input.value : '').trim();
+      if (!passcode) {
+        if (errEl) {
+          errEl.textContent = 'Enter your admin passcode.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          if (errEl) {
+            errEl.textContent = data.error || 'Sign-in failed.';
+            errEl.style.display = 'block';
+          }
+          return;
+        }
+        _hazardAdminToken = data.token;
+        if (input) input.value = '';
+        if (errEl) errEl.style.display = 'none';
+        const bar = document.getElementById('hazards-auth-bar');
+        if (bar) bar.style.display = 'none';
+        await loadAdminHazards();
+      } catch (e) {
+        if (errEl) {
+          errEl.textContent = 'Network error while signing in.';
+          errEl.style.display = 'block';
+        }
+      }
+    }
+
+    async function loadAdminHazards() {
+      const feed = document.getElementById('admin-hazards-feed');
+      const countEl = document.getElementById('admin-hazards-count');
+      const authBar = document.getElementById('hazards-auth-bar');
+      if (!feed) return;
+
+      const headers = _hazardAdminToken ? { 'Authorization': `Bearer ${_hazardAdminToken}` } : {};
+      feed.innerHTML = '<div style="color:var(--muted); font-size:0.8rem; text-align:center; padding:20px 0;">Loading hazards...</div>';
+
+      try {
+        const res = await fetch('/api/supermaps/admin/hazards', { headers });
+        if (res.status === 401 || res.status === 403) {
+          if (authBar) authBar.style.display = 'block';
+          feed.innerHTML = '<div style="color:var(--muted); font-size:0.8rem; text-align:center; padding:18px 8px;">Admin sign-in required to view and moderate rider hazard reports.</div>';
+          if (countEl) countEl.textContent = 'Locked';
+          return;
+        }
+        if (!res.ok) {
+          feed.innerHTML = '<div style="color:#f87171; font-size:0.8rem; text-align:center; padding:18px 8px;">Could not load hazard reports.</div>';
+          return;
+        }
+        if (authBar) authBar.style.display = 'none';
+        const payload = await res.json();
+        _adminHazardsData = Array.isArray(payload.hazards) ? payload.hazards : [];
+        renderAdminHazardsList();
+      } catch (e) {
+        feed.innerHTML = '<div style="color:#f87171; font-size:0.8rem; text-align:center; padding:18px 8px;">Network error loading hazard reports.</div>';
+      }
+    }
+
+    function renderAdminHazardsList() {
+      const feed = document.getElementById('admin-hazards-feed');
+      const countEl = document.getElementById('admin-hazards-count');
+      if (!feed) return;
+
+      const filtered = _adminHazardsData.filter((h) => _adminHazardFilter === 'all' || h.status === _adminHazardFilter);
+      if (countEl) {
+        const activeN = _adminHazardsData.filter((h) => h.status === 'active').length;
+        const revN = _adminHazardsData.filter((h) => h.status === 'pending_review').length;
+        countEl.textContent = `${filtered.length} shown (${activeN} active, ${revN} review)`;
+      }
+
+      if (filtered.length === 0) {
+        feed.innerHTML = '<div style="text-align:center; padding:26px 10px; color:var(--muted); font-size:0.82rem;">No hazard reports in this view.</div>';
+        return;
+      }
+
+      feed.innerHTML = '';
+      filtered.forEach((h) => {
+        const card = document.createElement('div');
+        card.style.cssText = 'background:#161b26; border:1px solid #2d3748; border-radius:10px; padding:10px; font-size:0.78rem;';
+
+        const badgeColor = h.status === 'active'
+          ? '#16a34a'
+          : (h.status === 'pending_review' ? '#7c3aed' : (h.status === 'pending' ? '#d97706' : '#475569'));
+
+        const top = document.createElement('div');
+        top.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;';
+        const title = document.createElement('strong');
+        title.style.color = '#f8fafc';
+        title.textContent = `${String(h.label || h.type || 'Hazard')} (${h.reportCount || 1} reports)`;
+        const badge = document.createElement('span');
+        badge.style.cssText = `background:${badgeColor}; color:#fff; font-size:0.65rem; font-weight:800; padding:2px 7px; border-radius:999px; text-transform:uppercase;`;
+        badge.textContent = String(h.status || 'unknown').replace('_', ' ');
+        top.appendChild(title);
+        top.appendChild(badge);
+        card.appendChild(top);
+
+        const coords = document.createElement('div');
+        coords.style.cssText = 'color:#94a3b8; font-size:0.7rem; margin-bottom:4px; font-family:monospace;';
+        coords.textContent = `${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}`;
+        card.appendChild(coords);
+
+        if (h.note) {
+          const noteEl = document.createElement('div');
+          noteEl.style.cssText = 'color:#e2e8f0; background:#0f172a; border-radius:6px; padding:6px 8px; margin-bottom:8px; word-break:break-word;';
+          noteEl.textContent = String(h.note);
+          card.appendChild(noteEl);
+        }
+
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+
+        const mkBtn = (label, bg, color, onClick) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.style.cssText = `background:${bg}; color:${color}; border:none; border-radius:6px; padding:5px 9px; font-size:0.71rem; font-weight:800; cursor:pointer;`;
+          b.onclick = onClick;
+          return b;
+        };
+
+        actions.appendChild(mkBtn('Locate', '#334155', '#f8fafc', () => {
+          if (adminMap && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng))) {
+            adminMap.setView([Number(h.lat), Number(h.lng)], 16);
+          }
+        }));
+        if (h.status !== 'active') {
+          actions.appendChild(mkBtn('Approve', '#16a34a', '#fff', () => moderateHazard(h.id, 'approve')));
+        }
+        if (h.status === 'active') {
+          actions.appendChild(mkBtn('Clear', '#0ea5e9', '#fff', () => moderateHazard(h.id, 'clear')));
+        }
+        if (h.status !== 'rejected') {
+          actions.appendChild(mkBtn('Reject', '#dc2626', '#fff', () => moderateHazard(h.id, 'reject')));
+        }
+
+        card.appendChild(actions);
+        feed.appendChild(card);
+      });
+    }
+
+    async function moderateHazard(id, action) {
+      if (!_hazardAdminToken) {
+        const authBar = document.getElementById('hazards-auth-bar');
+        if (authBar) authBar.style.display = 'block';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/supermaps/admin/hazards/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${_hazardAdminToken}`
+          },
+          body: JSON.stringify({ action })
+        });
+        if (res.status === 401 || res.status === 403) {
+          _hazardAdminToken = '';
+          const authBar = document.getElementById('hazards-auth-bar');
+          if (authBar) authBar.style.display = 'block';
+          return;
+        }
+        if (res.ok) {
+          await loadAdminHazards();
+        }
+      } catch (e) {}
     }
   </script>
 </body>

@@ -2403,10 +2403,10 @@ function toServiceBool(val) {
   var MAX_DOC_BYTES = 12 * 1024 * 1024; // 12 MB max raw input
 
   // Client-side image sanitizer & compression engine
-  // Downscales phone camera photos (8MB+) to max 1600px & 82% JPEG quality (~250-400KB)
+  // Downscales phone camera photos (8MB+) and base64 captures to max 1024px & 72% JPEG (~80-180KB)
   async function compressAndValidateImage(fileOrDataUrl, maxDim, quality) {
-    maxDim = maxDim || 1600;
-    quality = quality || 0.82;
+    maxDim = maxDim || 1024;
+    quality = quality || 0.72;
 
     if (!fileOrDataUrl) return null;
 
@@ -2415,7 +2415,7 @@ function toServiceBool(val) {
       return fileOrDataUrl;
     }
 
-    // Base64 Data URL validation
+    // Base64 Data URL validation + canvas compression
     if (typeof fileOrDataUrl === 'string' && fileOrDataUrl.startsWith('data:')) {
       var isAllowedData = ALLOWED_DOC_MIMES.some(function(m) {
         return fileOrDataUrl.startsWith('data:' + m + ';');
@@ -2423,7 +2423,36 @@ function toServiceBool(val) {
       if (!isAllowedData && !fileOrDataUrl.startsWith('data:image/')) {
         throw new Error('Unsupported image encoding. Only JPG, PNG, and WebP are allowed.');
       }
-      return fileOrDataUrl;
+      return new Promise(function(resolve) {
+        var img = new Image();
+        img.onload = function() {
+          try {
+            var width = img.width;
+            var height = img.height;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            canvas.toBlob(function(blob) {
+              if (blob && blob.size < fileOrDataUrl.length * 0.75) resolve(blob);
+              else resolve(canvas.toDataURL('image/jpeg', quality));
+            }, 'image/jpeg', quality);
+          } catch (e) {
+            resolve(fileOrDataUrl);
+          }
+        };
+        img.onerror = function() { resolve(fileOrDataUrl); };
+        img.src = fileOrDataUrl;
+      });
     }
 
     // File or Blob validation
@@ -2492,6 +2521,28 @@ function toServiceBool(val) {
 
       if (typeof sanitizedPayload === 'string' && sanitizedPayload.startsWith('https://')) {
         return sanitizedPayload;
+      }
+
+      // 1. Optional zero-egress Cloudflare R2 upload route (active once R2_* env vars are configured)
+      if (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol)) {
+        try {
+          var dataUrlForR2 = typeof sanitizedPayload === 'string'
+            ? sanitizedPayload
+            : await readFileAsBase64(sanitizedPayload);
+          if (dataUrlForR2 && dataUrlForR2.startsWith('data:image/')) {
+            var r2Res = await fetch('/api/uploads/r2', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ dataUrl: dataUrlForR2, folder: folder || 'rydealot/uploads' })
+            });
+            if (r2Res.ok) {
+              var r2Json = await r2Res.json().catch(function() { return {}; });
+              if (r2Json && r2Json.url) return r2Json.url;
+            }
+          }
+        } catch (r2Err) {
+          // R2 optional endpoint unavailable or unconfigured — fall through to Cloudinary
+        }
       }
 
       var formData = new FormData();

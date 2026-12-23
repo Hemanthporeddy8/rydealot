@@ -6,6 +6,7 @@
 'use strict';
 
 const graphs = new Map(); // cityId -> parsed typed-array CSR graph
+let activeHazards = [];   // [{ lat, lng, radiusM, penalty, type }]
 
 function haversineMeters(lng1, lat1, lng2, lat2) {
   const R = 6371000;
@@ -165,12 +166,22 @@ async function parseSmrtBuffer(rawBuf) {
     return textDecoder.decode(nameBytes.subarray(off, end));
   }
 
+  // Precompute 2-level hierarchy flag (1 = arterial/highway corridor >= 38 km/h, 0 = local street)
+  const nodeLevel = new Uint8Array(nodeCount);
+  for (let e = 0; e < edgeCount; e++) {
+    if (edgeSpeed[e] >= 38) {
+      nodeLevel[edgeFrom[e]] = 1;
+      nodeLevel[edgeTo[e]] = 1;
+    }
+  }
+
   return {
     bbox,
     nodeCount,
     edgeCount,
     nodeLng,
     nodeLat,
+    nodeLevel,
     offsets,
     edgeFrom,
     edgeTo,
@@ -219,7 +230,7 @@ function findNearestNode(g, lng, lat, profileMask, minSpeed = 0) {
   return { node: bestNode, distMeters };
 }
 
-function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
+function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges, opts = {}) {
   const n = g.nodeCount;
   const mask = profile === 'walk' ? 4 : profile === 'bike' ? 2 : 1;
   const maxSpeedMs = profile === 'walk' ? 1.4 : profile === 'bike' ? 12.5 : 22.2;
@@ -228,6 +239,26 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
   const endLat = g.nodeLat[endNode];
   const startLng = g.nodeLng[startNode];
   const startLat = g.nodeLat[startNode];
+
+  const straightDist = haversineMeters(startLng, startLat, endLng, endLat);
+  const useHierarchy = opts.hierarchical !== false && profile !== 'walk' && straightDist > 2500 && g.nodeLevel;
+  const localRadiusDeg = 0.015; // ~1.6 km around origin & destination uses all local streets
+
+  function isInLocalZone(nodeIdx) {
+    const lng = g.nodeLng[nodeIdx];
+    const lat = g.nodeLat[nodeIdx];
+    if (Math.abs(lng - startLng) <= localRadiusDeg && Math.abs(lat - startLat) <= localRadiusDeg) return true;
+    if (Math.abs(lng - endLng) <= localRadiusDeg && Math.abs(lat - endLat) <= localRadiusDeg) return true;
+    return false;
+  }
+
+  function allowedByHierarchy(eIdx, u, v) {
+    if (!useHierarchy) return true;
+    if (g.edgeSpeed[eIdx] >= 35) return true;
+    if (g.nodeLevel[u] === 1 && g.nodeLevel[v] === 1) return true;
+    if (isInLocalZone(u) || isInLocalZone(v)) return true;
+    return false;
+  }
 
   const distF = new Float64Array(n).fill(Infinity);
   const distB = new Float64Array(n).fill(Infinity);
@@ -243,13 +274,15 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
 
   distF[startNode] = 0;
   distB[endNode] = 0;
-  pqF.push(startNode, haversineMeters(startLng, startLat, endLng, endLat) / maxSpeedMs);
-  pqB.push(endNode, haversineMeters(endLng, endLat, startLng, startLat) / maxSpeedMs);
+  pqF.push(startNode, straightDist / maxSpeedMs);
+  pqB.push(endNode, straightDist / maxSpeedMs);
 
   let bestMu = Infinity;
   let meetNode = -1;
   let expansions = 0;
-  const MAX_EXPANSIONS = 140000;
+  const MAX_EXPANSIONS = useHierarchy ? 90000 : 140000;
+
+  const hazardPenaltyMap = opts.hazardPenaltyMap || null;
 
   function edgeCostSeconds(eIdx) {
     const dist = g.edgeDist[eIdx];
@@ -262,6 +295,9 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
     let sec = dist / (speedKmh / 3.6);
     if (penalizedEdges && penalizedEdges.has(eIdx)) {
       sec *= 1.85;
+    }
+    if (hazardPenaltyMap && hazardPenaltyMap.has(eIdx)) {
+      sec *= hazardPenaltyMap.get(eIdx);
     }
     return sec;
   }
@@ -281,6 +317,7 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
       for (let eIdx = s; eIdx < eEnd; eIdx++) {
         if (!(g.edgeFlags[eIdx] & mask)) continue;
         const v = g.edgeTo[eIdx];
+        if (!allowedByHierarchy(eIdx, u, v)) continue;
         const alt = distF[u] + edgeCostSeconds(eIdx);
         if (alt < distF[v]) {
           distF[v] = alt;
@@ -311,6 +348,7 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
         const eIdx = g.revEdgeIds[rIdx];
         if (!(g.edgeFlags[eIdx] & mask)) continue;
         const u = g.edgeFrom[eIdx];
+        if (!allowedByHierarchy(eIdx, u, v)) continue;
         const alt = distB[v] + edgeCostSeconds(eIdx);
         if (alt < distB[u]) {
           distB[u] = alt;
@@ -474,8 +512,62 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges) {
   };
 }
 
+function buildHazardPenaltyMap(g, startCoord, destCoord) {
+  if (!activeHazards || activeHazards.length === 0) return { map: null, appliedCount: 0 };
+  const minLng = Math.min(startCoord[0], destCoord[0]) - 0.05;
+  const maxLng = Math.max(startCoord[0], destCoord[0]) + 0.05;
+  const minLat = Math.min(startCoord[1], destCoord[1]) - 0.05;
+  const maxLat = Math.max(startCoord[1], destCoord[1]) + 0.05;
+
+  const nearby = [];
+  for (let i = 0; i < activeHazards.length; i++) {
+    const h = activeHazards[i];
+    if (h.lng < minLng || h.lng > maxLng || h.lat < minLat || h.lat > maxLat) continue;
+    const dStart = haversineMeters(startCoord[0], startCoord[1], h.lng, h.lat);
+    const dDest = haversineMeters(destCoord[0], destCoord[1], h.lng, h.lat);
+    const r = Math.max(30, Math.min(400, Number(h.radiusM) || 90));
+    if (dStart < r * 0.5 || dDest < r * 0.5) continue;
+    nearby.push({ lng: h.lng, lat: h.lat, r, rDeg: r / 111000 * 1.35, penalty: Math.min(50, Math.max(1.2, Number(h.penalty) || 4)) });
+  }
+  if (nearby.length === 0) return { map: null, appliedCount: 0 };
+
+  const map = new Map();
+  let appliedHazards = new Set();
+  for (let e = 0; e < g.edgeCount; e++) {
+    const u = g.edgeFrom[e];
+    const v = g.edgeTo[e];
+    const mLng = (g.nodeLng[u] + g.nodeLng[v]) * 0.5;
+    const mLat = (g.nodeLat[u] + g.nodeLat[v]) * 0.5;
+    for (let j = 0; j < nearby.length; j++) {
+      const hz = nearby[j];
+      if (Math.abs(mLng - hz.lng) > hz.rDeg || Math.abs(mLat - hz.lat) > hz.rDeg) continue;
+      if (haversineMeters(mLng, mLat, hz.lng, hz.lat) <= hz.r) {
+        const prev = map.get(e) || 1;
+        if (hz.penalty > prev) map.set(e, hz.penalty);
+        appliedHazards.add(j);
+      }
+    }
+  }
+  return { map: map.size > 0 ? map : null, appliedCount: appliedHazards.size };
+}
+
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
+  if (msg.type === 'SET_HAZARDS') {
+    const list = Array.isArray(msg.hazards) ? msg.hazards : [];
+    activeHazards = list.filter((h) =>
+      h && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)) && Number(h.penalty || 0) > 1
+    ).map((h) => ({
+      lat: Number(h.lat),
+      lng: Number(h.lng),
+      radiusM: Number(h.radiusM) || 90,
+      penalty: Number(h.penalty) || 4,
+      type: String(h.type || 'closed')
+    }));
+    self.postMessage({ type: 'HAZARDS_UPDATED', count: activeHazards.length });
+    return;
+  }
+
   if (msg.type === 'LOAD_GRAPH') {
     try {
       const parsed = await parseSmrtBuffer(msg.buffer);
@@ -523,10 +615,12 @@ self.onmessage = async (ev) => {
     }
 
     const mask = profile === 'walk' ? 4 : profile === 'bike' ? 2 : 1;
+    const isBackbone = cityId === 'india-backbone';
+    const maxSnapMeters = isBackbone ? 2500 : 750;
     let sSnap = findNearestNode(g, start[0], start[1], mask, 0);
     let dSnap = findNearestNode(g, dest[0], dest[1], mask, 0);
 
-    if (sSnap.node === -1 || dSnap.node === -1 || sSnap.distMeters > 750 || dSnap.distMeters > 750) {
+    if (sSnap.node === -1 || dSnap.node === -1 || sSnap.distMeters > maxSnapMeters || dSnap.distMeters > maxSnapMeters) {
       self.postMessage({ id, fallbackRequired: true, reason: 'off_road_or_outside_pack' });
       return;
     }
@@ -549,15 +643,25 @@ self.onmessage = async (ev) => {
       return;
     }
 
-    let r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null);
+    // Compute live road hazard edge penalty map (zero cost if no hazards near route)
+    const { map: hazardPenaltyMap, appliedCount: avoidedHazardsCount } = buildHazardPenaltyMap(g, start, dest);
+    const routeOptsHier = { hierarchical: true, hazardPenaltyMap };
+    const routeOptsExact = { hierarchical: false, hazardPenaltyMap };
+
+    // Hierarchical corridor pass first, automatic exact A* fallback if needed
+    let r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsHier);
+    if (!r1) {
+      r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsExact);
+    }
     if (!r1 && profile !== 'walk') {
       // Retry snapping to public street network (skipping isolated parking/service driveways)
       const sPub = findNearestNode(g, start[0], start[1], mask, 22);
       const dPub = findNearestNode(g, dest[0], dest[1], mask, 22);
-      if (sPub.node !== -1 && dPub.node !== -1 && sPub.distMeters <= 750 && dPub.distMeters <= 750) {
+      if (sPub.node !== -1 && dPub.node !== -1 && sPub.distMeters <= maxSnapMeters && dPub.distMeters <= maxSnapMeters) {
         sSnap = sPub;
         dSnap = dPub;
-        r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null);
+        r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsHier) ||
+             runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsExact);
       }
     }
     if (!r1) {
@@ -572,7 +676,8 @@ self.onmessage = async (ev) => {
       const midStart = Math.floor(r1._usedEdges.length * 0.15);
       const midEnd = Math.floor(r1._usedEdges.length * 0.85);
       for (let i = midStart; i < midEnd; i++) penSet.add(r1._usedEdges[i]);
-      const r2 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet);
+      const r2 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsHier) ||
+                 runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsExact);
       if (r2 && r2.distance <= r1.distance * 1.45 && Math.abs(r2.distance - r1.distance) > 80) {
         routes.push(r2);
       }
@@ -584,7 +689,8 @@ self.onmessage = async (ev) => {
       fallbackRequired: false,
       result: {
         code: 'Ok',
-        source: 'on-device-worker',
+        source: isBackbone ? 'on-device-backbone' : 'on-device-worker-hierarchical',
+        avoidedHazardsCount,
         routes: cleanRoutes
       }
     });

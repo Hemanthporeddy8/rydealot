@@ -25,10 +25,15 @@
   let _activeCityId = null;
   let _downloadingCity = null;
 
-  // In-memory hydrated state for downloaded cities
+  // In-memory hydrated state for downloaded cities / grid cells
   const _loadedArchives = new Map(); // cityId -> { archive, meta, version }
   const _loadedPlaces = new Map();   // cityId -> { places, grid, bbox, cityName }
   const _loadedRouteBufs = new Map();// cityId -> ArrayBuffer
+  const _loadedMetas = new Map();    // cityId -> meta (includes grid packs where pmtiles is null)
+  let _townsIndex = null;            // { places, cityName } (all-India 210k towns/villages/stations)
+  let _townsPromise = null;
+  let _backbonePromise = null;
+  const _workerReadyPromises = new Map(); // cityId -> { promise, resolve }
 
   // ── 1. INDEXEDDB HELPERS ────────────────────────────────────────────────
   function openPacksDb() {
@@ -245,23 +250,194 @@
     return [lng, lat];
   }
 
+  function isSafeMirrorUrl(url) {
+    if (typeof url !== 'string' || !url.trim()) return false;
+    const trimmed = url.trim();
+    if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return false;
+    if (/^https?:\/\//i.test(trimmed)) return true;
+    return !trimmed.startsWith('//');
+  }
+
+  function getConfiguredR2BaseUrl() {
+    try {
+      const winUrl = (typeof window !== 'undefined' && typeof window.SUPERMAPS_R2_BASE_URL === 'string')
+        ? window.SUPERMAPS_R2_BASE_URL.trim()
+        : '';
+      const manifestUrl = (_manifest && typeof _manifest.r2BaseUrl === 'string')
+        ? _manifest.r2BaseUrl.trim()
+        : '';
+      const lsUrl = (typeof localStorage !== 'undefined' && localStorage.getItem('supermaps_r2_base_url')) || '';
+      const raw = (winUrl || manifestUrl || lsUrl || '').trim().replace(/\/+$/, '');
+      if (raw && /^https:\/\//i.test(raw)) return raw;
+    } catch (e) {}
+    return '';
+  }
+
+  function deriveR2PackUrl(sourceUrl) {
+    const r2Base = getConfiguredR2BaseUrl();
+    if (!r2Base || typeof sourceUrl !== 'string') return null;
+    const m = sourceUrl.match(/\/packs\/(.+)$/i);
+    if (m && m[1]) {
+      return `${r2Base}/packs/${m[1]}`;
+    }
+    return null;
+  }
+
+  function resolveMirrorUrls(mirrorList, fallbackPath, prefix) {
+    const out = [];
+    const seen = new Set();
+    const candidates = [];
+    if (Array.isArray(mirrorList)) candidates.push(...mirrorList);
+    else if (typeof mirrorList === 'string') candidates.push(mirrorList);
+    if (Array.isArray(fallbackPath)) candidates.push(...fallbackPath);
+    else if (typeof fallbackPath === 'string') candidates.push(fallbackPath);
+
+    // If a Cloudflare R2 custom domain is configured, always try R2 FIRST (0 Worker reqs, $0 egress)
+    // and keep Hugging Face / local mirrors right behind it as automatic failover.
+    const r2First = [];
+    for (const raw of candidates) {
+      if (!isSafeMirrorUrl(raw)) continue;
+      const trimmed = raw.trim();
+      const full = /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/') ? trimmed : prefix + trimmed;
+      const r2Url = deriveR2PackUrl(full);
+      if (r2Url && !seen.has(r2Url)) {
+        seen.add(r2Url);
+        r2First.push(r2Url);
+      }
+    }
+    out.push(...r2First);
+
+    for (const raw of candidates) {
+      if (!isSafeMirrorUrl(raw)) continue;
+      const trimmed = raw.trim();
+      const full = /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/') ? trimmed : prefix + trimmed;
+      if (!seen.has(full)) {
+        seen.add(full);
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  async function fetchWithMirrors(urls, validateFn, timeoutMs = 12000) {
+    let lastErr = null;
+    for (const url of urls) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal, cache: 'default' });
+        clearTimeout(timer);
+        if (!res || !res.ok) {
+          lastErr = new Error(`HTTP ${res ? res.status : 0} from ${url}`);
+          continue;
+        }
+        const buf = await res.arrayBuffer();
+        if (!buf || buf.byteLength === 0) {
+          lastErr = new Error(`Empty response from ${url}`);
+          continue;
+        }
+        const validated = validateFn ? await validateFn(buf) : buf;
+        if (!validated) {
+          lastErr = new Error(`Corrupt payload from ${url}`);
+          continue;
+        }
+        return { data: validated, url };
+      } catch (e) {
+        clearTimeout(timer);
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('All pack mirrors failed');
+  }
+
+  async function validatePmtilesBuffer(buf) {
+    if (!buf || buf.byteLength < 127) return null;
+    const u8 = new Uint8Array(buf, 0, 8);
+    const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3], u8[4], u8[5], u8[6]);
+    if (magic !== 'PMTiles' || u8[7] !== 3) return null;
+    return buf;
+  }
+
+  async function validatePlacesBuffer(buf) {
+    try {
+      const rawBuf = await maybeGunzip(buf);
+      const text = new TextDecoder().decode(rawBuf);
+      const parsed = JSON.parse(text);
+      if (!parsed || !Array.isArray(parsed.places)) return null;
+      return rawBuf;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function validateRouteBuffer(buf) {
+    try {
+      const rawBuf = await maybeGunzip(buf);
+      if (!rawBuf || rawBuf.byteLength < 36) return null;
+      const u8 = new Uint8Array(rawBuf, 0, 4);
+      const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
+      if (magic !== 'SMRT') return null;
+      return rawBuf;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function loadManifest() {
     if (_manifest) return _manifest;
-    const base = window.location.pathname.includes('/supermaps') ? './packs/cities-manifest.json' : '/supermaps/packs/cities-manifest.json';
-    try {
-      const res = await fetch(base, { cache: 'no-cache' });
-      if (res.ok) {
-        _manifest = await res.json();
-        try {
-          localStorage.setItem('supermaps_cities_manifest', JSON.stringify(_manifest));
-        } catch (e) {}
-        return _manifest;
+    const localUrl = window.location.pathname.includes('/supermaps')
+      ? './packs/cities-manifest.json'
+      : '/supermaps/packs/cities-manifest.json';
+
+    const cachedRaw = (() => {
+      try { return localStorage.getItem('supermaps_cities_manifest'); } catch (e) { return null; }
+    })();
+    const cachedObj = (() => {
+      try { return cachedRaw ? JSON.parse(cachedRaw) : null; } catch (e) { return null; }
+    })();
+
+    const mirrorCandidates = [];
+    if (Array.isArray(window.SUPERMAPS_MANIFEST_URLS)) {
+      mirrorCandidates.push(...window.SUPERMAPS_MANIFEST_URLS);
+    }
+    if (cachedObj && Array.isArray(cachedObj.manifestMirrors)) {
+      mirrorCandidates.push(...cachedObj.manifestMirrors);
+    }
+    mirrorCandidates.push(localUrl);
+
+    const uniqueMirrors = [];
+    const seen = new Set();
+    for (const u of mirrorCandidates) {
+      if (!isSafeMirrorUrl(u)) continue;
+      if (!seen.has(u)) {
+        seen.add(u);
+        uniqueMirrors.push(u);
       }
-    } catch (e) {}
-    try {
-      const cached = localStorage.getItem('supermaps_cities_manifest');
-      if (cached) _manifest = JSON.parse(cached);
-    } catch (e) {}
+    }
+
+    for (const url of uniqueMirrors) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(url, { cache: 'no-cache', signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const parsed = await res.json();
+        if (parsed && Array.isArray(parsed.cities)) {
+          _manifest = parsed;
+          try {
+            localStorage.setItem('supermaps_cities_manifest', JSON.stringify(_manifest));
+          } catch (e) {}
+          return _manifest;
+        }
+      } catch (e) {
+        clearTimeout(timer);
+      }
+    }
+
+    if (cachedObj && Array.isArray(cachedObj.cities)) {
+      _manifest = cachedObj;
+    }
     return _manifest;
   }
 
@@ -297,13 +473,14 @@
 
   async function evictCity(meta) {
     if (!meta) return;
-    const files = meta.filenames || [];
+    const files = (meta.filenames || []).filter(Boolean);
     for (const fn of files) {
       await deletePackBlob(fn);
     }
     _loadedArchives.delete(meta.cityId);
     _loadedPlaces.delete(meta.cityId);
     _loadedRouteBufs.delete(meta.cityId);
+    _loadedMetas.delete(meta.cityId);
     await idbOp(openPacksDb(), 'meta', 'readwrite', (s) => s.delete(meta.cityId)).catch(() => {});
     console.log(`[CityPack LRU] Evicted old city pack: ${meta.cityId}`);
   }
@@ -311,7 +488,8 @@
   async function hydrateCityFromStorage(meta) {
     if (!meta || !meta.cityId) return false;
     const cityId = meta.cityId;
-    if (_loadedArchives.has(cityId) && _loadedPlaces.has(cityId)) {
+    _loadedMetas.set(cityId, meta);
+    if ((_loadedArchives.has(cityId) || !meta.filenames?.[0]) && _loadedPlaces.has(cityId) && _loadedRouteBufs.has(cityId)) {
       return true;
     }
 
@@ -376,7 +554,7 @@
     // Refresh LRU timestamp
     meta.lastUsedAt = Date.now();
     idbOp(openPacksDb(), 'meta', 'readwrite', (s) => s.put(meta)).catch(() => {});
-    return _loadedArchives.has(cityId);
+    return _loadedArchives.has(cityId) || _loadedRouteBufs.has(cityId);
   }
 
   async function downloadCityPack(city) {
@@ -401,31 +579,34 @@
         await evictCity(existing);
       }
 
-      console.log(`[CityPack] Downloading ${city.name} v${city.version}...`);
-      const [pmRes, plRes, rtRes] = await Promise.all([
-        fetch(prefix + city.files.pmtiles),
-        fetch(prefix + city.files.places),
-        fetch(prefix + city.files.route)
-      ]);
+      const pmMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.pmtiles, city.files && city.files.pmtiles, prefix);
+      const plMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.places, city.files && city.files.places, prefix);
+      const rtMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.route, city.files && city.files.route, prefix);
 
-      if (!pmRes.ok || !plRes.ok || !rtRes.ok) {
+      if (plMirrors.length === 0 || rtMirrors.length === 0) {
         _downloadingCity = null;
         return false;
       }
 
-      const [pmBuf, plRawBuf, rtRawBuf] = await Promise.all([
-        pmRes.arrayBuffer(),
-        plRes.arrayBuffer().then(maybeGunzip),
-        rtRes.arrayBuffer().then(maybeGunzip)
-      ]);
+      console.log(`[CityPack] Downloading ${city.name} v${city.version} (${pmMirrors.length > 0 ? 'full pack' : 'places+route grid pack'})...`);
+      const tasks = [
+        pmMirrors.length > 0 ? fetchWithMirrors(pmMirrors, validatePmtilesBuffer, 20000) : Promise.resolve(null),
+        fetchWithMirrors(plMirrors, validatePlacesBuffer, 20000),
+        fetchWithMirrors(rtMirrors, validateRouteBuffer, 45000)
+      ];
+      const [pmOut, plOut, rtOut] = await Promise.all(tasks);
 
-      const pmFilename = city.files.pmtiles.split('/').pop();
+      const pmFilename = pmOut ? `${city.id}-v${city.version}.pmtiles` : null;
       const plFilename = `${city.id}-places-v${city.version}.json`;
       const rtFilename = `${city.id}-route-v${city.version}.bin`;
 
-      const storageMode = await writePackBlob(pmFilename, pmBuf);
-      await writePackBlob(plFilename, plRawBuf);
-      await writePackBlob(rtFilename, rtRawBuf);
+      const storageMode = pmOut
+        ? await writePackBlob(pmFilename, pmOut.data)
+        : await writePackBlob(rtFilename, rtOut.data);
+      await writePackBlob(plFilename, plOut.data);
+      if (pmOut) {
+        await writePackBlob(rtFilename, rtOut.data);
+      }
 
       const meta = {
         cityId: city.id,
@@ -444,15 +625,93 @@
       await hydrateCityFromStorage(meta);
       _activeCityId = city.id;
 
-      console.log(`[CityPack] ✅ ${city.name} ready on-device via ${storageMode.toUpperCase()}`);
+      console.log(`[CityPack] ✅ ${city.name} ready on-device via ${storageMode.toUpperCase()} (${pmOut ? 'tiles+places+route' : 'places+route, tiles via HF india.pmtiles'})`);
       window.dispatchEvent(new CustomEvent('supermaps:citypackready', { detail: { cityId: city.id, name: city.name, storageMode } }));
       return true;
     } catch (e) {
-      console.warn('[CityPack] Download failed:', e);
+      console.warn('[CityPack] Download failed across all mirrors:', e);
       return false;
     } finally {
       _downloadingCity = null;
     }
+  }
+
+  // All-India towns/villages/stations/airports search index (~2.98 MB gz, 210k places)
+  async function ensureTownsIndex(manifest) {
+    if (_townsIndex) return true;
+    if (_townsPromise) return _townsPromise;
+    _townsPromise = (async () => {
+      try {
+        const m = manifest || (await loadManifest());
+        if (!m || !m.townsIndex) return false;
+        const ti = m.townsIndex;
+        const prefix = window.location.pathname.includes('/supermaps') ? './' : '/supermaps/';
+        const filename = `india-towns-v${ti.version || 1}.json`;
+        let rawBuf = await readPackBuffer(filename);
+        if (rawBuf) {
+          const valid = await validatePlacesBuffer(rawBuf);
+          if (valid) {
+            const json = JSON.parse(new TextDecoder().decode(valid));
+            _townsIndex = json;
+            console.log(`[CityPack] ✅ India towns index hydrated from cache (${json.places.length} places)`);
+            return true;
+          }
+        }
+        const mirrors = resolveMirrorUrls(ti.mirrors && ti.mirrors.places, ti.files && ti.files.places, prefix);
+        if (mirrors.length === 0) return false;
+        const out = await fetchWithMirrors(mirrors, validatePlacesBuffer, 25000);
+        await writePackBlob(filename, out.data);
+        const json = JSON.parse(new TextDecoder().decode(out.data));
+        _townsIndex = json;
+        console.log(`[CityPack] ✅ India towns index downloaded (${json.places.length} places)`);
+        return true;
+      } catch (e) {
+        console.warn('[CityPack] Towns index load failed:', e.message);
+        return false;
+      } finally {
+        _townsPromise = null;
+      }
+    })();
+    return _townsPromise;
+  }
+
+  // Lazy India Highway Backbone loader (motorway + trunk across India, ~36.9 MB gz)
+  async function ensureBackboneGraph(manifest) {
+    if (_loadedRouteBufs.has('india-backbone')) return true;
+    if (_backbonePromise) return _backbonePromise;
+    _backbonePromise = (async () => {
+      try {
+        const m = manifest || (await loadManifest());
+        if (!m || !m.backbone) return false;
+        const bb = m.backbone;
+        const prefix = window.location.pathname.includes('/supermaps') ? './' : '/supermaps/';
+        const rtFilename = `india-backbone-v${bb.version || 1}.bin`;
+        const cached = await readPackBuffer(rtFilename);
+        if (cached) {
+          const valid = await validateRouteBuffer(cached);
+          if (valid) {
+            _loadedRouteBufs.set('india-backbone', valid);
+            notifyWorkerGraphLoaded('india-backbone', valid);
+            return true;
+          }
+        }
+        const mirrors = resolveMirrorUrls(bb.mirrors && bb.mirrors.route, bb.files && bb.files.route, prefix);
+        if (mirrors.length === 0) return false;
+        console.log('[CityPack] Downloading India Highway Backbone graph...');
+        const out = await fetchWithMirrors(mirrors, validateRouteBuffer, 60000);
+        await writePackBlob(rtFilename, out.data);
+        _loadedRouteBufs.set('india-backbone', out.data);
+        notifyWorkerGraphLoaded('india-backbone', out.data);
+        console.log('[CityPack] ✅ India Highway Backbone graph ready on-device');
+        return true;
+      } catch (e) {
+        console.warn('[CityPack] Backbone graph failed:', e.message);
+        return false;
+      } finally {
+        _backbonePromise = null;
+      }
+    })();
+    return _backbonePromise;
   }
 
   // ── 5. LOCAL VECTOR TILE LOOKUP (ZERO-SERVER) ───────────────────────────
@@ -477,25 +736,33 @@
 
   // ── 6. ON-DEVICE PLACE SEARCH & ~100m GRID REVERSE GEOCODE ──────────────
   function searchLocalCityPlaces(query, biasCoord, limit = 8) {
-    if (!query || _loadedPlaces.size === 0) return [];
+    if (!query || (_loadedPlaces.size === 0 && !_townsIndex)) return [];
     const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return [];
 
     const matches = [];
-    for (const pack of _loadedPlaces.values()) {
-      for (const p of pack.places) {
+    const seen = new Set();
+
+    function scanList(places, cityName, scoreBonus, sourceTag, maxScanMatches) {
+      let found = 0;
+      for (let i = 0; i < places.length; i++) {
+        const p = places[i];
         const nameLower = p.n.toLowerCase();
+        if (!nameLower.includes(tokens[0]) && !(p.a || '').toLowerCase().includes(tokens[0])) continue;
         const hay = `${nameLower} ${(p.a || '').toLowerCase()} ${(p.t || '').toLowerCase()}`;
         let allMatch = true;
-        for (const tk of tokens) {
-          if (!hay.includes(tk)) {
+        for (let t = 0; t < tokens.length; t++) {
+          if (!hay.includes(tokens[t])) {
             allMatch = false;
             break;
           }
         }
         if (!allMatch) continue;
+        const dedup = `${nameLower}|${p.lat.toFixed(2)}|${p.lng.toFixed(2)}`;
+        if (seen.has(dedup)) continue;
+        seen.add(dedup);
 
-        let score = nameLower.startsWith(tokens[0]) ? 100 : (nameLower.includes(tokens[0]) ? 60 : 30);
+        let score = (nameLower === query.toLowerCase().trim() ? 140 : (nameLower.startsWith(tokens[0]) ? 100 : (nameLower.includes(tokens[0]) ? 60 : 30))) + scoreBonus;
         if (biasCoord && Array.isArray(biasCoord)) {
           const dLat = p.lat - biasCoord[1];
           const dLng = p.lng - biasCoord[0];
@@ -506,22 +773,59 @@
         matches.push({
           lat: p.lat,
           lon: p.lng,
-          display_name: [p.n, p.a, pack.cityName].filter(Boolean).join(', '),
+          display_name: [p.n, p.a, cityName].filter((v, idx, arr) => v && arr.indexOf(v) === idx).join(', '),
           type: p.t || 'place',
-          _source: 'citypack',
+          _source: sourceTag,
           _score: score
         });
+        found++;
+        if (maxScanMatches && found >= maxScanMatches) break;
       }
+    }
+
+    // 1. Active downloaded city/grid packs (highest priority: street-level POIs)
+    for (const pack of _loadedPlaces.values()) {
+      scanList(pack.places, pack.cityName, 15, 'citypack', 80);
+    }
+    // 2. All-India 210k towns/villages/stations/airports index
+    if (_townsIndex && Array.isArray(_townsIndex.places)) {
+      scanList(_townsIndex.places, 'India', 0, 'india-towns', 60);
     }
 
     matches.sort((a, b) => b._score - a._score);
     return matches.slice(0, limit);
   }
 
+  function findNearestLocalPlace(lng, lat, maxDistDeg = 0.15) {
+    let best = null;
+    let bestSq = maxDistDeg * maxDistDeg;
+    const scan = (places, suffix) => {
+      for (let i = 0; i < places.length; i++) {
+        const p = places[i];
+        const dx = p.lng - lng;
+        const dy = p.lat - lat;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestSq) {
+          bestSq = dSq;
+          best = [p.n, p.a || suffix].filter(Boolean).join(', ');
+        }
+      }
+    };
+    for (const pack of _loadedPlaces.values()) {
+      if (pointInBbox(lng, lat, pack.bbox)) {
+        scan(pack.places, pack.cityName);
+      }
+    }
+    if (!best && _townsIndex && Array.isArray(_townsIndex.places)) {
+      scan(_townsIndex.places, 'India');
+    }
+    return best;
+  }
+
   async function reverseGeocodeLocalFirst(lng, lat) {
     const gridKey = `${lat.toFixed(3)},${lng.toFixed(3)}`; // ~110m grid cell
 
-    // 1. Check downloaded city pack spatial grid
+    // 1. Check downloaded city/grid pack spatial grid
     for (const pack of _loadedPlaces.values()) {
       if (pointInBbox(lng, lat, pack.bbox) && pack.grid && pack.grid[gridKey]) {
         return pack.grid[gridKey];
@@ -531,6 +835,13 @@
     // 2. Check IndexedDB 30-day TTL Reverse-Geocode Vault
     const cached = await vaultGet('geocode', gridKey);
     if (cached) return cached;
+
+    // 3. Nearest place from active pack or all-India towns index (zero external OSM call)
+    const nearest = findNearestLocalPlace(lng, lat, 0.15);
+    if (nearest) {
+      await vaultSet('geocode', gridKey, nearest);
+      return nearest;
+    }
 
     return null;
   }
@@ -544,8 +855,18 @@
   // ── 7. WEB WORKER ROUTING BRIDGE ────────────────────────────────────────
   let _worker = null;
   let _reqSeq = 1;
+  let _activeHazards = [];
   const _pendingWorkerCalls = new Map();
   const _workerLoadedCities = new Set();
+
+  function setActiveHazards(list) {
+    _activeHazards = Array.isArray(list) ? list : [];
+    if (_worker) {
+      try {
+        _worker.postMessage({ type: 'SET_HAZARDS', hazards: _activeHazards });
+      } catch (e) {}
+    }
+  }
 
   function getRoutingWorker() {
     if (_worker) return _worker;
@@ -557,6 +878,17 @@
         const msg = ev.data || {};
         if (msg.type === 'GRAPH_LOADED' && msg.cityId) {
           _workerLoadedCities.add(msg.cityId);
+          if (_workerReadyPromises.has(msg.cityId)) {
+            _workerReadyPromises.get(msg.cityId).resolve(true);
+            _workerReadyPromises.delete(msg.cityId);
+          }
+          return;
+        }
+        if (msg.type === 'GRAPH_ERROR' && msg.cityId) {
+          if (_workerReadyPromises.has(msg.cityId)) {
+            _workerReadyPromises.get(msg.cityId).resolve(false);
+            _workerReadyPromises.delete(msg.cityId);
+          }
           return;
         }
         if (msg.id && _pendingWorkerCalls.has(msg.id)) {
@@ -568,9 +900,12 @@
       _worker.onerror = (err) => {
         console.warn('[RoutingWorker Error]', err.message);
       };
-      // Transfer any already-hydrated buffers
+      // Transfer any already-hydrated buffers & active road hazards
       for (const [cityId, buf] of _loadedRouteBufs.entries()) {
         notifyWorkerGraphLoaded(cityId, buf);
+      }
+      if (_activeHazards.length > 0) {
+        try { _worker.postMessage({ type: 'SET_HAZARDS', hazards: _activeHazards }); } catch (e) {}
       }
       return _worker;
     } catch (e) {
@@ -581,47 +916,86 @@
   function notifyWorkerGraphLoaded(cityId, arrayBuffer) {
     const w = getRoutingWorker();
     if (!w || !arrayBuffer || arrayBuffer.byteLength < 36) return;
+    if (!_workerReadyPromises.has(cityId) && !_workerLoadedCities.has(cityId)) {
+      let resFn;
+      const promise = new Promise((r) => { resFn = r; });
+      _workerReadyPromises.set(cityId, { promise, resolve: resFn });
+    }
     try {
       const copy = arrayBuffer.slice(0);
       w.postMessage({ type: 'LOAD_GRAPH', cityId, buffer: copy }, [copy]);
-    } catch (e) {}
+    } catch (e) {
+      if (_workerReadyPromises.has(cityId)) {
+        _workerReadyPromises.get(cityId).resolve(false);
+        _workerReadyPromises.delete(cityId);
+      }
+    }
   }
 
-  function computeRouteInWorker(startCoord, destCoord, profile) {
-    return new Promise((resolve) => {
-      if (!startCoord || !destCoord || _loadedPlaces.size === 0) {
-        return resolve({ fallbackRequired: true, reason: 'no_local_pack' });
+  async function waitForWorkerGraph(cityId, timeoutMs = 12000) {
+    if (_workerLoadedCities.has(cityId)) return true;
+    if (!_workerReadyPromises.has(cityId)) {
+      if (_loadedRouteBufs.has(cityId)) {
+        notifyWorkerGraphLoaded(cityId, _loadedRouteBufs.get(cityId));
+      } else {
+        return false;
       }
-      // Verify both origin and destination are inside the SAME downloaded city bbox
-      let targetCityId = null;
-      for (const [cityId, item] of _loadedArchives.entries()) {
-        const bbox = item.meta && item.meta.bbox;
-        if (pointInBbox(startCoord[0], startCoord[1], bbox) && pointInBbox(destCoord[0], destCoord[1], bbox)) {
-          targetCityId = cityId;
-          break;
+    }
+    const entry = _workerReadyPromises.get(cityId);
+    if (!entry) return _workerLoadedCities.has(cityId);
+    return await Promise.race([
+      entry.promise,
+      new Promise((r) => setTimeout(() => r(_workerLoadedCities.has(cityId)), timeoutMs))
+    ]);
+  }
+
+  async function computeRouteInWorker(startCoord, destCoord, profile) {
+    if (!startCoord || !destCoord) {
+      return { fallbackRequired: true, reason: 'invalid_coords' };
+    }
+    // Verify both origin and destination are inside the SAME downloaded city/grid bbox
+    let targetCityId = null;
+    for (const [cityId, meta] of _loadedMetas.entries()) {
+      const bbox = meta && meta.bbox;
+      if (_loadedRouteBufs.has(cityId) && pointInBbox(startCoord[0], startCoord[1], bbox) && pointInBbox(destCoord[0], destCoord[1], bbox)) {
+        targetCityId = cityId;
+        break;
+      }
+    }
+
+    // Cross-city / cross-grid trip: lazily load India Highway Backbone from Hugging Face
+    if (!targetCityId) {
+      const manifest = await loadManifest();
+      if (manifest && manifest.backbone) {
+        const bbOk = await ensureBackboneGraph(manifest);
+        if (bbOk) {
+          targetCityId = 'india-backbone';
         }
       }
-      if (!targetCityId) {
-        return resolve({ fallbackRequired: true, reason: 'cross_boundary' });
-      }
+    }
 
-      const w = getRoutingWorker();
-      if (!w) {
-        return resolve({ fallbackRequired: true, reason: 'no_worker' });
-      }
+    if (!targetCityId) {
+      return { fallbackRequired: true, reason: 'cross_boundary' };
+    }
 
-      // Ensure graph buffer was posted to worker
-      if (!_workerLoadedCities.has(targetCityId) && _loadedRouteBufs.has(targetCityId)) {
-        notifyWorkerGraphLoaded(targetCityId, _loadedRouteBufs.get(targetCityId));
-      }
+    const w = getRoutingWorker();
+    if (!w) {
+      return { fallbackRequired: true, reason: 'no_worker' };
+    }
 
+    const ready = await waitForWorkerGraph(targetCityId, targetCityId === 'india-backbone' ? 20000 : 10000);
+    if (!ready) {
+      return { fallbackRequired: true, reason: 'graph_load_timeout' };
+    }
+
+    return await new Promise((resolve) => {
       const id = _reqSeq++;
       const timer = setTimeout(() => {
         if (_pendingWorkerCalls.has(id)) {
           _pendingWorkerCalls.delete(id);
           resolve({ fallbackRequired: true, reason: 'worker_timeout' });
         }
-      }, 4500);
+      }, targetCityId === 'india-backbone' ? 12000 : 7000);
 
       _pendingWorkerCalls.set(id, {
         resolve: (res) => {
@@ -644,10 +1018,14 @@
   // ── 8. BOOTSTRAP & AUTO-SYNC ACTIVE CITY ────────────────────────────────
   async function init(initialLngLat) {
     purgeExpiredVaultEntries();
-    await loadManifest();
+    const manifest = await loadManifest();
     const cached = await getAllCachedMeta();
     for (const m of cached) {
       await hydrateCityFromStorage(m);
+    }
+    if (manifest && manifest.townsIndex) {
+      // Tiny ~2.98 MB all-India search index loads in background immediately
+      ensureTownsIndex(manifest);
     }
     if (Array.isArray(initialLngLat) && initialLngLat.length === 2) {
       ensureCityForLocation(initialLngLat[0], initialLngLat[1]);
@@ -659,7 +1037,7 @@
     if (!manifest) return false;
     const city = findCityForCoord(lng, lat);
     if (!city) return false;
-    if (_activeCityId === city.id && _loadedArchives.has(city.id)) return true;
+    if (_activeCityId === city.id && (_loadedArchives.has(city.id) || _loadedRouteBufs.has(city.id))) return true;
     return await downloadCityPack(city);
   }
 
@@ -667,6 +1045,8 @@
     init,
     loadManifest,
     ensureCityForLocation,
+    ensureTownsIndex,
+    ensureBackboneGraph,
     getLocalVectorTile,
     searchLocalCityPlaces,
     reverseGeocodeLocalFirst,
@@ -676,6 +1056,8 @@
     vaultSet,
     purgeExpiredVaultEntries,
     getActiveCityId: () => _activeCityId,
-    hasCachedCity: (id) => _loadedArchives.has(id)
+    hasTownsIndex: () => !!_townsIndex,
+    hasCachedCity: (id) => _loadedArchives.has(id) || _loadedRouteBufs.has(id),
+    setActiveHazards
   };
 })(window);

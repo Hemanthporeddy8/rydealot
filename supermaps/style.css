@@ -2691,3 +2691,162 @@ body.power-saver-active .pulse-indicator {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-main);
 }
+
+/* =========================================================================
+   LIVE ROAD HAZARD REPORTING & MAP MARKERS
+   ========================================================================= */
+.dock-btn.hazard-btn {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(220, 38, 38, 0.14);
+}
+.dock-btn.hazard-btn:hover {
+  background: rgba(220, 38, 38, 0.28);
+  color: #fca5a5;
+}
+.theme-light .dock-btn.hazard-btn {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.35);
+  background: rgba(254, 226, 226, 0.92);
+}
+
+.hazard-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.hazard-type-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+.hazard-type-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.hazard-type-btn.active {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: var(--accent-gold);
+  color: #fef3c7;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+.theme-light .hazard-type-btn.active {
+  color: #78350f;
+  background: rgba(245, 158, 11, 0.2);
+}
+.hazard-type-icon {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.hazard-type-sub {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.hazard-loc-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.hazard-loc-btn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.hazard-loc-btn.active {
+  background: rgba(6, 182, 212, 0.18);
+  border-color: var(--accent-cyan);
+  color: #67e8f9;
+}
+.theme-light .hazard-loc-btn.active {
+  color: #0e7490;
+  background: rgba(6, 182, 212, 0.14);
+}
+.hazard-coords-pill {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+}
+.theme-light .hazard-coords-pill {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.hazard-map-pin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.hazard-map-pin:hover {
+  transform: scale(1.15);
+}
+.hazard-map-pin.hazard-closed { background: #dc2626; }
+.hazard-map-pin.hazard-construction { background: #ea580c; }
+.hazard-map-pin.hazard-waterlogging { background: #2563eb; }
+.hazard-map-pin.hazard-traffic { background: #d97706; }
+.hazard-map-pin.hazard-wrong_turn,
+.hazard-map-pin.hazard-missing_road { background: #7c3aed; }
+.hazard-map-pin.hazard-local-pending {
+  border-style: dashed;
+  opacity: 0.88;
+}
+
+.hazard-popup-card {
+  font-family: inherit;
+  min-width: 170px;
+  max-width: 230px;
+  color: #0f172a;
+}
+.hazard-popup-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  margin-bottom: 3px;
+}
+.hazard-popup-meta {
+  font-size: 0.72rem;
+  color: #475569;
+  font-weight: 600;
+}
+.hazard-popup-note {
+  font-size: 0.75rem;
+  color: #1e293b;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+  word-break: break-word;
+}
+
