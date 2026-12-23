@@ -1402,7 +1402,14 @@ function emptyCarpoolStore() {
   };
 }
 
-async function loadCarpoolStore(env) {
+let carpoolMemoryCache = null;
+let carpoolMemoryLoadedAt = 0;
+const CARPOOL_CACHE_TTL_MS = 15000;
+
+async function loadCarpoolStore(env, forceFresh = false) {
+  if (!forceFresh && carpoolMemoryCache && (Date.now() - carpoolMemoryLoadedAt < CARPOOL_CACHE_TTL_MS)) {
+    return carpoolMemoryCache;
+  }
   if (!env.DB) return emptyCarpoolStore();
   try {
     if (!carpoolTableInitialized) {
@@ -1414,22 +1421,28 @@ async function loadCarpoolStore(env) {
     const row = await env.DB.prepare(`SELECT data FROM carpool_store WHERE id = 'main'`).first();
     if (row && row.data) {
       const parsed = JSON.parse(row.data);
-      return {
+      carpoolMemoryCache = {
         config: sanitizeCarpoolConfig(parsed.config),
         rides: Array.isArray(parsed.rides) ? parsed.rides : [],
         requests: Array.isArray(parsed.requests) ? parsed.requests : [],
         drivers: parsed.drivers && typeof parsed.drivers === 'object' && !Array.isArray(parsed.drivers) ? parsed.drivers : {},
         cooldowns: parsed.cooldowns && typeof parsed.cooldowns === 'object' && !Array.isArray(parsed.cooldowns) ? parsed.cooldowns : {}
       };
+      carpoolMemoryLoadedAt = Date.now();
+      return carpoolMemoryCache;
     }
   } catch (e) {
     carpoolTableInitialized = false;
     console.warn('[D1 Carpool Load]:', e.message);
   }
-  return emptyCarpoolStore();
+  carpoolMemoryCache = emptyCarpoolStore();
+  carpoolMemoryLoadedAt = Date.now();
+  return carpoolMemoryCache;
 }
 
 async function saveCarpoolStore(env, store) {
+  carpoolMemoryCache = store;
+  carpoolMemoryLoadedAt = Date.now();
   if (!env.DB) return;
   try {
     await env.DB.prepare(
