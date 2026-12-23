@@ -9,9 +9,11 @@
   'use strict';
 
   // 1. CLOUDFLARE D1 EDGE BACKEND & API CONFIG
-  var D1_API_URL = 'https://rydealot-api.rydealotoffical.workers.dev';
+  var D1_API_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
   var D1_API_KEY = 'rydealot_d1_edge_key';
-  var ARCFACE_MODEL_PATH = 'models/arcface_mobilefacenet.onnx';
+  var ARCFACE_MODEL_PATH = '/models/rydealot_face_kyc.onnx';
 
   async function d1Fetch(path, options) {
     if (typeof window.sbFetch === 'function') {
@@ -61,9 +63,13 @@
       }
       return onnxSession;
     }
+    if (typeof ort === 'undefined' || !ort.InferenceSession) {
+      console.warn('[Rydealot KYC] ONNX Runtime not loaded on this page.');
+      return null;
+    }
     onnxSessionLoading = true;
     try {
-      if (typeof ort !== 'undefined' && ort.env && ort.env.wasm) {
+      if (ort.env && ort.env.wasm) {
         ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
         ort.env.wasm.numThreads = 1;
       }
@@ -72,16 +78,9 @@
       onnxSessionLoading = false;
       return onnxSession;
     } catch(err) {
-      console.warn('Local ArcFace model note:', err);
-      try {
-        onnxSession = await ort.InferenceSession.create('https://www.rydealot.com/models/arcface_mobilefacenet.onnx');
-        onnxSessionLoading = false;
-        return onnxSession;
-      } catch(cdnErr) {
-        console.error('All ArcFace loads failed:', cdnErr);
-        onnxSessionLoading = false;
-        return null;
-      }
+      console.warn('[Rydealot KYC] Local model load note:', err && err.message ? err.message : err);
+      onnxSessionLoading = false;
+      return null;
     }
   }
 
@@ -318,7 +317,7 @@
     stopKycCamera();
 
     if (kycReviewImg) {
-      kycReviewImg.src = snapCanvas.toDataURL('image/jpeg', 0.9);
+      kycReviewImg.src = snapCanvas.toDataURL('image/jpeg', 0.75);
     }
     showKycSubStep('review');
   }
@@ -335,7 +334,7 @@
     try {
       // 1. One-shot ArcFace 512-D embedding extraction
       var res = await computeBiometricEmbedding(tempEnrollSnapCanvas, tempEnrollLandmarks);
-      var finalSnapshot = tempEnrollSnapCanvas.toDataURL('image/jpeg', 0.9);
+      var finalSnapshot = tempEnrollSnapCanvas.toDataURL('image/jpeg', 0.75);
 
       if (res && res.vector) {
         var vecArr = Array.from(res.vector);

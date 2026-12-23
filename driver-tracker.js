@@ -16,9 +16,10 @@
     edgeWsUrl: 'wss://rydealot-api.rydealotoffical.workers.dev',
 
     // 2. Telemetry Dynamics & Battery Safeguards
-    minDistanceMeters: 2.0,            // Filter out stationary GPS drift/jitter
+    minDistanceMeters: 15.0,           // Treat <15 m drift as stationary (cuts idle Worker traffic)
     minMovingIntervalMs: 1200,         // High-rate streaming (1.2s) when cruising > 5 km/h
-    idleStationaryIntervalMs: 25000,   // 25s keepalive ping when parked/waiting
+    activeTripStationaryIntervalMs: 12000, // 12s ping when stopped at a signal during an active trip
+    idleStationaryIntervalMs: 45000,   // 45s keepalive ping when parked/waiting for orders
     maxAccuracyMeters: 65,             // Reject inaccurate cell-tower jumps > 65m
     enableHighAccuracy: true
   };
@@ -301,13 +302,19 @@
       try { state.locationCallbacks[i](state.currentPosition); } catch(e){}
     }
 
-    // Movement-Adaptive Broadcast Throttling
-    var isMoving = speedKmH > 4 || distMoved >= CONFIG.minDistanceMeters;
+    // Movement-Adaptive Broadcast Throttling (measures from lastBroadcastPos so slow GPS jitter doesn't spam)
+    var distFromBroadcast = state.lastBroadcastPos
+      ? haversineMeters(state.lastBroadcastPos.lat, state.lastBroadcastPos.lng, lat, lng)
+      : 999999;
+    var isMoving = speedKmH > 5 || distFromBroadcast >= CONFIG.minDistanceMeters;
     var timeSinceLast = now - state.lastBroadcastTime;
+    var stationaryInterval = (state.activeBooking && state.activeBooking.id)
+      ? CONFIG.activeTripStationaryIntervalMs
+      : CONFIG.idleStationaryIntervalMs;
 
     if (isMoving && timeSinceLast >= CONFIG.minMovingIntervalMs) {
       broadcastLocation(state.currentPosition);
-    } else if (!isMoving && timeSinceLast >= CONFIG.idleStationaryIntervalMs) {
+    } else if (!isMoving && timeSinceLast >= stationaryInterval) {
       broadcastLocation(state.currentPosition);
     }
   }
@@ -418,12 +425,15 @@
         );
       }
 
-      // Background stationary keepalive timer (fires every 25s if stationary)
+      // Background stationary keepalive timer (45s parked / 12s stopped during active trip)
       clearInterval(state.heartbeatTimer);
       state.heartbeatTimer = setInterval(function() {
         if (state.isOnline && state.currentPosition) {
           var timeSinceLast = Date.now() - state.lastBroadcastTime;
-          if (timeSinceLast >= CONFIG.idleStationaryIntervalMs) {
+          var intervalMs = (state.activeBooking && state.activeBooking.id)
+            ? CONFIG.activeTripStationaryIntervalMs
+            : CONFIG.idleStationaryIntervalMs;
+          if (timeSinceLast >= intervalMs) {
             broadcastLocation(state.currentPosition);
           }
         }

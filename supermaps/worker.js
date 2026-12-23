@@ -120,6 +120,11 @@ export default {
         return await handleFeedback(request, env, corsHeaders);
       }
 
+      // 12. ALL-INDIA LIVE ROAD HAZARDS (RAM-Batched D1 Writes + 5-min KV Snapshot)
+      if (path.startsWith('/api/v1/hazards') || path.startsWith('/api/v1/admin/hazards')) {
+        return await handleHazards(request, path, env, corsHeaders);
+      }
+
       return jsonResponse({ error: 'Endpoint not found on Supermaps Server' }, 404, corsHeaders);
 
     } catch (err) {
@@ -182,33 +187,12 @@ async function handleDirections(request, url, ctx, headers) {
     return cachedResponse;
   }
 
-  // Routing profile: driving for car, bicycle/fast profile for bike
-  const profile = vehicle === 'bike' ? 'driving' : 'driving';
-  const query = `${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&steps=true${alternatives ? '&alternatives=true' : ''}`;
-
-  // Multi-Provider Failover Backends
-  const backends = [
-    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${query}`,
-    `https://router.project-osrm.org/route/v1/${profile}/${query}`
-  ];
-
-  let data = null;
-  for (const b of backends) {
-    try {
-      const res = await fetch(b, { headers: { 'User-Agent': 'RydealotSupermaps/1.0' } });
-      if (res.ok) {
-        const parsed = await res.json();
-        if (parsed && parsed.routes && parsed.routes.length > 0) {
-          data = parsed;
-          break;
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (!data || !data.routes || data.routes.length === 0) {
-    return jsonResponse({ error: 'No drivable route found between these points' }, 404, headers);
-  }
+  // External public OSRM/OpenStreetMap routing servers are disabled.
+  // Routing runs on-device via city/grid packs + india-backbone-route-v1.bin.gz on Hugging Face.
+  return jsonResponse({
+    error: 'External OSRM routing disabled; use on-device Supermaps city/grid packs or india-backbone.',
+    code: 'USE_ON_DEVICE_ROUTING'
+  }, 410, headers);
 
   const primaryRoute = data.routes[0];
   const primaryDistanceKm = (primaryRoute.distance / 1000).toFixed(1);
@@ -314,81 +298,25 @@ async function handleOsrmUniversalProxy(request, path, url, ctx, headers) {
     }
   }
 
-  const backends = [
-    `https://routing.openstreetmap.de/routed-car/route/v1/${subPath}${searchStr}`,
-    `https://router.project-osrm.org/route/v1/${subPath}${searchStr}`
-  ];
-
-  for (let i = 0; i < backends.length; i++) {
-    try {
-      const res = await fetch(backends[i], {
-        headers: { 'User-Agent': 'RydealotEdgeRouter/1.0' }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.routes && data.routes.length > 0) {
-          const respHeaders = {
-            ...headers,
-            'Content-Type': 'application/json',
-            'Cache-Control': 'public, max-age=604800, s-maxage=604800, immutable',
-            'X-Supermaps-Corridor-Cache': 'MISS-STORED',
-            'X-Rydealot-Router-Source': i === 0 ? 'osm-de' : 'osrm-org'
-          };
-          const successResponse = new Response(JSON.stringify(data), { status: 200, headers: respHeaders });
-          if (cacheKey && ctx && ctx.waitUntil) {
-            ctx.waitUntil(cache.put(cacheKey, successResponse.clone()));
-          }
-          return successResponse;
-        }
-      }
-    } catch (e) {}
-  }
-
-  // Graceful fallback if both upstream servers are unreachable
   return jsonResponse({
-    code: 'Ok',
-    routes: [{
-      geometry: { type: 'LineString', coordinates: [] },
-      legs: [],
-      distance: 3000,
-      duration: 600,
-      weight_name: 'routability',
-      weight: 600
-    }],
-    waypoints: []
-  }, 200, headers);
+    error: 'External OSRM routing disabled; use on-device Supermaps packs or india-backbone.',
+    code: 'USE_ON_DEVICE_ROUTING',
+    routes: []
+  }, 410, headers);
 }
 
 // =========================================================================
-// MODULE 2: ADDRESS & VILLAGE GEOCODING SEARCH
+// MODULE 2: ADDRESS & VILLAGE GEOCODING SEARCH (Zero OpenStreetMap Calls)
 // =========================================================================
 async function handleSearch(url, headers) {
   const query = url.searchParams.get('q');
   if (!query || query.trim().length === 0) {
     return jsonResponse([], 200, headers);
   }
-
-  // Geocoding request focused on India
-  const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(query)}&limit=7`;
-  
-  const res = await fetch(nominatimUrl, {
-    headers: { 'User-Agent': 'RydealotSupermapsSearch/1.0' }
+  return jsonResponse([], 200, {
+    ...headers,
+    'X-Rydealot-Search-Source': 'disabled-use-india-towns-pack'
   });
-
-  if (!res.ok) {
-    return jsonResponse([], 200, headers);
-  }
-
-  const rawResults = await res.json();
-  const formatted = rawResults.map(item => ({
-    display_name: item.display_name,
-    latitude: Number(item.lat),
-    longitude: Number(item.lon),
-    type: item.type,
-    category: item.class
-  }));
-
-  return jsonResponse(formatted, 200, headers);
 }
 
 // =========================================================================
@@ -611,6 +539,10 @@ async function handleShops(request, path, env, headers) {
 
   // Standard route: /api/v1/shops
   if (request.method === 'GET') {
+    const shopsCacheHeaders = {
+      ...headers,
+      'Cache-Control': 'public, max-age=300, s-maxage=900, stale-while-revalidate=300'
+    };
     // ── KV CACHE FIRST (Zero D1 reads for all map users) ──
     if (env && env.SUPERMAPS_KV) {
       const kvHit = await env.SUPERMAPS_KV.get('shops_geojson_v1', 'text');
@@ -618,10 +550,9 @@ async function handleShops(request, path, env, headers) {
         return new Response(kvHit, {
           status: 200,
           headers: {
+            ...shopsCacheHeaders,
             'Content-Type': 'application/json',
-            'X-Supermaps-Shops-Cache': 'KV-HIT',
-            'Cache-Control': 'public, max-age=900', // 15 min browser cache
-            'Access-Control-Allow-Origin': '*'
+            'X-Supermaps-Shops-Cache': 'KV-HIT'
           }
         });
       }
@@ -634,19 +565,21 @@ async function handleShops(request, path, env, headers) {
           WHERE is_golden_pin = 1 
           ORDER BY (CASE WHEN plan_tier = 'sponsored_rank' THEN 0 ELSE 1 END), created_at DESC
         `).all();
-        // Immediately bake into KV so the next user pays 0 D1 reads
-        if (env.SUPERMAPS_KV) {
-          env.SUPERMAPS_KV.put('shops_geojson_v1', JSON.stringify(results), { expirationTtl: 900 }).catch(() => {});
+        const serialized = JSON.stringify(results || []);
+        // Immediately bake into KV only if content changed
+        if (env.SUPERMAPS_KV && serialized !== _lastShopsKvPayload) {
+          _lastShopsKvPayload = serialized;
+          env.SUPERMAPS_KV.put('shops_geojson_v1', serialized, { expirationTtl: 1800 }).catch(() => {});
         }
-        return jsonResponse(results, 200, { ...({
-          'X-Supermaps-Shops-Cache': 'D1-MISS-BAKED',
-          'Cache-Control': 'public, max-age=900'
-        }), 'Access-Control-Allow-Origin': '*' });
+        return jsonResponse(results, 200, {
+          ...shopsCacheHeaders,
+          'X-Supermaps-Shops-Cache': 'D1-MISS-BAKED'
+        });
       } catch (e) {
-        return jsonResponse(inMemoryShopsFallback, 200, headers);
+        return jsonResponse(inMemoryShopsFallback, 200, shopsCacheHeaders);
       }
     }
-    return jsonResponse(inMemoryShopsFallback, 200, headers);
+    return jsonResponse(inMemoryShopsFallback, 200, shopsCacheHeaders);
   }
 
   if (request.method === 'POST') {
@@ -693,6 +626,9 @@ async function handleShops(request, path, env, headers) {
 // Reads ALL approved shops from D1 ONCE, writes to KV.
 // Result: Infinite map users = 0 D1 reads. Only KV CDN reads (free).
 // =========================================================================
+let _lastShopsKvPayload = '';
+let _lastShopsKvBakedAt = 0;
+
 async function bakeShopsToKV(env) {
   if (!env || !env.DB || !env.SUPERMAPS_KV) return;
   try {
@@ -706,8 +642,15 @@ async function bakeShopsToKV(env) {
     `).all();
 
     const baked = JSON.stringify(results || []);
+    const now = Date.now();
+    // Skip redundant KV write if payload is identical and TTL isn't close to expiring
+    if (baked === _lastShopsKvPayload && now - _lastShopsKvBakedAt < 20 * 60 * 1000) {
+      return;
+    }
     await env.SUPERMAPS_KV.put('shops_geojson_v1', baked, { expirationTtl: 1800 }); // 30 min TTL
-    console.log(`[Shop Bake] ✅ Baked ${(results || []).length} shops to KV at ${new Date().toISOString()}`);
+    _lastShopsKvPayload = baked;
+    _lastShopsKvBakedAt = now;
+    console.log(`[Shop Bake] ✅ Baked ${(results || []).length} shops to KV at ${new Date(now).toISOString()}`);
   } catch (e) {
     console.error('[Shop Bake Error]:', e.message);
   }
@@ -732,15 +675,19 @@ let inMemoryRoads = [
 
 async function handleRoadsGis(request, path, url, env, headers) {
   if (request.method === 'GET') {
+    const roadsCacheHeaders = {
+      ...headers,
+      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+    };
     if (env && env.DB) {
       try {
         const { results } = await env.DB.prepare('SELECT * FROM supermaps_roads ORDER BY created_at DESC').all();
-        return jsonResponse(results, 200, headers);
+        return jsonResponse(results, 200, roadsCacheHeaders);
       } catch (e) {
-        return jsonResponse(inMemoryRoads, 200, headers);
+        return jsonResponse(inMemoryRoads, 200, roadsCacheHeaders);
       }
     }
-    return jsonResponse(inMemoryRoads, 200, headers);
+    return jsonResponse(inMemoryRoads, 200, roadsCacheHeaders);
   }
 
   if (request.method === 'POST') {
@@ -814,15 +761,19 @@ let inMemoryBuildings = [
 
 async function handleBuildingsGis(request, path, url, env, headers) {
   if (request.method === 'GET') {
+    const bldgCacheHeaders = {
+      ...headers,
+      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
+    };
     if (env && env.DB) {
       try {
         const { results } = await env.DB.prepare('SELECT * FROM supermaps_buildings ORDER BY created_at DESC').all();
-        return jsonResponse(results, 200, headers);
+        return jsonResponse(results, 200, bldgCacheHeaders);
       } catch (e) {
-        return jsonResponse(inMemoryBuildings, 200, headers);
+        return jsonResponse(inMemoryBuildings, 200, bldgCacheHeaders);
       }
     }
-    return jsonResponse(inMemoryBuildings, 200, headers);
+    return jsonResponse(inMemoryBuildings, 200, bldgCacheHeaders);
   }
 
   if (request.method === 'POST') {
@@ -1052,7 +1003,11 @@ async function handleShortcuts(request, path, url, env, headers) {
   // 1. PUBLIC / CLIENT APP: GET /api/v1/shortcuts (Filter by vehicle type)
   if (method === 'GET' && path === '/api/v1/shortcuts') {
     const vehicle = (url.searchParams.get('vehicle') || 'all').toLowerCase();
-    
+    const shortcutCacheHeaders = {
+      ...headers,
+      'Cache-Control': 'public, max-age=60, s-maxage=180, stale-while-revalidate=60'
+    };
+
     if (env && env.DB) {
       try {
         let query = 'SELECT * FROM supermaps_community_shortcuts WHERE status = "active"';
@@ -1067,7 +1022,7 @@ async function handleShortcuts(request, path, url, env, headers) {
             ...r,
             coordinates: typeof r.coordinates_json === 'string' ? JSON.parse(r.coordinates_json) : r.coordinates_json
           }))).filter(s => s.status === 'active');
-          return jsonResponse(mapped, 200, headers);
+          return jsonResponse(mapped, 200, shortcutCacheHeaders);
         }
       } catch (e) {}
     }
@@ -1078,7 +1033,7 @@ async function handleShortcuts(request, path, url, env, headers) {
       if (vehicle === 'car') return s.vehicle_type === 'all';
       return true; // For bike or walk, both 'bike' and 'all' shortcuts are navigable
     });
-    return jsonResponse(filtered, 200, headers);
+    return jsonResponse(filtered, 200, shortcutCacheHeaders);
   }
 
   // 2. RIDER SDK: RECORD NEW SHORTCUT (POST /api/v1/shortcuts/record)
@@ -1309,39 +1264,11 @@ async function handleShortcuts(request, path, url, env, headers) {
 // MODULE 6: CLOUDFLARE EDGE TILE CACHE PROXY
 // =========================================================================
 async function handleTileProxy(request, path, ctx, headers) {
-  // Extract /api/v1/tiles/:z/:x/:y.png
-  const parts = path.replace('/api/v1/tiles/', '').split('/');
-  if (parts.length < 3) {
-    return new Response('Invalid tile coordinates', { status: 400 });
-  }
-
-  const [z, x, yExt] = parts;
-  const targetUrl = `https://tile.openstreetmap.org/${z}/${x}/${yExt}`;
-
-  // Cloudflare Edge Cache API: Cache in Edge RAM for 30 Days!
-  const cache = caches.default;
-  const cacheKey = new Request(targetUrl, request);
-  let response = await cache.match(cacheKey);
-
-  if (!response) {
-    response = await fetch(targetUrl, {
-      headers: { 'User-Agent': 'RydealotSupermapsEdge/1.0 (contact@rydealot.com)' }
-    });
-
-    if (response.ok) {
-      // Re-create response with long-life cache headers for Edge
-      const responseClone = new Response(response.body, response);
-      responseClone.headers.set('Cache-Control', 'public, max-age=2592000, immutable'); // 30 Days
-      responseClone.headers.set('Access-Control-Allow-Origin', '*');
-
-      if (ctx && ctx.waitUntil) {
-        ctx.waitUntil(cache.put(cacheKey, responseClone.clone()));
-      }
-      return responseClone;
-    }
-  }
-
-  return response;
+  // Legacy OpenStreetMap raster tile proxy disabled — all tiles stream from Hugging Face india.pmtiles
+  return jsonResponse({
+    error: 'Legacy raster tile proxy disabled; use /api/v1/pmtiles/india.pmtiles.',
+    code: 'USE_SELF_HOSTED_PMTILES'
+  }, 410, headers);
 }
 
 // =========================================================================
@@ -1533,7 +1460,8 @@ async function flushFeedbackBatchToD1(env) {
 async function flushSupermapsBatchesToD1(env) {
   await Promise.all([
     flushShortcutBatchesToD1(env),
-    flushFeedbackBatchToD1(env)
+    flushFeedbackBatchToD1(env),
+    flushHazardsBatchToD1(env)
   ]);
 }
 
@@ -1598,6 +1526,167 @@ async function handleFeedback(request, env, headers) {
     }
 
     return jsonResponse(merged, 200, headers);
+  }
+
+  return jsonResponse({ error: 'Method not allowed' }, 405, headers);
+}
+
+// =========================================================================
+// MODULE 9: ALL-INDIA ROAD HAZARDS (Low-Write Batched D1 + KV Snapshot)
+// =========================================================================
+const WORKER_HAZARD_TYPES = {
+  closed:       { label: 'Road Closed',        ttlMs: 7 * 24 * 60 * 60 * 1000, autoConfirm: true,  penalty: 25.0, radiusM: 90 },
+  construction: { label: 'Construction',       ttlMs: 7 * 24 * 60 * 60 * 1000, autoConfirm: true,  penalty: 4.0,  radiusM: 110 },
+  waterlogging: { label: 'Waterlogging',       ttlMs: 6 * 60 * 60 * 1000,      autoConfirm: true,  penalty: 8.0,  radiusM: 110 },
+  traffic:      { label: 'Heavy Traffic',      ttlMs: 4 * 60 * 60 * 1000,      autoConfirm: true,  penalty: 2.5,  radiusM: 140 },
+  wrong_turn:   { label: 'Wrong Turn / 1-Way', ttlMs: 30 * 24 * 60 * 60 * 1000,autoConfirm: false, penalty: 1.0,  radiusM: 60 },
+  missing_road: { label: 'Missing Road',       ttlMs: 30 * 24 * 60 * 60 * 1000,autoConfirm: false, penalty: 1.0,  radiusM: 60 }
+};
+const HAZARDS_KV_KEY = 'active_hazards_v1';
+const HAZARD_BATCH_THRESHOLD = 20;
+const _hazardsMem = new Map();
+const _pendingHazardWrites = new Map();
+let _lastHazardsKvBake = 0;
+let _lastHazardsKvSig = '';
+
+async function bakeHazardsToKV(env, force = false) {
+  if (!env || !env.CACHE_KV) return;
+  const now = Date.now();
+  if (!force && now - _lastHazardsKvBake < 5 * 60 * 1000) return;
+  const active = [];
+  for (const h of _hazardsMem.values()) {
+    if (h.status === 'active' && Date.parse(h.expiresAt) > now) {
+      active.push({
+        id: h.id, type: h.type, label: h.label, lat: h.lat, lng: h.lng,
+        radiusM: h.radiusM, penalty: h.penalty, status: h.status,
+        reportCount: h.reportCount, note: h.note, updatedAt: h.updatedAt, expiresAt: h.expiresAt
+      });
+    }
+  }
+  active.sort((a, b) => a.id.localeCompare(b.id));
+  const sig = JSON.stringify(active);
+  // Skip redundant KV write when active hazards list has not changed (saves free 1,000 writes/day cap)
+  if (sig === _lastHazardsKvSig && now - _lastHazardsKvBake < 8 * 60 * 1000) {
+    return;
+  }
+  try {
+    await env.CACHE_KV.put(HAZARDS_KV_KEY, JSON.stringify({ ok: true, count: active.length, hazards: active, updatedAt: new Date(now).toISOString() }), { expirationTtl: 600 });
+    _lastHazardsKvBake = now;
+    _lastHazardsKvSig = sig;
+  } catch (e) {}
+}
+
+async function flushHazardsBatchToD1(env) {
+  if (!env || !env.DB || _pendingHazardWrites.size === 0) return;
+  const stmts = [];
+  for (const h of _pendingHazardWrites.values()) {
+    stmts.push(env.DB.prepare(`
+      INSERT INTO supermaps_hazards (id, cell_key, type, lat, lng, radius_m, penalty, note, status, report_count, expires_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(cell_key) DO UPDATE SET
+        status=excluded.status, report_count=excluded.report_count, note=excluded.note,
+        expires_at=excluded.expires_at, updated_at=excluded.updated_at
+    `).bind(h.id, h.cellKey, h.type, h.lat, h.lng, h.radiusM, h.penalty, h.note || '', h.status, h.reportCount, h.expiresAt, h.updatedAt));
+  }
+  _pendingHazardWrites.clear();
+  try {
+    if (stmts.length > 0) await env.DB.batch(stmts);
+  } catch (e) {}
+  await bakeHazardsToKV(env, false);
+}
+
+async function handleHazards(request, path, env, headers) {
+  const method = request.method.toUpperCase();
+  const now = Date.now();
+
+  if (method === 'GET' && path === '/api/v1/hazards') {
+    const hazardCacheHeaders = {
+      ...headers,
+      'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=60'
+    };
+    if (env && env.CACHE_KV) {
+      const snap = await env.CACHE_KV.get(HAZARDS_KV_KEY);
+      if (snap) {
+        return new Response(snap, { status: 200, headers: { ...hazardCacheHeaders, 'Content-Type': 'application/json', 'X-Hazards-Cache': 'KV-HIT' } });
+      }
+    }
+    const active = [];
+    for (const h of _hazardsMem.values()) {
+      if (h.status === 'active' && Date.parse(h.expiresAt) > now) active.push(h);
+    }
+    return jsonResponse({ ok: true, count: active.length, hazards: active, updatedAt: new Date(now).toISOString() }, 200, hazardCacheHeaders);
+  }
+
+  if (method === 'POST' && path === '/api/v1/hazards/report') {
+    const body = await request.json().catch(() => null);
+    if (!body) return jsonResponse({ error: 'Invalid JSON body' }, 400, headers);
+    const lat = Number(body.lat);
+    const lng = Number(body.lng);
+    const type = String(body.type || '').trim().toLowerCase();
+    const cfg = WORKER_HAZARD_TYPES[type];
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || !cfg) {
+      return jsonResponse({ error: 'Invalid coordinates or hazard type' }, 400, headers);
+    }
+    const cellKey = `${lat.toFixed(3)},${lng.toFixed(3)}:${type}`;
+    const note = String(body.note || '').replace(/[<>]/g, '').trim().slice(0, 240);
+    const reporter = String(body.reporterId || request.headers.get('CF-Connecting-IP') || 'anon').slice(0, 128);
+    const nowIso = new Date(now).toISOString();
+    const expiresAt = new Date(now + cfg.ttlMs).toISOString();
+    let h = _hazardsMem.get(cellKey);
+    let becameActive = false;
+    if (h) {
+      if (!h.reporters.includes(reporter)) {
+        h.reporters.push(reporter);
+        h.reportCount += 1;
+        h.updatedAt = nowIso;
+        h.expiresAt = expiresAt;
+        if (cfg.autoConfirm && h.status === 'pending' && h.reportCount >= 3) {
+          h.status = 'active';
+          becameActive = true;
+        }
+      }
+    } else {
+      h = {
+        id: 'hz_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        cellKey, type, label: cfg.label,
+        lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)),
+        radiusM: cfg.radiusM, penalty: cfg.penalty, note,
+        status: cfg.autoConfirm ? 'pending' : 'pending_review',
+        reportCount: 1, reporters: [reporter], updatedAt: nowIso, expiresAt
+      };
+      _hazardsMem.set(cellKey, h);
+    }
+    _pendingHazardWrites.set(cellKey, h);
+    if (becameActive || _pendingHazardWrites.size >= HAZARD_BATCH_THRESHOLD) {
+      await flushHazardsBatchToD1(env);
+      if (becameActive) await bakeHazardsToKV(env, true);
+    }
+    return jsonResponse({ ok: true, hazard: h, batched_in_ram: true }, 200, headers);
+  }
+
+  if (method === 'GET' && path === '/api/v1/admin/hazards') {
+    const rows = Array.from(_hazardsMem.values()).map(({ reporters, ...rest }) => rest);
+    return jsonResponse({ ok: true, hazards: rows }, 200, headers);
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/v1/admin/hazards/')) {
+    const id = path.split('/').pop();
+    const body = await request.json().catch(() => ({}));
+    const action = String(body.action || '').toLowerCase();
+    for (const h of _hazardsMem.values()) {
+      if (h.id === id) {
+        if (action === 'approve') h.status = 'active';
+        else if (action === 'clear') h.status = 'cleared';
+        else if (action === 'reject') h.status = 'rejected';
+        else return jsonResponse({ error: 'Invalid action' }, 400, headers);
+        h.updatedAt = new Date(now).toISOString();
+        _pendingHazardWrites.set(h.cellKey, h);
+        await flushHazardsBatchToD1(env);
+        await bakeHazardsToKV(env, true);
+        return jsonResponse({ ok: true, hazard: h }, 200, headers);
+      }
+    }
+    return jsonResponse({ error: 'Not found' }, 404, headers);
   }
 
   return jsonResponse({ error: 'Method not allowed' }, 405, headers);

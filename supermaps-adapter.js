@@ -11,7 +11,19 @@
   var SUPERMAPS_API_BASE = SUPERMAPS_USE_PROXY
     ? (window.location.origin + '/api/supermaps')
     : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
-  var SUPERMAPS_PMTILES_URL = SUPERMAPS_API_BASE + '/api/v1/pmtiles/india.pmtiles';
+  var SUPERMAPS_R2_BASE = (function() {
+    try {
+      var w = (typeof window !== 'undefined' && typeof window.SUPERMAPS_R2_BASE_URL === 'string') ? window.SUPERMAPS_R2_BASE_URL : '';
+      var s = (typeof localStorage !== 'undefined' && localStorage.getItem('supermaps_r2_base_url')) || '';
+      var raw = (w || s || '').trim().replace(/\/+$/, '');
+      return /^https:\/\//i.test(raw) ? raw : '';
+    } catch (e) {
+      return '';
+    }
+  })();
+  var SUPERMAPS_PMTILES_URL = SUPERMAPS_R2_BASE
+    ? (SUPERMAPS_R2_BASE + '/india.pmtiles')
+    : (SUPERMAPS_API_BASE + '/api/v1/pmtiles/india.pmtiles');
   var SUPERMAPS_VECTOR_TILES_URL = SUPERMAPS_USE_PROXY
     ? 'supermaps://vector/{z}/{x}/{y}.pbf'
     : '';

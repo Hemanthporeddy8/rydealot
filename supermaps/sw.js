@@ -2,7 +2,7 @@
 // RYDEALOT SUPERMAPS — ZERO-SERVER SERVICE WORKER (Offline-First App Shell)
 // =========================================================================
 
-const CACHE_NAME = 'supermaps-v5.2';
+const CACHE_NAME = 'supermaps-v5.6';
 const PACK_CACHE = 'supermaps-versioned-packs-v1';
 const TILE_CACHE = 'supermaps-rolling-tiles-v2';
 const MAX_CACHED_TILES = 500;
@@ -108,8 +108,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Cache-First for immutable versioned City Pack assets (*-v1.pmtiles, *.json.gz, *.bin.gz)
-  if (url.origin === self.location.origin && url.pathname.includes('/packs/')) {
+  // 2. Cache-First for immutable versioned City Pack assets (local /packs/ OR remote CDN mirrors)
+  const isVersionedPack =
+    (url.origin === self.location.origin && url.pathname.includes('/packs/')) ||
+    (url.protocol === 'https:' && /-v\d+\.(?:pmtiles|json\.gz|bin\.gz)$/i.test(url.pathname));
+  if (isVersionedPack) {
     event.respondWith(
       caches.open(PACK_CACHE).then(async (cache) => {
         const cached = await cache.match(event.request, { ignoreSearch: true });

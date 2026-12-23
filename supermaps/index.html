@@ -226,6 +226,13 @@
     <button class="dock-btn" onclick="recenterGps()" title="Re-center to My Location">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
+    <button class="dock-btn hazard-btn" onclick="openReportHazardModal()" title="Report Road Issue (Closure, Traffic, Waterlogging)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="13"></line>
+        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+      </svg>
+    </button>
     <button class="dock-btn gold-btn" onclick="openModal('modal-shop-claim')" title="Publish Your Business">
       <span style="font-size:0.7rem; font-weight:800; letter-spacing:0.5px; line-height:1.1; text-align:center;">ADD<br>BIZ</span>
     </button>
@@ -800,6 +807,64 @@
     </div>
   </div>
 
+  <!-- Modal: Report Road Issue / Live Hazard -->
+  <div class="modal-overlay" id="modal-report-hazard" onclick="if(event.target===this)closeModal('modal-report-hazard')">
+    <div class="modal-container" style="max-width:410px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <h3 class="modal-title" style="margin-bottom:4px;">🚧 Report Road Issue</h3>
+          <p class="modal-desc" style="margin-bottom:14px;">Help nearby riders avoid closures and hazards. 3 reports confirm automatically.</p>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeModal('modal-report-hazard')" aria-label="Close">✕</button>
+      </div>
+
+      <label class="form-label" style="display:block; margin-bottom:8px;">What's happening?</label>
+      <div class="hazard-type-grid" id="hazard-type-grid">
+        <button type="button" class="hazard-type-btn active" data-hazard-type="closed" onclick="selectHazardType('closed', this)">
+          <span class="hazard-type-icon">⛔</span>
+          <span>Road Closed<span class="hazard-type-sub">7 days • Strong avoid</span></span>
+        </button>
+        <button type="button" class="hazard-type-btn" data-hazard-type="construction" onclick="selectHazardType('construction', this)">
+          <span class="hazard-type-icon">🚧</span>
+          <span>Construction<span class="hazard-type-sub">7 days • Detour</span></span>
+        </button>
+        <button type="button" class="hazard-type-btn" data-hazard-type="waterlogging" onclick="selectHazardType('waterlogging', this)">
+          <span class="hazard-type-icon">🌊</span>
+          <span>Waterlogging<span class="hazard-type-sub">6 hrs • Strong avoid</span></span>
+        </button>
+        <button type="button" class="hazard-type-btn" data-hazard-type="traffic" onclick="selectHazardType('traffic', this)">
+          <span class="hazard-type-icon">🚦</span>
+          <span>Heavy Traffic<span class="hazard-type-sub">4 hrs • Delay alert</span></span>
+        </button>
+        <button type="button" class="hazard-type-btn" data-hazard-type="wrong_turn" onclick="selectHazardType('wrong_turn', this)">
+          <span class="hazard-type-icon">↩️</span>
+          <span>Wrong Turn<span class="hazard-type-sub">Admin review</span></span>
+        </button>
+        <button type="button" class="hazard-type-btn" data-hazard-type="missing_road" onclick="selectHazardType('missing_road', this)">
+          <span class="hazard-type-icon">🛣️</span>
+          <span>Missing Road<span class="hazard-type-sub">Admin review</span></span>
+        </button>
+      </div>
+
+      <label class="form-label" style="display:block; margin-bottom:6px;">Location</label>
+      <div class="hazard-loc-toggle">
+        <button type="button" class="hazard-loc-btn active" id="hazard-loc-gps" onclick="setHazardLocMode('gps')">📍 My GPS</button>
+        <button type="button" class="hazard-loc-btn" id="hazard-loc-center" onclick="setHazardLocMode('center')">🎯 Map Center</button>
+      </div>
+      <div class="hazard-coords-pill" id="hazard-coords-display">Using current location</div>
+
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="hazard-note-input">Short Note (Optional)</label>
+        <textarea id="hazard-note-input" class="feedback-comment-textarea" rows="2" maxlength="240" placeholder="e.g. Flyover pillar work blocking left lane"></textarea>
+      </div>
+
+      <div style="display:flex; gap:10px;">
+        <button type="button" class="btn-nav-primary" id="btn-submit-hazard" style="flex:2; justify-content:center;" onclick="submitRoadHazardReport()">Submit Report</button>
+        <button type="button" class="btn-nav-secondary" style="flex:1; justify-content:center;" onclick="closeModal('modal-report-hazard')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- In-App Floating Toast Notification -->
   <div class="supermaps-toast" id="supermaps-toast">
     <span class="toast-icon" id="toast-icon">⚡</span>
@@ -808,7 +873,7 @@
 
   <!-- 3D Rydo Navigation Mascot, On-Device City Pack Engine & Master Engine Script -->
   <script type="module" src="rydo-3d-mascot.js?v=1.1"></script>
-  <script src="city-pack-engine.js?v=1.0"></script>
-  <script src="supermaps.js?v=6.0"></script>
+  <script src="city-pack-engine.js?v=1.2"></script>
+  <script src="supermaps.js?v=6.2"></script>
 </body>
 </html>
