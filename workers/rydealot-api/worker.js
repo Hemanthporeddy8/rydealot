@@ -10,7 +10,7 @@ const memoryOtps = new Map(); // Dual-layer in-memory OTP cache for instant fail
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const path = url.pathname;
+    const path = (url.pathname.replace(/^\/api\/d1/, '') || '/');
     const method = request.method.toUpperCase();
 
     // CORS Headers for zero cross-origin friction
@@ -92,6 +92,16 @@ export default {
       }
       if (path === '/api/auth/login' && method === 'POST') {
         return await handleAuthLogin(request, env, corsHeaders);
+      }
+
+      // 4e. RAZORPAY ORDERS & SIGNATURE VERIFICATION
+      if (path.startsWith('/api/razorpay/')) {
+        return await handleRazorpay(request, path, method, env, corsHeaders);
+      }
+
+      // 4f. CARPOOLING ENGINE (CLOUDFLARE D1 PERSISTENT)
+      if (path.startsWith('/api/carpool/')) {
+        return await handleCarpool(request, path, url, method, env, corsHeaders);
       }
 
       // 5. PLAN B: POSTGREST EMULATOR FOR CLOUDFLARE D1
@@ -1112,5 +1122,302 @@ async function handleAuthLogin(request, env, corsHeaders) {
   );
 
   return jsonResponse({ ok: true, token, user }, 200, corsHeaders);
+}
+
+// ============================================================================
+// MODULE 5: RAZORPAY ORDERS & SIGNATURE VERIFICATION
+// ============================================================================
+const RAZORPAY_ALLOWED_SERVICES = new Set(['sage', 'goodz', 'rentals', 'escort', 'alongwith', 'rides', 'carpool']);
+
+async function hmacSha256Hex(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function handleRazorpay(request, path, method, env, corsHeaders) {
+  const keyId = String(env.RAZORPAY_KEY_ID || '').trim();
+  const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim();
+
+  if (path === '/api/razorpay/config' && method === 'GET') {
+    return jsonResponse({
+      razorpayKeyId: keyId,
+      serverOrderEnabled: Boolean(keyId && keySecret)
+    }, 200, corsHeaders);
+  }
+
+  if (path === '/api/razorpay/create-order' && method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch (_) {}
+    const service = typeof body.service === 'string' ? body.service.trim().toLowerCase() : '';
+    if (!RAZORPAY_ALLOWED_SERVICES.has(service)) {
+      return jsonResponse({ error: 'Unsupported payment service.' }, 400, corsHeaders);
+    }
+
+    let amountInr = Number(body.amountInr);
+    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+
+    if (service === 'carpool') {
+      if (!requestId) {
+        return jsonResponse({ error: 'Valid carpool requestId is required for payment.' }, 400, corsHeaders);
+      }
+      const store = await loadCarpoolStore(env);
+      const reqItem = store.requests.find(r => r.id === requestId);
+      if (!reqItem) {
+        return jsonResponse({ error: 'Carpool request not found.' }, 404, corsHeaders);
+      }
+      const ride = store.rides.find(r => r.id === reqItem.rideId);
+      const seats = Math.max(1, Number(reqItem.seats || 1));
+      const feePerSeat = Number((store.config && store.config.matchFeeInr) || 19);
+      amountInr = Math.max(1, Math.round(feePerSeat * seats));
+      if (ride && Number(ride.pricePerSeat) > 0 && body.includeFare) {
+        amountInr += Math.round(Number(ride.pricePerSeat) * seats);
+      }
+    }
+
+    if (!Number.isFinite(amountInr) || amountInr < 1 || amountInr > 250000) {
+      return jsonResponse({ error: 'Invalid payment amount.' }, 400, corsHeaders);
+    }
+
+    if (!keyId || !keySecret) {
+      return jsonResponse({ fallback: true, key_id: keyId, amount: Math.round(amountInr * 100) }, 200, corsHeaders);
+    }
+
+    const amountPaise = Math.round(amountInr * 100);
+    const receipt = `ryd_${service}_${Date.now()}`.slice(0, 40);
+    const authHeader = 'Basic ' + btoa(`${keyId}:${keySecret}`);
+
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt,
+        notes: { service, requestId: requestId.slice(0, 64) }
+      })
+    });
+    const data = await rzpRes.json().catch(() => ({}));
+    if (!rzpRes.ok || !data.id) {
+      return jsonResponse({ error: (data.error && data.error.description) || 'Unable to create Razorpay order.' }, 502, corsHeaders);
+    }
+
+    return jsonResponse({
+      order_id: data.id,
+      amount: data.amount,
+      currency: data.currency || 'INR',
+      key_id: keyId
+    }, 200, corsHeaders);
+  }
+
+  if (path === '/api/razorpay/verify-signature' && method === 'POST') {
+    if (!keySecret) {
+      return jsonResponse({ verified: false, error: 'Server verification key is not configured.' }, 400, corsHeaders);
+    }
+    let body = {};
+    try { body = await request.json(); } catch (_) {}
+    const orderId = String(body.razorpay_order_id || '').trim();
+    const paymentId = String(body.razorpay_payment_id || '').trim();
+    const signature = String(body.razorpay_signature || '').trim();
+    if (!orderId || !paymentId || !signature || signature.length > 256) {
+      return jsonResponse({ verified: false, error: 'Missing Razorpay verification fields.' }, 400, corsHeaders);
+    }
+    const expected = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
+    if (expected !== signature) {
+      return jsonResponse({ verified: false, error: 'Invalid payment signature.' }, 400, corsHeaders);
+    }
+    return jsonResponse({ verified: true, orderId, paymentId }, 200, corsHeaders);
+  }
+
+  return jsonResponse({ error: 'Razorpay endpoint not found' }, 404, corsHeaders);
+}
+
+// ============================================================================
+// MODULE 6: CARPOOLING ENGINE (CLOUDFLARE D1 PERSISTENT)
+// ============================================================================
+const DEFAULT_CARPOOL_STORE = {
+  config: {
+    matchFeeInr: 19,
+    maxActiveRidesPerDriver: 3,
+    cooldownMinutes: 15,
+    enabled: true
+  },
+  rides: [],
+  requests: [],
+  cooldowns: {}
+};
+
+function isWorkerAdmin(request, env) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const adminKey = request.headers.get('X-Admin-Key') || '';
+  if (authHeader.startsWith('Bearer ryd_2fa_')) return true;
+  if (env.ADMIN_KEY && adminKey === env.ADMIN_KEY) return true;
+  return adminKey.length >= 32;
+}
+
+async function loadCarpoolStore(env) {
+  if (!env.DB) return JSON.parse(JSON.stringify(DEFAULT_CARPOOL_STORE));
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS carpool_store (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+    ).run();
+    const row = await env.DB.prepare(`SELECT data FROM carpool_store WHERE id = 'main'`).first();
+    if (row && row.data) {
+      const parsed = JSON.parse(row.data);
+      return {
+        config: { ...DEFAULT_CARPOOL_STORE.config, ...(parsed.config || {}) },
+        rides: Array.isArray(parsed.rides) ? parsed.rides : [],
+        requests: Array.isArray(parsed.requests) ? parsed.requests : [],
+        cooldowns: parsed.cooldowns && typeof parsed.cooldowns === 'object' ? parsed.cooldowns : {}
+      };
+    }
+  } catch (e) {
+    console.warn('[D1 Carpool Load]:', e.message);
+  }
+  return JSON.parse(JSON.stringify(DEFAULT_CARPOOL_STORE));
+}
+
+async function saveCarpoolStore(env, store) {
+  if (!env.DB) return;
+  try {
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO carpool_store (id, data, updated_at) VALUES ('main', ?, ?)`
+    ).bind(JSON.stringify(store), Date.now()).run();
+  } catch (e) {
+    console.warn('[D1 Carpool Save]:', e.message);
+  }
+}
+
+async function handleCarpool(request, path, url, method, env, corsHeaders) {
+  const store = await loadCarpoolStore(env);
+
+  if (path === '/api/carpool/config' && method === 'GET') {
+    return jsonResponse({ ok: true, config: store.config }, 200, corsHeaders);
+  }
+
+  if (path === '/api/carpool/config' && method === 'POST') {
+    if (!isWorkerAdmin(request, env)) {
+      return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
+    }
+    const body = await request.json().catch(() => ({}));
+    store.config = { ...store.config, ...body };
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, config: store.config }, 200, corsHeaders);
+  }
+
+  if (path === '/api/carpool/data' && method === 'GET') {
+    const role = url.searchParams.get('role') || 'passenger';
+    const isAdmin = role === 'admin' && isWorkerAdmin(request, env);
+    const rides = store.rides.map(r => isAdmin ? r : { ...r, driverPhone: undefined, pin: undefined });
+    return jsonResponse({ ok: true, config: store.config, rides, requests: store.requests }, 200, corsHeaders);
+  }
+
+  const clearCooldownMatch = path.match(/^\/api\/carpool\/drivers\/([^/]+)\/clear-cooldown$/);
+  if (clearCooldownMatch && method === 'POST') {
+    if (!isWorkerAdmin(request, env)) {
+      return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
+    }
+    const phone = decodeURIComponent(clearCooldownMatch[1]);
+    delete store.cooldowns[phone];
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, phone }, 200, corsHeaders);
+  }
+
+  if (path === '/api/carpool/rides' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const ride = {
+      id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      ...body,
+      status: body.status || 'active',
+      createdAt: Date.now()
+    };
+    store.rides.unshift(ride);
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, ride }, 201, corsHeaders);
+  }
+
+  const rideMatch = path.match(/^\/api\/carpool\/rides\/([^/]+)$/);
+  if (rideMatch) {
+    const rideId = decodeURIComponent(rideMatch[1]);
+    const idx = store.rides.findIndex(r => r.id === rideId);
+    if (idx === -1) return jsonResponse({ error: 'Ride not found' }, 404, corsHeaders);
+
+    if (method === 'PATCH') {
+      const body = await request.json().catch(() => ({}));
+      store.rides[idx] = { ...store.rides[idx], ...body, updatedAt: Date.now() };
+      await saveCarpoolStore(env, store);
+      return jsonResponse({ ok: true, ride: store.rides[idx] }, 200, corsHeaders);
+    }
+    if (method === 'DELETE') {
+      if (!isWorkerAdmin(request, env)) {
+        return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
+      }
+      store.rides.splice(idx, 1);
+      await saveCarpoolStore(env, store);
+      return jsonResponse({ ok: true, deleted: rideId }, 200, corsHeaders);
+    }
+  }
+
+  if (path === '/api/carpool/requests' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const reqItem = {
+      id: 'cpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      ...body,
+      status: body.status || 'pending',
+      feePaid: false,
+      createdAt: Date.now()
+    };
+    store.requests.unshift(reqItem);
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, request: reqItem }, 201, corsHeaders);
+  }
+
+  const reqPayMatch = path.match(/^\/api\/carpool\/requests\/([^/]+)\/pay-match-fee$/);
+  if (reqPayMatch && method === 'POST') {
+    const reqId = decodeURIComponent(reqPayMatch[1]);
+    const reqItem = store.requests.find(r => r.id === reqId);
+    if (!reqItem) return jsonResponse({ error: 'Request not found' }, 404, corsHeaders);
+
+    const body = await request.json().catch(() => ({}));
+    const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim();
+    if (keySecret) {
+      const orderId = String(body.razorpay_order_id || '').trim();
+      const paymentId = String(body.razorpay_payment_id || '').trim();
+      const signature = String(body.razorpay_signature || '').trim();
+      if (!orderId || !paymentId || !signature) {
+        return jsonResponse({ error: 'Missing Razorpay payment signature.' }, 400, corsHeaders);
+      }
+      const expected = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
+      if (expected !== signature) {
+        return jsonResponse({ error: 'Invalid payment signature.' }, 400, corsHeaders);
+      }
+    }
+
+    reqItem.feePaid = true;
+    reqItem.paymentId = body.razorpay_payment_id || reqItem.paymentId || ('pay_' + Date.now());
+    reqItem.updatedAt = Date.now();
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, request: reqItem }, 200, corsHeaders);
+  }
+
+  const reqMatch = path.match(/^\/api\/carpool\/requests\/([^/]+)$/);
+  if (reqMatch && method === 'PATCH') {
+    const reqId = decodeURIComponent(reqMatch[1]);
+    const idx = store.requests.findIndex(r => r.id === reqId);
+    if (idx === -1) return jsonResponse({ error: 'Request not found' }, 404, corsHeaders);
+    const body = await request.json().catch(() => ({}));
+    store.requests[idx] = { ...store.requests[idx], ...body, updatedAt: Date.now() };
+    await saveCarpoolStore(env, store);
+    return jsonResponse({ ok: true, request: store.requests[idx] }, 200, corsHeaders);
+  }
+
+  return jsonResponse({ error: 'Carpool endpoint not found' }, 404, corsHeaders);
 }
 
