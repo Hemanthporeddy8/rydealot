@@ -34,7 +34,7 @@ app.post('/api/razorpay/verify', (req, res) => razorpayApi.verifySignature(req, 
 // Strictly allowlisted same-origin proxies to Rydealot's Cloudflare Workers
 // Prevents Indian ISP *.workers.dev TLS resets and CORS preflight failures in the browser.
 const D1_UPSTREAM_ORIGIN = 'https://rydealot-api.rydealotoffical.workers.dev';
-const D1_ALLOWED_PREFIXES = ['/rest/v1/', '/api/track/', '/api/chat/', '/api/account/', '/api/auth/'];
+const D1_ALLOWED_PREFIXES = ['/rest/v1/', '/api/track/', '/api/chat/', '/api/account/', '/api/auth/', '/api/carpool/'];
 const D1_ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 
 const SUPERMAPS_UPSTREAM_ORIGIN = 'https://rydealot-supermaps-api.rydealotmaps.workers.dev';
@@ -94,6 +94,7 @@ function createStrictWorkerProxy(upstreamOrigin, allowedPrefixes, allowedMethods
       'apikey',
       'prefer',
       'x-admin-key',
+      'x-carpool-phone',
       'x-supermaps-key',
       'range',
       'if-match',
@@ -327,23 +328,52 @@ function searchSelfHostedTowns(places, rawQuery, limit, biasLat, biasLon) {
     const nl = p.n.toLowerCase();
     const al = (p.a || '').toLowerCase();
     if (!nl.includes(tokens[0]) && !al.includes(tokens[0])) continue;
-    const hay = `${nl} ${al} ${(p.t || '').toLowerCase()}`;
+    const tl = (p.t || '').toLowerCase();
+    const hay = `${nl} ${al} ${tl}`;
     let ok = true;
     for (let t = 1; t < tokens.length; t++) {
       if (!hay.includes(tokens[t])) { ok = false; break; }
     }
     if (!ok) continue;
     let score = nl === cleanQ ? 140 : (nl.startsWith(tokens[0]) ? 100 : 60);
+    if (tl === 'city') score += 35;
+    else if (tl === 'town' || tl === 'municipality') score += 28;
+    else if (tl === 'suburb' || tl === 'neighbourhood' || tl === 'quarter') score += 20;
+    else if (tl === 'village' || tl === 'hamlet') score += 12;
+    else if (tl === 'station' || tl === 'aerodrome' || tl === 'halt' || tl === 'bus_stop') score -= 18;
     if (hasBias) {
       const dx = p.lng - biasLon;
       const dy = p.lat - biasLat;
       score -= Math.min(25, (dx * dx + dy * dy) * 20);
     }
     hits.push({ p, score });
-    if (hits.length >= 200) break;
+    if (hits.length >= 400) break;
   }
   hits.sort((a, b) => b.score - a.score);
   return hits.slice(0, limit).map((h) => h.p);
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function resolveSelfHostedCityMatch(places, rawName) {
+  const q = String(rawName || '').trim();
+  if (q.length < 2 || !Array.isArray(places) || !places.length) return null;
+  const hits = searchSelfHostedTowns(places, q, 3);
+  if (!hits.length) return null;
+  const cleanQ = q.toLowerCase().replace(/,\s*india\s*$/i, '').split(',')[0].trim();
+  const top = hits[0];
+  const topName = String(top.n || '').toLowerCase();
+  if (topName === cleanQ || topName.startsWith(cleanQ) || cleanQ.startsWith(topName)) {
+    return top;
+  }
+  return null;
 }
 
 app.get('/api/geo/reverse', async (req, res) => {
@@ -474,6 +504,49 @@ function readCarpoolStore() {
   };
 }
 
+function computeRideExpiresAt(dateStr, timeStr, createdAtIso) {
+  const cleanDate = String(dateStr || '').trim();
+  const cleanTime = String(timeStr || '23:59').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    const safeTime = /^\d{2}:\d{2}$/.test(cleanTime) ? cleanTime : '23:59';
+    // Treat schedule inputs as IST (+05:30) with a 1-hour grace window after departure
+    const depMs = Date.parse(`${cleanDate}T${safeTime}:00+05:30`);
+    if (Number.isFinite(depMs)) {
+      return new Date(depMs + 60 * 60 * 1000).toISOString();
+    }
+  }
+  const baseMs = Date.parse(createdAtIso || '') || Date.now();
+  return new Date(baseMs + 24 * 60 * 60 * 1000).toISOString();
+}
+
+function getRideExpiryMs(ride) {
+  if (!ride) return 0;
+  const iso = ride.expiresAt || computeRideExpiresAt(ride.date, ride.time, ride.createdAt);
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function pruneExpiredCarpoolRides(store) {
+  const now = Date.now();
+  const expiredRideIds = new Set();
+  const nextRides = [];
+  for (const r of store.rides) {
+    const expMs = getRideExpiryMs(r);
+    if (!r.expiresAt && expMs > 0) {
+      r.expiresAt = new Date(expMs).toISOString();
+    }
+    if (expMs > 0 && expMs <= now) {
+      expiredRideIds.add(r.id);
+    } else {
+      nextRides.push(r);
+    }
+  }
+  if (expiredRideIds.size === 0) return false;
+  store.rides = nextRides;
+  store.requests = store.requests.filter((rq) => !expiredRideIds.has(rq.rideId));
+  return true;
+}
+
 function writeCarpoolStore(store) {
   try {
     const dir = path.dirname(CARPOOL_STORE_FILE);
@@ -485,6 +558,15 @@ function writeCarpoolStore(store) {
     console.warn('[Carpool Store] Failed to persist store:', e.message);
   }
 }
+
+setInterval(() => {
+  try {
+    const store = readCarpoolStore();
+    if (pruneExpiredCarpoolRides(store)) {
+      writeCarpoolStore(store);
+    }
+  } catch (e) {}
+}, 15 * 60 * 1000).unref();
 
 function resolveServerCarpoolFee(requestId) {
   const store = readCarpoolStore();
@@ -648,20 +730,28 @@ app.post('/api/carpool/config', requireAdmin, (req, res) => {
 
 app.get('/api/carpool/data', (req, res) => {
   const store = readCarpoolStore();
+  if (pruneExpiredCarpoolRides(store)) {
+    writeCarpoolStore(store);
+  }
   const wantsAdmin = req.query.role === 'admin';
   const isAdmin = isAdminTokenValid(req);
   if (wantsAdmin && !isAdmin) {
     return res.status(401).json({ error: 'Admin authentication required.' });
   }
+  const viewerPhone = normalizeCarpoolPhone(req.query.viewerPhone || req.headers['x-carpool-phone'] || '');
   const rides = store.rides.map((r) => {
     const key = normalizeCarpoolPhone(r.driverPhone);
     const prof = key ? store.drivers[key] : null;
+    const isOwner = Boolean(viewerPhone && key && viewerPhone === key);
+    const expiresAt = r.expiresAt || computeRideExpiresAt(r.date, r.time, r.createdAt);
     const base = {
       ...r,
+      expiresAt,
+      isOwner,
       driverReliabilityScore: prof && typeof prof.reliabilityScore === 'number' ? prof.reliabilityScore : 100,
       driverConfirmedCancels: prof ? (prof.confirmedCancels || 0) : 0
     };
-    if (!isAdmin) {
+    if (!isAdmin && !isOwner) {
       base.driverPhone = '';
     }
     return base;
@@ -690,14 +780,21 @@ app.post('/api/carpool/drivers/:phone/clear-cooldown', requireAdmin, (req, res) 
   res.json({ ok: true, driver: store.drivers[key] });
 });
 
-app.post('/api/carpool/rides', (req, res) => {
+app.post('/api/carpool/rides', async (req, res) => {
   const body = req.body || {};
   if (!body.from || !body.to || !body.driverName || !body.driverPhone) {
     return res.status(400).json({ error: 'Missing required ride fields' });
   }
   const store = readCarpoolStore();
+  pruneExpiredCarpoolRides(store);
   const driverKey = normalizeCarpoolPhone(body.driverPhone);
   const driverProfile = getOrInitDriverProfile(store, body.driverPhone, body.driverName);
+
+  const createdAt = new Date().toISOString();
+  const expiresAt = computeRideExpiresAt(body.date, body.time, createdAt);
+  if (Date.parse(expiresAt) <= Date.now()) {
+    return res.status(400).json({ error: 'Departure date and time have already passed.' });
+  }
 
   // Enforce Reliability Cooldown when Admin toggle is ON
   if (store.config.penaltyEnabled && driverProfile) {
@@ -725,7 +822,40 @@ app.post('/api/carpool/rides', (req, res) => {
     });
   }
 
-  const distanceKm = Math.max(1, Number(body.distanceKm) || 20);
+  let distanceKm = Math.max(1, Math.min(2500, Math.round(Number(body.distanceKm) || 20)));
+  let distanceSource = ['supermaps_backbone', 'supermaps_estimate', 'manual'].includes(body.distanceSource)
+    ? body.distanceSource
+    : 'manual';
+  let fromLat = Number.isFinite(Number(body.fromLat)) ? Number(body.fromLat) : null;
+  let fromLng = Number.isFinite(Number(body.fromLng)) ? Number(body.fromLng) : null;
+  let toLat = Number.isFinite(Number(body.toLat)) ? Number(body.toLat) : null;
+  let toLng = Number.isFinite(Number(body.toLng)) ? Number(body.toLng) : null;
+
+  // Cross-check distance against self-hosted india-towns index to prevent fake inflated km
+  try {
+    const places = await getSelfHostedIndiaTowns();
+    const fromHit = resolveSelfHostedCityMatch(places, body.from);
+    const toHit = resolveSelfHostedCityMatch(places, body.to);
+    if (fromHit && toHit) {
+      fromLat = fromHit.lat;
+      fromLng = fromHit.lng;
+      toLat = toHit.lat;
+      toLng = toHit.lng;
+      const straightKm = haversineKm(fromHit.lat, fromHit.lng, toHit.lat, toHit.lng);
+      if (straightKm >= 1) {
+        const estRoadKm = Math.max(2, Math.round(straightKm * 1.24));
+        const maxPlausibleKm = Math.max(12, Math.round(straightKm * 1.45));
+        const minPlausibleKm = Math.max(2, Math.round(straightKm * 0.85));
+        if (distanceKm > maxPlausibleKm || distanceKm < minPlausibleKm) {
+          distanceKm = estRoadKm;
+          distanceSource = 'supermaps_estimate';
+        } else if (distanceSource === 'manual') {
+          distanceSource = 'supermaps_estimate';
+        }
+      }
+    }
+  } catch (e) {}
+
   const pricePerSeat = Math.max(10, Math.round(Number(body.pricePerSeat) || 50));
   const maxAllowed = Math.max(30, Math.round(distanceKm * store.config.maxRatePerKm));
   if (pricePerSeat > maxAllowed) {
@@ -738,7 +868,12 @@ app.post('/api/carpool/rides', (req, res) => {
     id: body.id || ('cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
     from: String(body.from).trim().slice(0, 120),
     to: String(body.to).trim().slice(0, 120),
+    fromLat,
+    fromLng,
+    toLat,
+    toLng,
     distanceKm,
+    distanceSource,
     date: dateStr,
     time: String(body.time || '').slice(0, 15),
     carModel: String(body.carModel || 'Private Car').trim().slice(0, 60),
@@ -755,7 +890,9 @@ app.post('/api/carpool/rides', (req, res) => {
     driverConfirmedCancels: driverProfile ? (driverProfile.confirmedCancels || 0) : 0,
     note: String(body.note || '').trim().slice(0, 240),
     status: 'active',
-    createdAt: new Date().toISOString()
+    createdAt,
+    expiresAt,
+    isOwner: true
   };
   store.rides.unshift(ride);
   writeCarpoolStore(store);
@@ -832,8 +969,17 @@ app.post('/api/carpool/requests', (req, res) => {
     return res.status(400).json({ error: 'Missing required request fields' });
   }
   const store = readCarpoolStore();
+  if (pruneExpiredCarpoolRides(store)) {
+    writeCarpoolStore(store);
+  }
   const ride = store.rides.find((r) => r.id === body.rideId && r.status === 'active');
-  if (!ride) return res.status(404).json({ error: 'Active ride not found' });
+  if (!ride) return res.status(404).json({ error: 'Active ride not found or has expired.' });
+  if (getRideExpiryMs(ride) <= Date.now()) {
+    return res.status(400).json({ error: 'This ride has expired.' });
+  }
+  if (normalizeCarpoolPhone(body.passengerPhone) && normalizeCarpoolPhone(body.passengerPhone) === normalizeCarpoolPhone(ride.driverPhone)) {
+    return res.status(400).json({ error: 'You cannot request a seat on your own ride.' });
+  }
   const seats = Math.max(1, parseInt(body.seats, 10) || 1);
   if (seats > ride.seatsLeft) return res.status(400).json({ error: 'Not enough seats left' });
 

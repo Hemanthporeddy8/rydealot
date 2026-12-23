@@ -762,7 +762,13 @@
         if (seen.has(dedup)) continue;
         seen.add(dedup);
 
+        const tl = (p.t || '').toLowerCase();
         let score = (nameLower === query.toLowerCase().trim() ? 140 : (nameLower.startsWith(tokens[0]) ? 100 : (nameLower.includes(tokens[0]) ? 60 : 30))) + scoreBonus;
+        if (tl === 'city') score += 35;
+        else if (tl === 'town' || tl === 'municipality') score += 28;
+        else if (tl === 'suburb' || tl === 'neighbourhood' || tl === 'quarter') score += 20;
+        else if (tl === 'village' || tl === 'hamlet') score += 12;
+        else if (tl === 'station' || tl === 'aerodrome' || tl === 'halt' || tl === 'bus_stop') score -= 18;
         if (biasCoord && Array.isArray(biasCoord)) {
           const dLat = p.lat - biasCoord[1];
           const dLng = p.lng - biasCoord[0];
@@ -789,7 +795,7 @@
     }
     // 2. All-India 210k towns/villages/stations/airports index
     if (_townsIndex && Array.isArray(_townsIndex.places)) {
-      scanList(_townsIndex.places, 'India', 0, 'india-towns', 60);
+      scanList(_townsIndex.places, 'India', 0, 'india-towns', 250);
     }
 
     matches.sort((a, b) => b._score - a._score);

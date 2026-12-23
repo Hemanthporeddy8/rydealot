@@ -324,6 +324,304 @@
     box-shadow: 0 10px 25px rgba(0,0,0,0.3);
   }
   .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+  .ac-wrap { position: relative; }
+  .ac-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: #FFFFFF;
+    border: 1.5px solid #99F6E4;
+    border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+    z-index: 120;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  .ac-dropdown.open { display: block; }
+  .ac-item {
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    padding: 9px 11px;
+    border-bottom: 1px solid #F1F5F9;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-family: inherit;
+  }
+  .ac-item:last-child { border-bottom: none; }
+  .ac-item:hover, .ac-item:focus { background: #F0FDFA; outline: none; }
+  .ac-item-name { font-size: 12.5px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+  .ac-item-sub { font-size: 10.5px; color: var(--ink-mute); margin-top: 1px; }
+  .ac-type-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: #F1F5F9;
+    color: #475569;
+    flex-shrink: 0;
+  }
+  .route-map-card {
+    display: none;
+    border: 1.5px solid var(--teal-border);
+    border-radius: 13px;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+  .route-map-card.open { display: block; }
+  .route-map-canvas {
+    position: relative;
+    width: 100%;
+    height: 195px;
+    background: #E2E8F0;
+  }
+  .route-map-canvas .supermaps-theme-toggle-btn {
+    bottom: 8px !important;
+    right: 8px !important;
+    font-size: 10px !important;
+    padding: 4px 9px !important;
+  }
+  .route-map-attrib {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    z-index: 85;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255,255,255,0.92);
+    color: #0F766E;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.14);
+  }
+  .map-info-btn {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 10px;
+    font-weight: 900;
+    cursor: pointer;
+    padding: 0 2px;
+    line-height: 1;
+  }
+  .map-info-pop {
+    display: none;
+    position: absolute;
+    left: 6px;
+    bottom: 28px;
+    z-index: 95;
+    background: rgba(15, 23, 42, 0.92);
+    color: #F8FAFC;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 5px 8px;
+    border-radius: 7px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+    max-width: 240px;
+  }
+  .map-info-pop.open { display: block; }
+  .map-toolbar {
+    background: #F8FAFC;
+    border-bottom: 1px solid var(--teal-border);
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+  }
+  .map-search-row {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    position: relative;
+  }
+  .map-search-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1.5px solid #CBD5E1;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    outline: none;
+  }
+  .map-search-input:focus { border-color: var(--teal); }
+  .map-tool-btn {
+    border: 1.5px solid #0D9488;
+    background: #FFFFFF;
+    color: #0F766E;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 7px 9px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .map-tool-btn:hover { background: #F0FDFA; }
+  .map-tool-btn:disabled { opacity: 0.6; cursor: wait; }
+  .map-tool-gps {
+    background: #0F766E;
+    border-color: #0F766E;
+    color: #FFFFFF;
+  }
+  .map-tool-gps:hover { background: #115E59; }
+  .map-search-results {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: #FFFFFF;
+    border: 1.5px solid #99F6E4;
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+    z-index: 140;
+    max-height: 175px;
+    overflow-y: auto;
+  }
+  .map-search-results.open { display: block; }
+  .map-pin-mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #475569;
+  }
+  .pin-mode-pills {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .pin-mode-btn {
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #475569;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 99px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .pin-mode-btn.active-a {
+    background: #0F766E;
+    border-color: #0F766E;
+    color: #FFFFFF;
+  }
+  .pin-mode-btn.active-b {
+    background: #BE185D;
+    border-color: #BE185D;
+    color: #FFFFFF;
+  }
+  .route-map-fallback {
+    display: none;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    text-align: center;
+    font-size: 11.5px;
+    color: #475569;
+    background: linear-gradient(135deg, #F0FDFA, #F8FAFC);
+  }
+  .route-map-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #F0FDFA;
+    border-top: 1px solid var(--teal-border);
+    flex-wrap: wrap;
+  }
+  .route-meta {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--teal-deep);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .route-source-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    background: #CCFBF1;
+    color: #0F766E;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .route-btn-sm {
+    border: 1px solid #0D9488;
+    background: #FFFFFF;
+    color: #0F766E;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 5px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .route-btn-sm:hover { background: #CCFBF1; }
+  .route-btn-sm:disabled { opacity: 0.6; cursor: wait; }
+  .km-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 5px;
+  }
+  .km-label-row .field-label { margin-bottom: 0; }
+  .km-lock-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: #0F766E;
+    background: #CCFBF1;
+    padding: 1px 6px;
+    border-radius: 6px;
+    display: none;
+  }
+  .km-lock-tag.show { display: inline-flex; align-items: center; gap: 2px; }
+  .input.km-locked {
+    background: #F0FDFA;
+    border-color: #5EEAD4;
+    color: #115E59;
+    font-weight: 800;
+    cursor: not-allowed;
+  }
+  .fuel-suggest-btn {
+    border: 1px solid #0D9488;
+    background: #FFFFFF;
+    color: #0F766E;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 99px;
+    cursor: pointer;
+    margin-left: 6px;
+    font-family: inherit;
+  }
+  .fuel-suggest-btn:hover { background: #CCFBF1; }
 </style>
 </head>
 <body>
@@ -369,11 +667,11 @@
           <div class="grid-2">
             <div>
               <label class="field-label">Leaving From</label>
-              <input type="text" id="cp-search-from" class="input" placeholder="e.g. Hyderabad, Miyapur" oninput="renderFindRides()">
+              <input type="text" id="cp-search-from" class="input" placeholder="Enter pickup city or area" oninput="renderFindRides()">
             </div>
             <div>
               <label class="field-label">Going To</label>
-              <input type="text" id="cp-search-to" class="input" placeholder="e.g. Warangal, HITEC City" oninput="renderFindRides()">
+              <input type="text" id="cp-search-to" class="input" placeholder="Enter destination city or area" oninput="renderFindRides()">
             </div>
           </div>
 
@@ -434,12 +732,49 @@
         <form id="cp-offer-form" class="card" style="display:flex; flex-direction:column; gap:10px;" onsubmit="publishCarpoolRide(event)">
           <div class="grid-2">
             <div>
-              <label class="field-label">Leaving From *</label>
-              <input type="text" id="cp-offer-from" class="input" placeholder="e.g. Warangal" required>
+              <label class="field-label" for="cp-offer-from">Leaving From *</label>
+              <input type="text" id="cp-offer-from" class="input" placeholder="Enter pickup place" autocomplete="off" required>
             </div>
             <div>
-              <label class="field-label">Going To *</label>
-              <input type="text" id="cp-offer-to" class="input" placeholder="e.g. Hyderabad" required>
+              <label class="field-label" for="cp-offer-to">Going To *</label>
+              <input type="text" id="cp-offer-to" class="input" placeholder="Enter destination place" autocomplete="off" required>
+            </div>
+          </div>
+
+          <div id="cp-route-map-card" class="route-map-card open">
+            <div class="map-toolbar">
+              <div class="map-search-row">
+                <input type="text" id="cp-map-search" class="map-search-input" placeholder="Search area or town on map..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();runMapPlaceSearch(true);}">
+                <button type="button" class="map-tool-btn" id="cp-map-search-btn" onclick="runMapPlaceSearch(false)">Find</button>
+                <button type="button" class="map-tool-btn map-tool-gps" id="cp-map-gps-btn" onclick="pinCurrentGpsOnMap()" title="Use current GPS location">📍 GPS</button>
+                <div id="cp-map-search-results" class="map-search-results" role="listbox"></div>
+              </div>
+              <div class="map-pin-mode-row">
+                <span>Tap map, search, or GPS to place:</span>
+                <div class="pin-mode-pills">
+                  <button type="button" class="pin-mode-btn active-a" id="cp-pin-mode-a" onclick="setActivePinMode('from')">A Start</button>
+                  <button type="button" class="pin-mode-btn" id="cp-pin-mode-b" onclick="setActivePinMode('to')">B Drop</button>
+                </div>
+              </div>
+            </div>
+            <div class="route-map-canvas" id="cp-route-map">
+              <div class="route-map-fallback" id="cp-route-map-fallback">
+                <strong style="color:#0F766E;" id="cp-fallback-route-title">Map offline — type places &amp; km manually</strong>
+                <span id="cp-fallback-route-sub">Distance stays editable when you don't drop pins.</span>
+              </div>
+              <div class="map-info-pop" id="cp-map-info-pop">Base map data © OpenStreetMap contributors</div>
+              <div class="route-map-attrib">Rydealot Supermaps <button type="button" class="map-info-btn" onclick="toggleMapAttribPop(event)" aria-label="Map data attribution">ⓘ</button></div>
+            </div>
+            <div class="route-map-bar">
+              <div class="route-meta">
+                <span id="cp-route-summary">Tap map to set Start (A) pin</span>
+                <span class="route-source-tag" id="cp-route-source-tag" style="display:none;">Auto est.</span>
+              </div>
+              <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+                <button type="button" class="route-btn-sm" id="cp-swap-route-btn" onclick="swapOfferPins()" title="Swap pins" style="display:none;">⇄</button>
+                <button type="button" class="route-btn-sm" id="cp-clear-pins-btn" onclick="clearOfferPins()" style="display:none;">Clear</button>
+                <button type="button" class="route-btn-sm" id="cp-exact-route-btn" onclick="calculateExactHighwayRoute()" style="display:none;">🛣️ Exact Highway km</button>
+              </div>
             </div>
           </div>
 
@@ -456,16 +791,19 @@
 
           <div class="grid-2">
             <div>
-              <label class="field-label">Approx Distance (km) *</label>
-              <input type="number" id="cp-offer-km" class="input" value="145" min="2" max="1500" oninput="updateFuelShareHint()" required>
+              <div class="km-label-row">
+                <label class="field-label" for="cp-offer-km">Distance (km) *</label>
+                <span class="km-lock-tag" id="cp-km-lock-tag">🔒 Map</span>
+              </div>
+              <input type="number" id="cp-offer-km" class="input" value="" placeholder="Tap map or type km" min="2" max="2500" oninput="updateFuelShareHint()" required>
             </div>
             <div>
-              <label class="field-label">Fuel Share / Seat (₹) *</label>
-              <input type="number" id="cp-offer-price" class="input" value="250" min="10" oninput="updateFuelShareHint()" required>
+              <label class="field-label" for="cp-offer-price">Fuel Share / Seat (₹) *</label>
+              <input type="number" id="cp-offer-price" class="input" value="" placeholder="Amount per seat" min="10" oninput="updateFuelShareHint()" required>
             </div>
           </div>
-          <div id="cp-fuel-hint" style="font-size:11px; font-weight:700; color:#0F766E; background:#F0FDFA; border:1px solid #99F6E4; padding:7px 10px; border-radius:9px;">
-            ✅ Within non-commercial fuel-sharing cap (Max ₹725/seat for 145 km).
+          <div id="cp-fuel-hint" style="font-size:11px; font-weight:700; color:#0F766E; background:#F0FDFA; border:1px solid #99F6E4; padding:7px 10px; border-radius:9px; line-height:1.45;">
+            Tap Start &amp; Drop on the map or enter distance (km) to see the fuel-sharing cap.
           </div>
 
           <div class="grid-2">
@@ -529,7 +867,7 @@
 
           <div>
             <label class="field-label">Trip Note (Optional)</label>
-            <textarea id="cp-offer-note" class="textarea" rows="2" placeholder="e.g. Family traveling, stopping near Uppal X Road, 1 small bag per seat"></textarea>
+            <textarea id="cp-offer-note" class="textarea" rows="2" placeholder="e.g. Pickup landmark, luggage info, stops along the way"></textarea>
           </div>
 
           <button type="submit" class="btn-primary">🚘 Publish Carpool Ride</button>
@@ -578,7 +916,7 @@
     </div>
     <div>
       <label class="field-label">Pickup Landmark / Note (Optional)</label>
-      <input type="text" id="cp-req-note" class="input" placeholder="e.g. Joining near Kazipet Bus Stand, 1 backpack">
+      <input type="text" id="cp-req-note" class="input" placeholder="e.g. Pickup landmark, luggage info">
     </div>
     <div id="cp-req-fee-policy-box" style="font-size:11px; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:8px 10px; line-height:1.45;">
       💡 The car owner reviews &amp; approves your request first (mutual approval). Fuel share is paid directly to the car owner via Cash/UPI.
@@ -611,6 +949,24 @@
   var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
     ? (window.location.origin + '/api/d1')
     : 'https://rydealot-api.rydealotoffical.workers.dev';
+
+  async function carpoolFetch(path, options) {
+    var primaryUrl = CLOUDFLARE_D1_WORKER + path;
+    try {
+      var res = await fetch(primaryUrl, options);
+      if (res.status !== 404 && res.status !== 502 && res.status !== 503) {
+        return res;
+      }
+      // If the updated Worker route is not deployed yet, fall back to same-origin /api/carpool/*
+      if (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname)) {
+        var fallbackRes = await fetch(path, options);
+        if (fallbackRes.ok || res.status === 404) return fallbackRes;
+      }
+      return res;
+    } catch (e) {
+      return fetch(path, options);
+    }
+  }
 
   var carpoolRides = [];
   var carpoolRequests = [];
@@ -798,7 +1154,11 @@
       if (panel) panel.style.display = (key === tab) ? 'flex' : 'none';
     });
     if (tab === 'my') renderMyCarpools();
-    if (tab === 'offer') updateFuelShareHint();
+    if (tab === 'offer') {
+      updateFuelShareHint();
+      _cpMapOpen = true;
+      renderOfferRouteMap();
+    }
   };
 
   window.quickFilterRoute = function(fromVal, toVal) {
@@ -808,23 +1168,691 @@
   };
 
   window.updateFuelShareHint = function() {
-    var km = Math.max(1, Number(document.getElementById('cp-offer-km').value) || 20);
-    var price = Math.max(0, Number(document.getElementById('cp-offer-price').value) || 0);
-    var maxAllowed = Math.max(30, Math.round(km * carpoolConfig.maxRatePerKm));
+    var kmRaw = Number(document.getElementById('cp-offer-km').value);
+    var priceRaw = Number(document.getElementById('cp-offer-price').value);
     var hint = document.getElementById('cp-fuel-hint');
     if (!hint) return;
+    if (!Number.isFinite(kmRaw) || kmRaw <= 0) {
+      hint.style.background = '#F0FDFA';
+      hint.style.borderColor = '#99F6E4';
+      hint.style.color = '#0F766E';
+      hint.textContent = 'Tap Start & Drop on the map or enter distance (km) to see the fuel-sharing cap (₹' + carpoolConfig.maxRatePerKm + '/km per seat).';
+      return;
+    }
+    var km = Math.max(1, kmRaw);
+    var price = Number.isFinite(priceRaw) && priceRaw > 0 ? priceRaw : 0;
+    var maxAllowed = Math.max(30, Math.round(km * carpoolConfig.maxRatePerKm));
+    var suggestedRate = Math.min(carpoolConfig.maxRatePerKm, 2.5);
+    var suggestedPrice = Math.max(20, Math.round((km * suggestedRate) / 10) * 10);
+    if (suggestedPrice > maxAllowed) suggestedPrice = maxAllowed;
+    var suggestBtn = '<button type="button" class="fuel-suggest-btn" onclick="applySuggestedPrice(' + suggestedPrice + ')">Use ₹' + suggestedPrice + '</button>';
     if (price > maxAllowed) {
       hint.style.background = '#FEF2F2';
       hint.style.borderColor = '#FECACA';
       hint.style.color = '#B91C1C';
-      hint.textContent = '⚠️ Exceeds fuel-sharing cap! Max allowed for ' + km + ' km is ₹' + maxAllowed + '/seat (₹' + carpoolConfig.maxRatePerKm + '/km).';
+      hint.innerHTML = '⚠️ Exceeds fuel-sharing cap! Max allowed for <strong>' + km + ' km</strong> is <strong>₹' + maxAllowed + '/seat</strong> (₹' + carpoolConfig.maxRatePerKm + '/km).' + suggestBtn;
+    } else if (price <= 0) {
+      hint.style.background = '#F0FDFA';
+      hint.style.borderColor = '#99F6E4';
+      hint.style.color = '#0F766E';
+      hint.innerHTML = 'Max ₹' + maxAllowed + '/seat for ' + km + ' km. Suggested: <strong>₹' + suggestedPrice + '</strong>' + suggestBtn;
     } else {
       hint.style.background = '#F0FDFA';
       hint.style.borderColor = '#99F6E4';
       hint.style.color = '#0F766E';
-      hint.textContent = '✅ Within non-commercial fuel-sharing cap (Max ₹' + maxAllowed + '/seat for ' + km + ' km).';
+      hint.innerHTML = '✅ Within cap (Max ₹' + maxAllowed + '/seat for ' + km + ' km). Suggested: <strong>₹' + suggestedPrice + '</strong>' + suggestBtn;
     }
   };
+
+  window.applySuggestedPrice = function(val) {
+    var priceEl = document.getElementById('cp-offer-price');
+    if (!priceEl) return;
+    priceEl.value = String(val);
+    updateFuelShareHint();
+  };
+
+  // ── SUPERMAPS 2D TAP-TO-PIN ROUTE MAP (NO AUTOCOMPLETE / WORKS OFFLINE) ───
+  var offerGeo = {
+    from: null, // { lat, lng }
+    to: null,   // { lat, lng }
+    distanceSource: 'manual', // 'supermaps_backbone' | 'supermaps_estimate' | 'manual'
+    routeCoords: null,        // [[lat, lng], ...]
+    durationSec: null
+  };
+
+  var _supermapsLoadPromise = null;
+  var _packEngineLoadPromise = null;
+  var _cpMap = null;
+  var _cpMarkers = [];
+  var _cpRouteLine = null;
+  var _cpMapOpen = true;
+
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    var R = 6371;
+    var toRad = function(d) { return (d * Math.PI) / 180; };
+    var dLat = toRad(lat2 - lat1);
+    var dLng = toRad(lng2 - lng1);
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatEta(minutes) {
+    var m = Math.max(5, Math.round(minutes));
+    if (m < 60) return m + ' min';
+    var h = Math.floor(m / 60);
+    var rem = m % 60;
+    return h + 'h' + (rem > 0 ? (' ' + rem + 'm') : '');
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise(function(resolve, reject) {
+      var existing = document.querySelector('script[data-lazy-src="' + src + '"]');
+      if (existing) {
+        if (existing.dataset.loaded === '1') return resolve();
+        existing.addEventListener('load', function() { resolve(); }, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.dataset.lazySrc = src;
+      s.onload = function() { s.dataset.loaded = '1'; resolve(); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureSupermapsAssets() {
+    if (window.L && typeof window.L.map === 'function' && window.maplibregl) {
+      return Promise.resolve(true);
+    }
+    if (_supermapsLoadPromise) return _supermapsLoadPromise;
+    if (!document.querySelector('link[href*="maplibre-gl.css"]')) {
+      var lnk = document.createElement('link');
+      lnk.rel = 'stylesheet';
+      lnk.href = 'supermaps/vendor/maplibre-gl.css';
+      document.head.appendChild(lnk);
+    }
+    _supermapsLoadPromise = loadScriptOnce('supermaps/vendor/maplibre-gl.js')
+      .then(function() { return loadScriptOnce('supermaps/vendor/pmtiles.js'); })
+      .then(function() { return loadScriptOnce('supermaps/vendor/basemaps.js'); })
+      .then(function() { return loadScriptOnce('supermaps-adapter.js?v=6'); })
+      .then(function() { return !!(window.L && window.maplibregl); })
+      .catch(function() {
+        _supermapsLoadPromise = null;
+        return false;
+      });
+    return _supermapsLoadPromise;
+  }
+
+  function ensurePackEngineLoaded() {
+    if (window.SupermapsPackEngine) return Promise.resolve(true);
+    if (_packEngineLoadPromise) return _packEngineLoadPromise;
+    _packEngineLoadPromise = loadScriptOnce('supermaps/city-pack-engine.js?v=1.3')
+      .then(function() { return !!window.SupermapsPackEngine; })
+      .catch(function() {
+        _packEngineLoadPromise = null;
+        return false;
+      });
+    return _packEngineLoadPromise;
+  }
+
+  function setKmLockState(isLocked, labelText) {
+    var kmEl = document.getElementById('cp-offer-km');
+    var tagEl = document.getElementById('cp-km-lock-tag');
+    if (!kmEl) return;
+    kmEl.readOnly = !!isLocked;
+    kmEl.classList.toggle('km-locked', !!isLocked);
+    if (tagEl) {
+      tagEl.textContent = labelText || '🔒 Auto';
+      tagEl.classList.toggle('show', !!isLocked);
+    }
+  }
+
+
+
+  function buildArcCoords(lat1, lng1, lat2, lng2) {
+    var pts = [];
+    var steps = 18;
+    for (var i = 0; i <= steps; i++) {
+      var t = i / steps;
+      pts.push([lat1 + (lat2 - lat1) * t, lng1 + (lng2 - lng1) * t]);
+    }
+    return pts;
+  }
+
+  function updateRouteMapSummaryUI(roadKm, etaMin, sourceLabel) {
+    var sumEl = document.getElementById('cp-route-summary');
+    var srcEl = document.getElementById('cp-route-source-tag');
+    var exactBtn = document.getElementById('cp-exact-route-btn');
+    var swapBtn = document.getElementById('cp-swap-route-btn');
+    var clearBtn = document.getElementById('cp-clear-pins-btn');
+    var fbTitle = document.getElementById('cp-fallback-route-title');
+    var fbSub = document.getElementById('cp-fallback-route-sub');
+
+    var hasAnyPin = !!(offerGeo.from || offerGeo.to);
+    var hasBoth = !!(offerGeo.from && offerGeo.to);
+    if (clearBtn) clearBtn.style.display = hasAnyPin ? 'inline-flex' : 'none';
+    if (swapBtn) swapBtn.style.display = hasBoth ? 'inline-flex' : 'none';
+
+    if (hasBoth && Number.isFinite(roadKm)) {
+      if (sumEl) sumEl.textContent = roadKm + ' km • ~' + formatEta(etaMin);
+      if (srcEl) {
+        srcEl.textContent = sourceLabel;
+        srcEl.style.display = 'inline-flex';
+      }
+      if (exactBtn) {
+        exactBtn.style.display = offerGeo.distanceSource === 'supermaps_backbone' ? 'none' : 'inline-flex';
+      }
+      if (fbTitle) fbTitle.textContent = 'Route pins set';
+      if (fbSub) fbSub.textContent = roadKm + ' km • ~' + formatEta(etaMin) + ' (' + sourceLabel + ')';
+    } else if (offerGeo.from && !offerGeo.to) {
+      if (sumEl) sumEl.textContent = 'Start (A) set — tap map for Drop (B) pin';
+      if (srcEl) srcEl.style.display = 'none';
+      if (exactBtn) exactBtn.style.display = 'none';
+    } else if (!offerGeo.from && offerGeo.to) {
+      if (sumEl) sumEl.textContent = 'Drop (B) set — tap map for Start (A) pin';
+      if (srcEl) srcEl.style.display = 'none';
+      if (exactBtn) exactBtn.style.display = 'none';
+    } else {
+      if (sumEl) sumEl.textContent = 'Tap map to set Start (A) pin';
+      if (srcEl) srcEl.style.display = 'none';
+      if (exactBtn) exactBtn.style.display = 'none';
+      if (fbTitle) fbTitle.textContent = 'Map offline — type places & km manually';
+      if (fbSub) fbSub.textContent = 'Distance stays editable when you don\'t drop pins.';
+    }
+  }
+
+  var _activePinMode = 'from'; // 'from' | 'to'
+  var _mapSearchResults = [];
+  var _mapSearchTimer = null;
+  var _mapTownsWarmPromise = null;
+
+  function warmMapSearchTowns() {
+    if (_mapTownsWarmPromise) return _mapTownsWarmPromise;
+    _mapTownsWarmPromise = ensurePackEngineLoaded()
+      .then(async function(ok) {
+        if (!ok || !window.SupermapsPackEngine) return false;
+        var manifest = await window.SupermapsPackEngine.loadManifest();
+        if (manifest && manifest.townsIndex) {
+          await window.SupermapsPackEngine.ensureTownsIndex(manifest);
+          return window.SupermapsPackEngine.hasTownsIndex();
+        }
+        return false;
+      })
+      .catch(function() {
+        _mapTownsWarmPromise = null;
+        return false;
+      });
+    return _mapTownsWarmPromise;
+  }
+
+  function updatePinModeUI() {
+    var btnA = document.getElementById('cp-pin-mode-a');
+    var btnB = document.getElementById('cp-pin-mode-b');
+    if (btnA) btnA.className = 'pin-mode-btn' + (_activePinMode === 'from' ? ' active-a' : '');
+    if (btnB) btnB.className = 'pin-mode-btn' + (_activePinMode === 'to' ? ' active-b' : '');
+  }
+
+  window.setActivePinMode = function(mode) {
+    _activePinMode = mode === 'to' ? 'to' : 'from';
+    updatePinModeUI();
+  };
+
+  window.toggleMapAttribPop = function(ev) {
+    if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+    var pop = document.getElementById('cp-map-info-pop');
+    if (pop) pop.classList.toggle('open');
+  };
+
+  function placeActivePin(lat, lng, labelName, zoomAfter) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    var side = _activePinMode === 'to' ? 'to' : 'from';
+    offerGeo[side] = { lat: lat, lng: lng };
+    offerGeo.routeCoords = null;
+    offerGeo.durationSec = null;
+
+    if (labelName) {
+      var targetInput = document.getElementById('cp-offer-' + side);
+      if (targetInput && !String(targetInput.value || '').trim()) {
+        targetInput.value = labelName;
+      }
+    }
+
+    // Auto-advance from A -> B so picking two spots takes just two taps
+    if (side === 'from' && !offerGeo.to) {
+      _activePinMode = 'to';
+      updatePinModeUI();
+    }
+
+    recalcOfferDistance();
+
+    if (zoomAfter && _cpMap && !(offerGeo.from && offerGeo.to)) {
+      try { _cpMap.setView([lat, lng], zoomAfter); } catch (e) {}
+    }
+  }
+
+  function handleOfferMapTap(lat, lng) {
+    var pop = document.getElementById('cp-map-info-pop');
+    if (pop) pop.classList.remove('open');
+    placeActivePin(lat, lng, '', 0);
+  }
+
+  function closeMapSearchResults() {
+    var box = document.getElementById('cp-map-search-results');
+    if (box) box.classList.remove('open');
+  }
+
+  function normalizeMapSearchRows(rows, fallbackQuery) {
+    return rows.map(function(r) {
+      var parts = String(r.display_name || '').split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+      var name = parts[0] || fallbackQuery;
+      var sub = parts.slice(1).filter(function(p) { return p.toLowerCase() !== 'india'; }).join(', ') || 'India';
+      return {
+        name: name,
+        sub: sub,
+        lat: Number(r.lat),
+        lng: Number(r.lon),
+        type: r.type || 'place'
+      };
+    }).filter(function(p) { return Number.isFinite(p.lat) && Number.isFinite(p.lng); });
+  }
+
+  window.runMapPlaceSearch = async function(autoPickFirst) {
+    var inputEl = document.getElementById('cp-map-search');
+    var boxEl = document.getElementById('cp-map-search-results');
+    var btnEl = document.getElementById('cp-map-search-btn');
+    var q = String((inputEl && inputEl.value) || '').trim();
+    if (q.length < 2) {
+      closeMapSearchResults();
+      if (!autoPickFirst) showToast('Type at least 2 letters to search on the map.');
+      return;
+    }
+
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '…'; }
+    var results = [];
+    try {
+      // 1. On-device IndexedDB search (fast, 0 server calls once cached)
+      if (window.SupermapsPackEngine && window.SupermapsPackEngine.hasTownsIndex()) {
+        var localRows = window.SupermapsPackEngine.searchLocalCityPlaces(q, null, 6);
+        if (Array.isArray(localRows) && localRows.length > 0) {
+          results = normalizeMapSearchRows(localRows, q);
+        }
+      } else {
+        warmMapSearchTowns();
+      }
+      // 2. Same-origin self-hosted fallback while first-time ~3 MB pack caches
+      if (!results.length) {
+        var res = await fetch('/api/geo/search?q=' + encodeURIComponent(q) + '&limit=6');
+        if (res.ok) {
+          var rows = await res.json();
+          if (Array.isArray(rows) && rows.length > 0) {
+            results = normalizeMapSearchRows(rows, q);
+          }
+        }
+      }
+    } catch (e) {}
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Find'; }
+
+    _mapSearchResults = results;
+    if (!results.length) {
+      closeMapSearchResults();
+      if (!autoPickFirst) showToast('Not found in map index — tap directly on the map instead.');
+      return;
+    }
+
+    if (autoPickFirst) {
+      selectMapSearchResult(0);
+      return;
+    }
+
+    if (!boxEl) return;
+    boxEl.innerHTML = results.map(function(item, idx) {
+      return '<button type="button" class="ac-item" data-midx="' + idx + '">' +
+        '<div>' +
+          '<div class="ac-item-name">' + escapeHtml(item.name) + '</div>' +
+          '<div class="ac-item-sub">' + escapeHtml(item.sub) + '</div>' +
+        '</div>' +
+        '<span class="ac-type-tag">' + escapeHtml(item.type) + '</span>' +
+      '</button>';
+    }).join('');
+    boxEl.classList.add('open');
+  };
+
+  function selectMapSearchResult(idx) {
+    var item = _mapSearchResults[idx];
+    if (!item) return;
+    var inputEl = document.getElementById('cp-map-search');
+    if (inputEl) inputEl.value = '';
+    closeMapSearchResults();
+    var placedAs = _activePinMode === 'to' ? 'Drop (B)' : 'Start (A)';
+    placeActivePin(item.lat, item.lng, item.name, 12);
+    showToast('📍 ' + item.name + ' pinned as ' + placedAs);
+  }
+
+  window.pinCurrentGpsOnMap = function() {
+    if (!navigator.geolocation) {
+      showToast('GPS is not supported on this device. Tap the map instead.');
+      return;
+    }
+    var btn = document.getElementById('cp-map-gps-btn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ GPS…'; }
+    navigator.geolocation.getCurrentPosition(
+      function(pos) {
+        if (btn) { btn.disabled = false; btn.textContent = '📍 GPS'; }
+        var placedAs = _activePinMode === 'to' ? 'Drop (B)' : 'Start (A)';
+        placeActivePin(pos.coords.latitude, pos.coords.longitude, 'Current Location', 13);
+        showToast('📍 GPS pinned as ' + placedAs);
+      },
+      function() {
+        if (btn) { btn.disabled = false; btn.textContent = '📍 GPS'; }
+        showToast('Could not get GPS location. Please allow location access or tap the map.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  (function bindMapSearchToolbar() {
+    var inputEl = document.getElementById('cp-map-search');
+    var boxEl = document.getElementById('cp-map-search-results');
+    if (inputEl) {
+      inputEl.addEventListener('input', function() {
+        clearTimeout(_mapSearchTimer);
+        var val = String(inputEl.value || '').trim();
+        if (val.length < 2) {
+          closeMapSearchResults();
+          return;
+        }
+        _mapSearchTimer = setTimeout(function() {
+          runMapPlaceSearch(false);
+        }, 280);
+      });
+      inputEl.addEventListener('blur', function() {
+        setTimeout(closeMapSearchResults, 180);
+      });
+    }
+    if (boxEl) {
+      boxEl.addEventListener('mousedown', function(e) {
+        var btn = e.target.closest('[data-midx]');
+        if (!btn) return;
+        e.preventDefault();
+        selectMapSearchResult(parseInt(btn.getAttribute('data-midx'), 10));
+      });
+    }
+  })();
+
+  async function renderOfferRouteMap() {
+    var card = document.getElementById('cp-route-map-card');
+    var fbEl = document.getElementById('cp-route-map-fallback');
+    if (!card || !_cpMapOpen) return;
+    card.classList.add('open');
+
+    var loaded = await ensureSupermapsAssets();
+    if (!loaded || !window.L) {
+      if (fbEl) fbEl.style.display = 'flex';
+      return;
+    }
+    if (fbEl) fbEl.style.display = 'none';
+
+    var centerLat = offerGeo.from ? offerGeo.from.lat : (offerGeo.to ? offerGeo.to.lat : 20.5937);
+    var centerLng = offerGeo.from ? offerGeo.from.lng : (offerGeo.to ? offerGeo.to.lng : 78.9629);
+    var initZoom = (offerGeo.from || offerGeo.to) ? 9 : 4;
+
+    if (!_cpMap) {
+      try {
+        _cpMap = window.L.map('cp-route-map', {
+          center: [centerLat, centerLng],
+          zoom: initZoom,
+          theme: 'light'
+        });
+        _cpMap.on('click', function(ev) {
+          if (ev && ev.latlng) {
+            handleOfferMapTap(ev.latlng.lat, ev.latlng.lng);
+          }
+        });
+        // Center near user's live GPS once if available and no pins dropped yet
+        if (!offerGeo.from && !offerGeo.to && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(function(pos) {
+            if (!offerGeo.from && !offerGeo.to && _cpMap) {
+              try { _cpMap.setView([pos.coords.latitude, pos.coords.longitude], 10); } catch (e) {}
+            }
+          }, function() {}, { timeout: 4000, maximumAge: 300000 });
+        }
+      } catch (e) {
+        if (fbEl) fbEl.style.display = 'flex';
+        return;
+      }
+    } else {
+      setTimeout(function() { try { _cpMap.invalidateSize(); } catch (e) {} }, 60);
+    }
+
+    _cpMarkers.forEach(function(m) { try { m.remove(); } catch (e) {} });
+    _cpMarkers = [];
+    if (_cpRouteLine) { try { _cpRouteLine.remove(); } catch (e) {} _cpRouteLine = null; }
+
+    var boundsPts = [];
+    if (offerGeo.from) {
+      var mFrom = window.L.marker([offerGeo.from.lat, offerGeo.from.lng], {
+        icon: window.L.divIcon({
+          html: '<div style="width:22px;height:22px;border-radius:50%;background:#0F766E;color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">A</div>',
+          iconSize: [22, 22]
+        })
+      }).addTo(_cpMap);
+      _cpMarkers.push(mFrom);
+      boundsPts.push([offerGeo.from.lat, offerGeo.from.lng]);
+    }
+    if (offerGeo.to) {
+      var mTo = window.L.marker([offerGeo.to.lat, offerGeo.to.lng], {
+        icon: window.L.divIcon({
+          html: '<div style="width:22px;height:22px;border-radius:50%;background:#BE185D;color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">B</div>',
+          iconSize: [22, 22]
+        })
+      }).addTo(_cpMap);
+      _cpMarkers.push(mTo);
+      boundsPts.push([offerGeo.to.lat, offerGeo.to.lng]);
+    }
+
+    if (offerGeo.from && offerGeo.to) {
+      var lineCoords = (Array.isArray(offerGeo.routeCoords) && offerGeo.routeCoords.length > 1)
+        ? offerGeo.routeCoords
+        : buildArcCoords(offerGeo.from.lat, offerGeo.from.lng, offerGeo.to.lat, offerGeo.to.lng);
+      var isExact = offerGeo.distanceSource === 'supermaps_backbone';
+      _cpRouteLine = window.L.polyline(lineCoords, {
+        color: isExact ? '#0D9488' : '#0F766E',
+        weight: isExact ? 4.5 : 3,
+        opacity: isExact ? 0.92 : 0.72,
+        dashArray: isExact ? null : '6,6'
+      }).addTo(_cpMap);
+      try {
+        _cpMap.fitBounds(window.L.latLngBounds(boundsPts), { padding: [36, 36], maxZoom: 12 });
+      } catch (e) {}
+    }
+  }
+
+  function recalcOfferDistance() {
+    var kmEl = document.getElementById('cp-offer-km');
+    if (offerGeo.from && offerGeo.to) {
+      var straightKm = haversineKm(offerGeo.from.lat, offerGeo.from.lng, offerGeo.to.lat, offerGeo.to.lng);
+      if (straightKm < 0.5) {
+        setKmLockState(false);
+        updateRouteMapSummaryUI(NaN, 0, '');
+        renderOfferRouteMap();
+        return;
+      }
+      var roadKm = Math.max(2, Math.round(straightKm * 1.24));
+      var estMin = Math.round((roadKm / 55) * 60);
+      offerGeo.distanceSource = 'supermaps_estimate';
+      if (kmEl) kmEl.value = String(roadKm);
+      setKmLockState(true, '🔒 Map');
+      updateFuelShareHint();
+      updateRouteMapSummaryUI(roadKm, estMin, 'Auto est.');
+      renderOfferRouteMap();
+    } else {
+      offerGeo.distanceSource = 'manual';
+      setKmLockState(false);
+      updateRouteMapSummaryUI(NaN, 0, '');
+      updateFuelShareHint();
+      renderOfferRouteMap();
+    }
+  }
+
+  window.swapOfferPins = function() {
+    var fEl = document.getElementById('cp-offer-from');
+    var tEl = document.getElementById('cp-offer-to');
+    if (fEl && tEl) {
+      var tmpVal = fEl.value;
+      fEl.value = tEl.value;
+      tEl.value = tmpVal;
+    }
+    var tmpGeo = offerGeo.from;
+    offerGeo.from = offerGeo.to;
+    offerGeo.to = tmpGeo;
+    offerGeo.routeCoords = null;
+    offerGeo.durationSec = null;
+    recalcOfferDistance();
+  };
+
+  window.clearOfferPins = function() {
+    offerGeo.from = null;
+    offerGeo.to = null;
+    offerGeo.routeCoords = null;
+    offerGeo.durationSec = null;
+    offerGeo.distanceSource = 'manual';
+    _activePinMode = 'from';
+    updatePinModeUI();
+    var kmEl = document.getElementById('cp-offer-km');
+    if (kmEl) kmEl.value = '';
+    setKmLockState(false);
+    updateRouteMapSummaryUI(NaN, 0, '');
+    updateFuelShareHint();
+    renderOfferRouteMap();
+  };
+
+  window.calculateExactHighwayRoute = async function() {
+    if (!offerGeo.from || !offerGeo.to) {
+      showToast('Tap Start (A) and Drop (B) pins on the map first.');
+      return;
+    }
+    var btn = document.getElementById('cp-exact-route-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Loading highways…';
+    }
+    try {
+      var engOk = await ensurePackEngineLoaded();
+      if (!engOk || !window.SupermapsPackEngine) {
+        throw new Error('Router unavailable');
+      }
+      var res = await window.SupermapsPackEngine.computeRouteInWorker(
+        [offerGeo.from.lng, offerGeo.from.lat],
+        [offerGeo.to.lng, offerGeo.to.lat],
+        'car'
+      );
+      var route = res && !res.fallbackRequired && res.result && Array.isArray(res.result.routes)
+        ? res.result.routes[0]
+        : null;
+      if (!route || !Number.isFinite(route.distance) || route.distance <= 0) {
+        throw new Error('No highway route found');
+      }
+      var exactKm = Math.max(2, Math.round(route.distance / 1000));
+      var exactMin = route.duration > 0 ? Math.round(route.duration / 60) : Math.round((exactKm / 58) * 60);
+      var rawCoords = route.geometry && Array.isArray(route.geometry.coordinates)
+        ? route.geometry.coordinates
+        : [];
+      if (rawCoords.length > 1) {
+        offerGeo.routeCoords = rawCoords.map(function(pt) { return [pt[1], pt[0]]; });
+      }
+      offerGeo.distanceSource = 'supermaps_backbone';
+      offerGeo.durationSec = route.duration || null;
+      var kmEl = document.getElementById('cp-offer-km');
+      if (kmEl) kmEl.value = String(exactKm);
+      setKmLockState(true, '✓ Highway');
+      updateFuelShareHint();
+      updateRouteMapSummaryUI(exactKm, exactMin, 'Highway route');
+      renderOfferRouteMap();
+      showToast('✅ Exact highway route: ' + exactKm + ' km (~' + formatEta(exactMin) + ')');
+    } catch (e) {
+      showToast('Using estimated road distance (highway pack unavailable right now).');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🛣️ Exact Highway km';
+      }
+      return;
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🛣️ Exact Highway km';
+    }
+  };
+
+  function getMyRideIds() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('rydealot_my_carpool_ride_ids') || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) { return []; }
+  }
+
+  function rememberMyRideId(rideId) {
+    if (!rideId) return;
+    try {
+      var ids = getMyRideIds();
+      if (ids.indexOf(rideId) === -1) {
+        ids.unshift(rideId);
+        localStorage.setItem('rydealot_my_carpool_ride_ids', JSON.stringify(ids.slice(0, 100)));
+      }
+    } catch (e) {}
+  }
+
+  function isMyRide(r) {
+    if (!r) return false;
+    if (r.isOwner === true) return true;
+    var myPhone = normalizePhone(currentUser.phone);
+    if (myPhone && r.driverPhone && normalizePhone(r.driverPhone) === myPhone) return true;
+    return getMyRideIds().indexOf(r.id) !== -1;
+  }
+
+  function getRideExpiryMs(r) {
+    if (!r) return 0;
+    if (r.expiresAt) {
+      var direct = Date.parse(r.expiresAt);
+      if (Number.isFinite(direct)) return direct;
+    }
+    if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(String(r.date).trim())) {
+      var safeTime = /^\d{2}:\d{2}$/.test(String(r.time || '').trim()) ? String(r.time).trim() : '23:59';
+      var depMs = Date.parse(r.date + 'T' + safeTime + ':00+05:30');
+      if (Number.isFinite(depMs)) return depMs + 60 * 60 * 1000;
+    }
+    var baseMs = Date.parse(r.createdAt || '') || Date.now();
+    return baseMs + 24 * 60 * 60 * 1000;
+  }
+
+  function isRideExpired(r) {
+    var ms = getRideExpiryMs(r);
+    return ms > 0 && ms <= Date.now();
+  }
+
+  function formatRideExpiry(r) {
+    var ms = getRideExpiryMs(r);
+    if (!ms) return '';
+    var remMin = Math.round((ms - Date.now()) / 60000);
+    if (remMin <= 0) return 'Expired';
+    if (remMin < 60) return 'Exp ' + remMin + 'm';
+    if (remMin < 24 * 60) {
+      var h = Math.floor(remMin / 60);
+      var m = remMin % 60;
+      return 'Exp ' + h + 'h' + (m > 0 ? (' ' + m + 'm') : '');
+    }
+    try {
+      var dt = new Date(ms);
+      return 'Exp ' + dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' +
+        dt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+    } catch (e) {
+      return '';
+    }
+  }
 
   function saveLocalMirror() {
     try {
@@ -836,7 +1864,9 @@
   window.loadCarpoolData = async function() {
     var loadedFromApi = false;
     try {
-      var res = await fetch('/api/carpool/data');
+      var myPhone = normalizePhone(currentUser.phone);
+      var apiUrl = '/api/carpool/data' + (myPhone ? ('?viewerPhone=' + encodeURIComponent(myPhone)) : '');
+      var res = await carpoolFetch(apiUrl);
       if (res.ok) {
         var data = await res.json();
         carpoolRides = Array.isArray(data.rides) ? data.rides : [];
@@ -857,6 +1887,7 @@
       try { carpoolRequests = JSON.parse(localStorage.getItem('rydealot_carpool_requests') || '[]'); } catch (e) { carpoolRequests = []; }
     }
 
+    carpoolRides = carpoolRides.filter(function(r) { return !isRideExpired(r); });
     updateDriverCooldownBanner();
     renderFindRides();
     renderMyCarpools();
@@ -872,9 +1903,15 @@
     var dateQ = (document.getElementById('cp-search-date').value || '').trim();
     var seatsQ = parseInt(document.getElementById('cp-search-seats').value, 10) || 1;
     var womenOnlyQ = document.getElementById('cp-filter-women').checked;
+    var myHiddenCount = 0;
 
     var filtered = carpoolRides.filter(function(r) {
       if (r.status !== 'active') return false;
+      if (isRideExpired(r)) return false;
+      if (isMyRide(r)) {
+        myHiddenCount++;
+        return false;
+      }
       if ((parseInt(r.seatsLeft, 10) || 0) < seatsQ) return false;
       if (fromQ && String(r.from || '').toLowerCase().indexOf(fromQ) === -1) return false;
       if (toQ && String(r.to || '').toLowerCase().indexOf(toQ) === -1) return false;
@@ -887,8 +1924,15 @@
       headingEl.textContent = filtered.length + ' Shared Ride' + (filtered.length === 1 ? '' : 's') + ' Available';
     }
 
+    var ownNoteHtml = myHiddenCount > 0
+      ? '<div style="font-size:11.5px; color:#0F766E; background:#F0FDFA; border:1px solid #99F6E4; border-radius:10px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+          '<span>' + myHiddenCount + ' of your own offer' + (myHiddenCount === 1 ? '' : 's') + ' hidden from Find Ride.</span>' +
+          '<button type="button" class="route-btn-sm" onclick="switchCarpoolTab(\'my\')">My Trips →</button>' +
+        '</div>'
+      : '';
+
     if (!filtered.length) {
-      listEl.innerHTML =
+      listEl.innerHTML = ownNoteHtml +
         '<div class="card" style="text-align:center; padding:26px 16px;">' +
           '<div style="font-size:34px; margin-bottom:6px;">🚗</div>' +
           '<div style="font-weight:800; font-size:14px; color:#0F172A; margin-bottom:4px;">No matching rides right now</div>' +
@@ -898,7 +1942,7 @@
       return;
     }
 
-    listEl.innerHTML = filtered.map(function(r) {
+    listEl.innerHTML = ownNoteHtml + filtered.map(function(r) {
       var relScore = typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100;
       var relClass = relScore >= 85 ? 'badge-teal' : (relScore >= 60 ? 'badge-amber' : 'badge-rose');
       var relLabel = '🛡️ ' + relScore + '% Reliable' + ((r.driverConfirmedCancels || 0) > 0 ? (' (' + r.driverConfirmedCancels + ' cancel)') : '');
@@ -907,6 +1951,8 @@
       if (r.idVerified) badges += ' <span class="badge badge-blue">🪪 Govt ID Verified</span>';
       if (r.womenOnly) badges += ' <span class="badge badge-rose">👩 Women Only</span>';
       if (r.ac !== false) badges += ' <span class="badge badge-slate">❄️ AC</span>';
+      var expText = formatRideExpiry(r);
+      if (expText) badges += ' <span class="badge badge-amber">⏳ ' + escapeHtml(expText) + '</span>';
       var liveFee = activeMatchFeePerSeat();
       var matchFeeNote = liveFee > 0 ? (' + ₹' + liveFee + ' match fee on approval') : ' • ₹0 platform fee';
 
@@ -914,7 +1960,7 @@
         '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">' +
           '<div>' +
             '<div class="ride-route">' + escapeHtml(r.from) + ' → ' + escapeHtml(r.to) + '</div>' +
-            '<div style="font-size:11.5px; color:#64748B; font-weight:600; margin-top:2px;">📅 ' + escapeHtml(r.date || 'Today') + ' • 🕒 ' + escapeHtml(r.time || '') + ' • ' + (r.distanceKm || 0) + ' km</div>' +
+            '<div style="font-size:11.5px; color:#64748B; font-weight:600; margin-top:2px;">📅 ' + escapeHtml(r.date || 'Today') + ' • 🕒 ' + escapeHtml(r.time || '') + ' • ' + (r.distanceKm || 0) + ' km' + (r.distanceSource === 'supermaps_backbone' ? ' ✓' : '') + '</div>' +
           '</div>' +
           '<div style="text-align:right; flex-shrink:0;">' +
             '<div class="price-pill">₹' + (r.pricePerSeat || 0) + '</div>' +
@@ -964,6 +2010,15 @@
       return;
     }
 
+    if (offerGeo.from && offerGeo.to && offerGeo.distanceSource !== 'supermaps_backbone') {
+      var autoKm = Math.max(2, Math.round(haversineKm(offerGeo.from.lat, offerGeo.from.lng, offerGeo.to.lat, offerGeo.to.lng) * 1.24));
+      kmVal = autoKm;
+      offerGeo.distanceSource = 'supermaps_estimate';
+      document.getElementById('cp-offer-km').value = String(autoKm);
+      setKmLockState(true, '🔒 Map');
+      updateFuelShareHint();
+    }
+
     // 1. Enforce Fuel-Cost Cap (non-commercial protection)
     var maxAllowed = Math.max(30, Math.round(kmVal * carpoolConfig.maxRatePerKm));
     if (priceVal > maxAllowed) {
@@ -984,7 +2039,12 @@
       id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       from: fromVal,
       to: toVal,
+      fromLat: offerGeo.from ? offerGeo.from.lat : null,
+      fromLng: offerGeo.from ? offerGeo.from.lng : null,
+      toLat: offerGeo.to ? offerGeo.to.lat : null,
+      toLng: offerGeo.to ? offerGeo.to.lng : null,
       distanceKm: kmVal,
+      distanceSource: offerGeo.distanceSource,
       date: dateVal,
       time: timeVal,
       carModel: carVal,
@@ -1003,7 +2063,7 @@
     };
 
     try {
-      var res = await fetch('/api/carpool/rides', {
+      var res = await carpoolFetch('/api/carpool/rides', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1014,10 +2074,12 @@
         await loadCarpoolData();
         return;
       }
-      payload = data;
+      payload = (data && data.ride) ? data.ride : data;
     } catch (e) {}
 
+    payload.isOwner = true;
     carpoolRides.unshift(payload);
+    rememberMyRideId(payload.id);
     currentUser.name = nameVal;
     currentUser.phone = phoneVal;
     saveLocalMirror();
@@ -1031,6 +2093,21 @@
   window.openRequestModal = function(rideId) {
     var ride = carpoolRides.find(function(r) { return r.id === rideId; });
     if (!ride) return;
+    if (isRideExpired(ride)) {
+      showToast('This ride has expired.');
+      renderFindRides();
+      return;
+    }
+    if (isMyRide(ride)) {
+      showToast('You cannot request a seat on your own ride.');
+      switchCarpoolTab('my');
+      return;
+    }
+    if ((parseInt(ride.seatsLeft, 10) || 0) < 1) {
+      showToast('No seats left on this ride.');
+      renderFindRides();
+      return;
+    }
     var liveFee = activeMatchFeePerSeat();
     var relScore = typeof ride.driverReliabilityScore === 'number' ? ride.driverReliabilityScore : 100;
 
@@ -1120,13 +2197,14 @@
     };
 
     try {
-      var res = await fetch('/api/carpool/requests', {
+      var res = await carpoolFetch('/api/carpool/requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reqPayload)
       });
       if (res.ok) {
-        reqPayload = await res.json();
+        var rData = await res.json();
+        reqPayload = (rData && rData.request) ? rData.request : rData;
       }
     } catch (e) {}
 
@@ -1150,7 +2228,7 @@
 
     var finalizeServerUnlock = async function(rzpResp) {
       try {
-        var res = await fetch('/api/carpool/requests/' + encodeURIComponent(reqId) + '/pay-match-fee', {
+        var res = await carpoolFetch('/api/carpool/requests/' + encodeURIComponent(reqId) + '/pay-match-fee', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1238,7 +2316,7 @@
 
   window.updateRequestStatus = async function(reqId, nextStatus) {
     try {
-      var res = await fetch('/api/carpool/requests/' + encodeURIComponent(reqId), {
+      var res = await carpoolFetch('/api/carpool/requests/' + encodeURIComponent(reqId), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus })
@@ -1284,7 +2362,7 @@
     var doCancel = async function() {
       var penaltyInfo = null;
       try {
-        var res = await fetch('/api/carpool/rides/' + encodeURIComponent(rideId), {
+        var res = await carpoolFetch('/api/carpool/rides/' + encodeURIComponent(rideId), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'cancelled' })
@@ -1389,9 +2467,9 @@
       }).join('');
     }
 
-    var myRides = myPhone
-      ? carpoolRides.filter(function(r) { return normalizePhone(r.driverPhone) === myPhone; })
-      : carpoolRides;
+    var myRides = carpoolRides.filter(function(r) {
+      return !isRideExpired(r) && isMyRide(r);
+    });
 
     if (!myRides.length) {
       pubBox.innerHTML = '<div style="font-size:12px; color:#64748B; text-align:center; padding:12px;">No published carpool rides yet. Tap "Offer Ride" to share empty seats.</div>';
@@ -1423,12 +2501,16 @@
           : '<div style="font-size:11px; color:#64748B; margin-top:4px;">No passenger requests yet for this ride.</div>';
 
         var score = typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100;
+        var seatsOpen = Math.max(0, parseInt(r.seatsLeft, 10) || 0);
+        var statusLabel = r.status === 'active' ? (seatsOpen === 0 ? 'FULL' : 'ACTIVE') : String(r.status).toUpperCase();
+        var statusClass = r.status === 'active' ? (seatsOpen === 0 ? 'badge-amber' : 'badge-teal') : 'badge-rose';
+        var expLabel = formatRideExpiry(r);
         return '<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:11px;">' +
           '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">' +
             '<strong style="font-size:13px;">' + escapeHtml(r.from) + ' → ' + escapeHtml(r.to) + '</strong>' +
-            '<span class="badge ' + (r.status === 'active' ? 'badge-teal' : 'badge-rose') + '">' + escapeHtml(String(r.status).toUpperCase()) + '</span>' +
+            '<span class="badge ' + statusClass + '">' + escapeHtml(statusLabel) + '</span>' +
           '</div>' +
-          '<div style="font-size:11.5px; color:#475569; margin-top:2px;">📅 ' + escapeHtml(r.date) + ' ' + escapeHtml(r.time) + ' • ' + r.seatsLeft + '/' + r.totalSeats + ' seats open • ₹' + r.pricePerSeat + '/seat • 🛡️ ' + score + '%</div>' +
+          '<div style="font-size:11.5px; color:#475569; margin-top:2px;">📅 ' + escapeHtml(r.date) + ' ' + escapeHtml(r.time) + ' • ' + seatsOpen + '/' + r.totalSeats + ' seats open • ₹' + r.pricePerSeat + '/seat • 🛡️ ' + score + '%' + (expLabel ? (' • ⏳ ' + escapeHtml(expLabel)) : '') + '</div>' +
           reqHtml +
           (r.status === 'active'
             ? '<button type="button" class="btn-secondary" style="margin-top:8px; width:100%; color:#B91C1C; border-color:#FECACA;" onclick="cancelPublishedRide(\'' + escapeHtml(r.id) + '\')">Cancel This Ride</button>'
@@ -1455,6 +2537,15 @@
   loadUserAndConfig();
   checkCarpoolAdminSwitch();
   loadCarpoolData();
+
+  setInterval(function() {
+    var before = carpoolRides.length;
+    carpoolRides = carpoolRides.filter(function(r) { return !isRideExpired(r); });
+    if (carpoolRides.length !== before) {
+      renderFindRides();
+      renderMyCarpools();
+    }
+  }, 60000);
 })();
 </script>
 </body>

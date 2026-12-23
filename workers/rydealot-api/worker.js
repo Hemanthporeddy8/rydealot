@@ -17,7 +17,7 @@ export default {
     const corsHeaders = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, apikey, prefer',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Carpool-Phone, apikey, prefer',
       'Access-Control-Max-Age': '86400'
     };
 
@@ -1173,12 +1173,16 @@ async function handleRazorpay(request, path, method, env, corsHeaders) {
       if (!reqItem) {
         return jsonResponse({ error: 'Carpool request not found.' }, 404, corsHeaders);
       }
-      const ride = store.rides.find(r => r.id === reqItem.rideId);
+      if (reqItem.status !== 'approved') {
+        return jsonResponse({ error: 'Match fee can only be paid after seat approval.' }, 400, corsHeaders);
+      }
+      const cfg = store.config || {};
+      const feeFromReq = Math.max(0, Number(reqItem.matchFeeDue) || 0);
       const seats = Math.max(1, Number(reqItem.seats || 1));
-      const feePerSeat = Number((store.config && store.config.matchFeeInr) || 19);
-      amountInr = Math.max(1, Math.round(feePerSeat * seats));
-      if (ride && Number(ride.pricePerSeat) > 0 && body.includeFare) {
-        amountInr += Math.round(Number(ride.pricePerSeat) * seats);
+      const fallbackFeePerSeat = cfg.matchFeeEnabled ? Math.max(0, Number(cfg.matchFee) || 0) : 0;
+      amountInr = Math.round(feeFromReq > 0 ? feeFromReq : (fallbackFeePerSeat * seats));
+      if (amountInr < 1) {
+        return jsonResponse({ error: 'No match fee is due for this request.' }, 400, corsHeaders);
       }
     }
 
@@ -1242,17 +1246,143 @@ async function handleRazorpay(request, path, method, env, corsHeaders) {
 // ============================================================================
 // MODULE 6: CARPOOLING ENGINE (CLOUDFLARE D1 PERSISTENT)
 // ============================================================================
-const DEFAULT_CARPOOL_STORE = {
-  config: {
-    matchFeeInr: 19,
-    maxActiveRidesPerDriver: 3,
-    cooldownMinutes: 15,
-    enabled: true
-  },
-  rides: [],
-  requests: [],
-  cooldowns: {}
+const DEFAULT_CARPOOL_CONFIG = {
+  maxDailyRides: 4,
+  maxRatePerKm: 5,
+  matchFeeEnabled: false,
+  matchFee: 25,
+  penaltyEnabled: true,
+  cooldownHours: 24,
+  penaltyPoints: 20
 };
+
+let carpoolTableInitialized = false;
+
+function normalizeCarpoolPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function sanitizeCarpoolConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const legacyFee = src.matchFee !== undefined ? src.matchFee : src.matchFeeInr;
+  const legacyMaxDaily = src.maxDailyRides !== undefined ? src.maxDailyRides : src.maxActiveRidesPerDriver;
+  const legacyCooldownHrs = src.cooldownHours !== undefined
+    ? src.cooldownHours
+    : (src.cooldownMinutes !== undefined ? Math.max(1, Math.round(Number(src.cooldownMinutes) / 60)) : undefined);
+  return {
+    maxDailyRides: Math.min(10, Math.max(1, parseInt(legacyMaxDaily, 10) || DEFAULT_CARPOOL_CONFIG.maxDailyRides)),
+    maxRatePerKm: Math.min(15, Math.max(2, Number(src.maxRatePerKm) || DEFAULT_CARPOOL_CONFIG.maxRatePerKm)),
+    matchFeeEnabled: typeof src.matchFeeEnabled === 'boolean' ? src.matchFeeEnabled : DEFAULT_CARPOOL_CONFIG.matchFeeEnabled,
+    matchFee: Math.min(200, Math.max(0, Math.round(Number(legacyFee !== undefined ? legacyFee : DEFAULT_CARPOOL_CONFIG.matchFee) || 0))),
+    penaltyEnabled: typeof src.penaltyEnabled === 'boolean' ? src.penaltyEnabled : DEFAULT_CARPOOL_CONFIG.penaltyEnabled,
+    cooldownHours: Math.min(168, Math.max(1, parseInt(legacyCooldownHrs, 10) || DEFAULT_CARPOOL_CONFIG.cooldownHours)),
+    penaltyPoints: Math.min(50, Math.max(5, parseInt(src.penaltyPoints, 10) || DEFAULT_CARPOOL_CONFIG.penaltyPoints))
+  };
+}
+
+function computeRideExpiresAt(dateStr, timeStr, createdAtVal) {
+  const cleanDate = String(dateStr || '').trim();
+  const cleanTime = String(timeStr || '23:59').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    const safeTime = /^\d{2}:\d{2}$/.test(cleanTime) ? cleanTime : '23:59';
+    // Treat schedule inputs as IST (+05:30) with a 1-hour grace window after departure
+    const depMs = Date.parse(`${cleanDate}T${safeTime}:00+05:30`);
+    if (Number.isFinite(depMs)) {
+      return new Date(depMs + 60 * 60 * 1000).toISOString();
+    }
+  }
+  const baseMs = typeof createdAtVal === 'number'
+    ? createdAtVal
+    : (Date.parse(createdAtVal || '') || Date.now());
+  return new Date(baseMs + 24 * 60 * 60 * 1000).toISOString();
+}
+
+function getRideExpiryMs(ride) {
+  if (!ride) return 0;
+  const iso = ride.expiresAt || computeRideExpiresAt(ride.date, ride.time, ride.createdAt);
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function pruneExpiredCarpoolRides(store) {
+  const now = Date.now();
+  const expiredRideIds = new Set();
+  const nextRides = [];
+  for (const r of store.rides) {
+    const expMs = getRideExpiryMs(r);
+    if (!r.expiresAt && expMs > 0) {
+      r.expiresAt = new Date(expMs).toISOString();
+    }
+    if (expMs > 0 && expMs <= now) {
+      expiredRideIds.add(r.id);
+    } else {
+      nextRides.push(r);
+    }
+  }
+  if (expiredRideIds.size === 0) return false;
+  store.rides = nextRides;
+  store.requests = store.requests.filter(rq => !expiredRideIds.has(rq.rideId));
+  return true;
+}
+
+function getOrInitDriverProfile(store, phone, name) {
+  const key = normalizeCarpoolPhone(phone);
+  if (!key) return null;
+  if (!store.drivers[key]) {
+    store.drivers[key] = {
+      phone: key,
+      name: String(name || 'Car Owner').trim().slice(0, 60),
+      reliabilityScore: 100,
+      confirmedCancels: 0,
+      completedTrips: 0,
+      cooldownUntil: null,
+      lastCancelAt: null,
+      lastCancelRoute: ''
+    };
+  } else if (name && !store.drivers[key].name) {
+    store.drivers[key].name = String(name).trim().slice(0, 60);
+  }
+  return store.drivers[key];
+}
+
+function applyDriverCancelPenalty(store, phone, name, routeLabel) {
+  const cfg = store.config;
+  if (!cfg.penaltyEnabled) return null;
+  const profile = getOrInitDriverProfile(store, phone, name);
+  if (!profile) return null;
+
+  const now = Date.now();
+  const penalty = cfg.penaltyPoints || 20;
+  const cooldownMs = (cfg.cooldownHours || 24) * 60 * 60 * 1000;
+
+  profile.confirmedCancels = (profile.confirmedCancels || 0) + 1;
+  profile.reliabilityScore = Math.max(0, (typeof profile.reliabilityScore === 'number' ? profile.reliabilityScore : 100) - penalty);
+  profile.cooldownUntil = new Date(now + cooldownMs).toISOString();
+  profile.lastCancelAt = new Date(now).toISOString();
+  profile.lastCancelRoute = String(routeLabel || '').slice(0, 120);
+  return profile;
+}
+
+function getActiveCooldownRemainingMs(profile) {
+  if (!profile || !profile.cooldownUntil) return 0;
+  const untilMs = new Date(profile.cooldownUntil).getTime();
+  if (!Number.isFinite(untilMs)) return 0;
+  return Math.max(0, untilMs - Date.now());
+}
+
+function maskRequestForClient(rq, viewerRole) {
+  const out = { ...rq };
+  const needsPayment = out.status === 'approved' && (Number(out.matchFeeDue) || 0) > 0 && out.matchFeeStatus !== 'paid' && !out.feePaid;
+  if (needsPayment && viewerRole !== 'admin') {
+    out.contactLocked = true;
+    out.driverPhone = '';
+    out.pin = 'LOCKED';
+  } else {
+    out.contactLocked = false;
+  }
+  return out;
+}
 
 function isWorkerAdmin(request, env) {
   const authHeader = request.headers.get('Authorization') || '';
@@ -1262,26 +1392,41 @@ function isWorkerAdmin(request, env) {
   return adminKey.length >= 32;
 }
 
+function emptyCarpoolStore() {
+  return {
+    config: { ...DEFAULT_CARPOOL_CONFIG },
+    rides: [],
+    requests: [],
+    drivers: {},
+    cooldowns: {}
+  };
+}
+
 async function loadCarpoolStore(env) {
-  if (!env.DB) return JSON.parse(JSON.stringify(DEFAULT_CARPOOL_STORE));
+  if (!env.DB) return emptyCarpoolStore();
   try {
-    await env.DB.prepare(
-      `CREATE TABLE IF NOT EXISTS carpool_store (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`
-    ).run();
+    if (!carpoolTableInitialized) {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS carpool_store (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+      ).run();
+      carpoolTableInitialized = true;
+    }
     const row = await env.DB.prepare(`SELECT data FROM carpool_store WHERE id = 'main'`).first();
     if (row && row.data) {
       const parsed = JSON.parse(row.data);
       return {
-        config: { ...DEFAULT_CARPOOL_STORE.config, ...(parsed.config || {}) },
+        config: sanitizeCarpoolConfig(parsed.config),
         rides: Array.isArray(parsed.rides) ? parsed.rides : [],
         requests: Array.isArray(parsed.requests) ? parsed.requests : [],
-        cooldowns: parsed.cooldowns && typeof parsed.cooldowns === 'object' ? parsed.cooldowns : {}
+        drivers: parsed.drivers && typeof parsed.drivers === 'object' && !Array.isArray(parsed.drivers) ? parsed.drivers : {},
+        cooldowns: parsed.cooldowns && typeof parsed.cooldowns === 'object' && !Array.isArray(parsed.cooldowns) ? parsed.cooldowns : {}
       };
     }
   } catch (e) {
+    carpoolTableInitialized = false;
     console.warn('[D1 Carpool Load]:', e.message);
   }
-  return JSON.parse(JSON.stringify(DEFAULT_CARPOOL_STORE));
+  return emptyCarpoolStore();
 }
 
 async function saveCarpoolStore(env, store) {
@@ -1299,7 +1444,7 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
   const store = await loadCarpoolStore(env);
 
   if (path === '/api/carpool/config' && method === 'GET') {
-    return jsonResponse({ ok: true, config: store.config }, 200, corsHeaders);
+    return jsonResponse(store.config, 200, corsHeaders);
   }
 
   if (path === '/api/carpool/config' && method === 'POST') {
@@ -1307,16 +1452,54 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
       return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
     }
     const body = await request.json().catch(() => ({}));
-    store.config = { ...store.config, ...body };
+    store.config = sanitizeCarpoolConfig({ ...store.config, ...(body && typeof body === 'object' ? body : {}) });
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, config: store.config }, 200, corsHeaders);
+    return jsonResponse(store.config, 200, corsHeaders);
   }
 
   if (path === '/api/carpool/data' && method === 'GET') {
-    const role = url.searchParams.get('role') || 'passenger';
-    const isAdmin = role === 'admin' && isWorkerAdmin(request, env);
-    const rides = store.rides.map(r => isAdmin ? r : { ...r, driverPhone: undefined, pin: undefined });
-    return jsonResponse({ ok: true, config: store.config, rides, requests: store.requests }, 200, corsHeaders);
+    if (pruneExpiredCarpoolRides(store)) {
+      await saveCarpoolStore(env, store);
+    }
+    const wantsAdmin = url.searchParams.get('role') === 'admin';
+    const isAdmin = isWorkerAdmin(request, env);
+    if (wantsAdmin && !isAdmin) {
+      return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
+    }
+    const viewerPhone = normalizeCarpoolPhone(url.searchParams.get('viewerPhone') || request.headers.get('X-Carpool-Phone') || '');
+    const rides = store.rides.map(r => {
+      const driverKey = normalizeCarpoolPhone(r.driverPhone);
+      const prof = driverKey ? store.drivers[driverKey] : null;
+      const isOwner = Boolean(viewerPhone && driverKey && viewerPhone === driverKey);
+      const expiresAt = r.expiresAt || computeRideExpiresAt(r.date, r.time, r.createdAt);
+      const base = {
+        ...r,
+        seatsLeft: r.seatsLeft !== undefined ? Math.max(0, parseInt(r.seatsLeft, 10) || 0) : Math.max(0, parseInt(r.totalSeats, 10) || 0),
+        expiresAt,
+        isOwner,
+        driverReliabilityScore: prof && typeof prof.reliabilityScore === 'number' ? prof.reliabilityScore : (typeof r.driverReliabilityScore === 'number' ? r.driverReliabilityScore : 100),
+        driverConfirmedCancels: prof ? (prof.confirmedCancels || 0) : 0
+      };
+      if (!isAdmin && !isOwner) {
+        base.driverPhone = '';
+      }
+      return base;
+    });
+    const visibleRequests = isAdmin
+      ? store.requests
+      : (viewerPhone
+          ? store.requests.filter(rq =>
+              normalizeCarpoolPhone(rq.passengerPhone) === viewerPhone ||
+              normalizeCarpoolPhone(rq.driverPhone) === viewerPhone
+            )
+          : []);
+    const requests = visibleRequests.map(rq => maskRequestForClient(rq, isAdmin ? 'admin' : 'user'));
+    return jsonResponse({
+      rides,
+      requests,
+      drivers: isAdmin ? store.drivers : {},
+      config: store.config
+    }, 200, corsHeaders);
   }
 
   const clearCooldownMatch = path.match(/^\/api\/carpool\/drivers\/([^/]+)\/clear-cooldown$/);
@@ -1324,23 +1507,111 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
     if (!isWorkerAdmin(request, env)) {
       return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
     }
-    const phone = decodeURIComponent(clearCooldownMatch[1]);
+    const phone = normalizeCarpoolPhone(decodeURIComponent(clearCooldownMatch[1]));
+    if (!phone) {
+      return jsonResponse({ error: 'Driver record not found' }, 404, corsHeaders);
+    }
     delete store.cooldowns[phone];
+    if (store.drivers[phone]) {
+      const body = await request.json().catch(() => ({}));
+      store.drivers[phone].cooldownUntil = null;
+      if (body && body.resetScore) {
+        store.drivers[phone].reliabilityScore = 100;
+        store.drivers[phone].confirmedCancels = 0;
+      }
+    }
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, phone }, 200, corsHeaders);
+    return jsonResponse({ ok: true, driver: store.drivers[phone] || null, phone }, 200, corsHeaders);
   }
 
   if (path === '/api/carpool/rides' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
+    if (!body.from || !body.to || !body.driverName || !body.driverPhone) {
+      return jsonResponse({ error: 'Missing required ride fields' }, 400, corsHeaders);
+    }
+    pruneExpiredCarpoolRides(store);
+    const driverKey = normalizeCarpoolPhone(body.driverPhone);
+    const driverProfile = getOrInitDriverProfile(store, body.driverPhone, body.driverName);
+
+    const createdAt = new Date().toISOString();
+    const expiresAt = computeRideExpiresAt(body.date, body.time, createdAt);
+    if (Date.parse(expiresAt) <= Date.now()) {
+      return jsonResponse({ error: 'Departure date and time have already passed.' }, 400, corsHeaders);
+    }
+
+    if (store.config.penaltyEnabled && driverProfile) {
+      const remainingMs = getActiveCooldownRemainingMs(driverProfile);
+      if (remainingMs > 0) {
+        const hrsLeft = Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)));
+        return jsonResponse({
+          error: `Posting cooldown active (${hrsLeft}h left) due to a recent confirmed ride cancellation. This protects festival & family commuters.`,
+          code: 'DRIVER_COOLDOWN',
+          cooldownUntil: driverProfile.cooldownUntil,
+          hoursLeft: hrsLeft,
+          reliabilityScore: driverProfile.reliabilityScore
+        }, 403, corsHeaders);
+      }
+    }
+
+    const dateStr = String(body.date || '').slice(0, 20);
+    const todayCount = store.rides.filter(r =>
+      normalizeCarpoolPhone(r.driverPhone) === driverKey && r.date === dateStr && r.status !== 'cancelled'
+    ).length;
+    if (todayCount >= store.config.maxDailyRides) {
+      return jsonResponse({
+        error: `Daily limit reached: max ${store.config.maxDailyRides} carpool rides/day allowed per car owner.`
+      }, 400, corsHeaders);
+    }
+
+    const distanceKm = Math.max(1, Math.min(2500, Math.round(Number(body.distanceKm) || 20)));
+    const distanceSource = ['supermaps_backbone', 'supermaps_estimate', 'manual'].includes(body.distanceSource)
+      ? body.distanceSource
+      : 'manual';
+    const pricePerSeat = Math.max(10, Math.round(Number(body.pricePerSeat) || 50));
+    const maxAllowed = Math.max(30, Math.round(distanceKm * store.config.maxRatePerKm));
+    if (pricePerSeat > maxAllowed) {
+      return jsonResponse({
+        error: `Fuel share exceeds cap. Max ₹${maxAllowed}/seat for ${distanceKm} km (₹${store.config.maxRatePerKm}/km).`
+      }, 400, corsHeaders);
+    }
+
+    const totalSeats = Math.min(6, Math.max(1, parseInt(body.totalSeats, 10) || 3));
+    const rawSeatsLeft = body.seatsLeft !== undefined ? parseInt(body.seatsLeft, 10) : totalSeats;
+    const seatsLeft = Math.min(totalSeats, Math.max(1, Number.isFinite(rawSeatsLeft) ? rawSeatsLeft : totalSeats));
+
     const ride = {
-      id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-      ...body,
-      status: body.status || 'active',
-      createdAt: Date.now()
+      id: body.id || ('cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+      from: String(body.from).trim().slice(0, 120),
+      to: String(body.to).trim().slice(0, 120),
+      fromLat: Number.isFinite(Number(body.fromLat)) ? Number(body.fromLat) : null,
+      fromLng: Number.isFinite(Number(body.fromLng)) ? Number(body.fromLng) : null,
+      toLat: Number.isFinite(Number(body.toLat)) ? Number(body.toLat) : null,
+      toLng: Number.isFinite(Number(body.toLng)) ? Number(body.toLng) : null,
+      distanceKm,
+      distanceSource,
+      date: dateStr,
+      time: String(body.time || '').slice(0, 15),
+      carModel: String(body.carModel || 'Private Car').trim().slice(0, 60),
+      carPlate: String(body.carPlate || '').trim().toUpperCase().slice(0, 24),
+      totalSeats,
+      seatsLeft,
+      pricePerSeat,
+      womenOnly: Boolean(body.womenOnly),
+      ac: body.ac !== false,
+      idVerified: Boolean(body.idVerified),
+      driverName: String(body.driverName).trim().slice(0, 60),
+      driverPhone: String(body.driverPhone).trim().slice(0, 20),
+      driverReliabilityScore: driverProfile ? driverProfile.reliabilityScore : 100,
+      driverConfirmedCancels: driverProfile ? (driverProfile.confirmedCancels || 0) : 0,
+      note: String(body.note || '').trim().slice(0, 240),
+      status: 'active',
+      createdAt,
+      expiresAt,
+      isOwner: true
     };
     store.rides.unshift(ride);
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, ride }, 201, corsHeaders);
+    return jsonResponse(ride, 201, corsHeaders);
   }
 
   const rideMatch = path.match(/^\/api\/carpool\/rides\/([^/]+)$/);
@@ -1348,18 +1619,63 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
     const rideId = decodeURIComponent(rideMatch[1]);
     const idx = store.rides.findIndex(r => r.id === rideId);
     if (idx === -1) return jsonResponse({ error: 'Ride not found' }, 404, corsHeaders);
+    const ride = store.rides[idx];
 
     if (method === 'PATCH') {
       const body = await request.json().catch(() => ({}));
-      store.rides[idx] = { ...store.rides[idx], ...body, updatedAt: Date.now() };
+      let penaltyApplied = null;
+
+      if (body.status && ['active', 'completed', 'cancelled'].includes(body.status)) {
+        const prevStatus = ride.status;
+        ride.status = body.status;
+
+        if (ride.status === 'cancelled' && prevStatus !== 'cancelled') {
+          const affected = store.requests.filter(rq => rq.rideId === ride.id && (rq.status === 'approved' || rq.status === 'pending'));
+          const hadApprovedPassengers = affected.some(rq => rq.status === 'approved');
+
+          affected.forEach(rq => {
+            rq.status = 'cancelled_by_driver';
+            if ((rq.matchFeeStatus === 'paid' || rq.feePaid) && (Number(rq.matchFeePaid) || 0) > 0) {
+              rq.matchFeeStatus = 'paid_non_refundable';
+              rq.refundAmount = 0;
+              rq.refundNote = 'Contact-unlock fee is non-refundable once driver phone & PIN are revealed. Car owner penalized with cooldown.';
+            } else if (rq.matchFeeStatus === 'awaiting_payment' || rq.matchFeeStatus === 'pending_approval') {
+              rq.matchFeeStatus = 'waived';
+              rq.refundNote = 'Car owner cancelled before payment — ₹0 charged.';
+            }
+          });
+
+          if (hadApprovedPassengers && store.config.penaltyEnabled) {
+            penaltyApplied = applyDriverCancelPenalty(
+              store,
+              ride.driverPhone,
+              ride.driverName,
+              `${ride.from} → ${ride.to}`
+            );
+          }
+        } else if (ride.status === 'completed' && prevStatus !== 'completed') {
+          const prof = getOrInitDriverProfile(store, ride.driverPhone, ride.driverName);
+          if (prof) {
+            prof.completedTrips = (prof.completedTrips || 0) + 1;
+            prof.reliabilityScore = Math.min(100, (prof.reliabilityScore || 100) + 5);
+          }
+        }
+      }
+
+      if (typeof body.seatsLeft === 'number') {
+        ride.seatsLeft = Math.max(0, Math.min(ride.totalSeats, body.seatsLeft));
+      }
+      ride.updatedAt = new Date().toISOString();
       await saveCarpoolStore(env, store);
-      return jsonResponse({ ok: true, ride: store.rides[idx] }, 200, corsHeaders);
+      return jsonResponse({ ride, penaltyApplied }, 200, corsHeaders);
     }
+
     if (method === 'DELETE') {
       if (!isWorkerAdmin(request, env)) {
         return jsonResponse({ error: 'Admin authentication required' }, 403, corsHeaders);
       }
       store.rides.splice(idx, 1);
+      store.requests = store.requests.filter(rq => rq.rideId !== rideId);
       await saveCarpoolStore(env, store);
       return jsonResponse({ ok: true, deleted: rideId }, 200, corsHeaders);
     }
@@ -1367,16 +1683,60 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
 
   if (path === '/api/carpool/requests' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const reqItem = {
-      id: 'cpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-      ...body,
-      status: body.status || 'pending',
+    if (!body.rideId || !body.passengerName || !body.passengerPhone) {
+      return jsonResponse({ error: 'Missing required request fields' }, 400, corsHeaders);
+    }
+    if (pruneExpiredCarpoolRides(store)) {
+      await saveCarpoolStore(env, store);
+    }
+    const ride = store.rides.find(r => r.id === body.rideId && r.status === 'active');
+    if (!ride) return jsonResponse({ error: 'Active ride not found or has expired.' }, 404, corsHeaders);
+    if (getRideExpiryMs(ride) <= Date.now()) {
+      return jsonResponse({ error: 'This ride has expired.' }, 400, corsHeaders);
+    }
+    const passengerKey = normalizeCarpoolPhone(body.passengerPhone);
+    const driverKey = normalizeCarpoolPhone(ride.driverPhone);
+    if (passengerKey && driverKey && passengerKey === driverKey) {
+      return jsonResponse({ error: 'You cannot request a seat on your own ride.' }, 400, corsHeaders);
+    }
+    const seats = Math.max(1, parseInt(body.seats, 10) || 1);
+    const openSeats = ride.seatsLeft !== undefined ? (parseInt(ride.seatsLeft, 10) || 0) : (parseInt(ride.totalSeats, 10) || 0);
+    if (seats > openSeats) return jsonResponse({ error: 'Not enough seats left' }, 400, corsHeaders);
+
+    const feePerSeat = store.config.matchFeeEnabled ? (Number(store.config.matchFee) || 0) : 0;
+    const matchFeeDue = feePerSeat > 0 ? seats * feePerSeat : 0;
+
+    const rq = {
+      id: body.id || ('cpr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+      rideId: ride.id,
+      route: ride.from + ' → ' + ride.to,
+      date: ride.date,
+      time: ride.time,
+      driverName: ride.driverName,
+      driverPhone: ride.driverPhone,
+      carModel: ride.carModel,
+      carPlate: ride.carPlate,
+      pricePerSeat: ride.pricePerSeat,
+      passengerName: String(body.passengerName).trim().slice(0, 60),
+      passengerPhone: String(body.passengerPhone).trim().slice(0, 20),
+      seats,
+      totalShare: seats * ride.pricePerSeat,
+      matchFeePerSeat: feePerSeat,
+      matchFeeDue,
+      matchFeePaid: 0,
+      matchFeeStatus: matchFeeDue > 0 ? 'pending_approval' : 'free',
       feePaid: false,
-      createdAt: Date.now()
+      paymentId: '',
+      refundAmount: 0,
+      refundNote: '',
+      pickupNote: String(body.pickupNote || '').trim().slice(0, 160),
+      pin: String(Math.floor(1000 + Math.random() * 9000)),
+      status: 'pending',
+      createdAt: new Date().toISOString()
     };
-    store.requests.unshift(reqItem);
+    store.requests.unshift(rq);
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, request: reqItem }, 201, corsHeaders);
+    return jsonResponse(maskRequestForClient(rq, 'user'), 201, corsHeaders);
   }
 
   const reqPayMatch = path.match(/^\/api\/carpool\/requests\/([^/]+)\/pay-match-fee$/);
@@ -1384,15 +1744,26 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
     const reqId = decodeURIComponent(reqPayMatch[1]);
     const reqItem = store.requests.find(r => r.id === reqId);
     if (!reqItem) return jsonResponse({ error: 'Request not found' }, 404, corsHeaders);
+    if (reqItem.status !== 'approved') {
+      return jsonResponse({ error: 'Match fee can only be paid after the car owner approves your seat.' }, 400, corsHeaders);
+    }
+    if (reqItem.matchFeeStatus === 'paid' || reqItem.feePaid) {
+      return jsonResponse({ ok: true, request: maskRequestForClient(reqItem, 'user') }, 200, corsHeaders);
+    }
 
     const body = await request.json().catch(() => ({}));
     const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim();
-    if (keySecret) {
-      const orderId = String(body.razorpay_order_id || '').trim();
-      const paymentId = String(body.razorpay_payment_id || '').trim();
-      const signature = String(body.razorpay_signature || '').trim();
-      if (!orderId || !paymentId || !signature) {
-        return jsonResponse({ error: 'Missing Razorpay payment signature.' }, 400, corsHeaders);
+    const orderId = String(body.razorpay_order_id || '').trim();
+    const paymentId = String(body.razorpay_payment_id || '').trim();
+    const signature = String(body.razorpay_signature || '').trim();
+    const feeToRecord = Math.max(0, Number(reqItem.matchFeeDue) || 0);
+
+    if (feeToRecord > 0) {
+      if (!keySecret) {
+        return jsonResponse({ error: 'Online payment verification is not configured on the server.' }, 503, corsHeaders);
+      }
+      if (!orderId || !paymentId || !signature || signature.length > 256) {
+        return jsonResponse({ error: 'Verified Razorpay payment signature is required.' }, 400, corsHeaders);
       }
       const expected = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
       if (expected !== signature) {
@@ -1400,24 +1771,82 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
       }
     }
 
-    reqItem.feePaid = true;
-    reqItem.paymentId = body.razorpay_payment_id || reqItem.paymentId || ('pay_' + Date.now());
-    reqItem.updatedAt = Date.now();
+    reqItem.feePaid = feeToRecord > 0;
+    reqItem.matchFeePaid = feeToRecord;
+    reqItem.matchFeeStatus = feeToRecord > 0 ? 'paid' : 'free';
+    reqItem.paymentId = paymentId || '';
+    reqItem.paidAt = new Date().toISOString();
+    reqItem.refundNote = '';
+    reqItem.updatedAt = new Date().toISOString();
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, request: reqItem }, 200, corsHeaders);
+    return jsonResponse({ ok: true, request: maskRequestForClient(reqItem, 'user') }, 200, corsHeaders);
   }
 
   const reqMatch = path.match(/^\/api\/carpool\/requests\/([^/]+)$/);
   if (reqMatch && method === 'PATCH') {
     const reqId = decodeURIComponent(reqMatch[1]);
-    const idx = store.requests.findIndex(r => r.id === reqId);
-    if (idx === -1) return jsonResponse({ error: 'Request not found' }, 404, corsHeaders);
+    const rq = store.requests.find(r => r.id === reqId);
+    if (!rq) return jsonResponse({ error: 'Request not found' }, 404, corsHeaders);
     const body = await request.json().catch(() => ({}));
-    store.requests[idx] = { ...store.requests[idx], ...body, updatedAt: Date.now() };
+    const nextStatus = body.status;
+    if (!['pending', 'approved', 'declined', 'cancelled'].includes(nextStatus)) {
+      return jsonResponse({ error: 'Invalid status' }, 400, corsHeaders);
+    }
+    const ride = store.rides.find(r => r.id === rq.rideId);
+    const prevStatus = rq.status;
+    let penaltyApplied = null;
+
+    if (nextStatus === 'approved' && prevStatus !== 'approved') {
+      const openSeats = ride ? (ride.seatsLeft !== undefined ? (parseInt(ride.seatsLeft, 10) || 0) : (parseInt(ride.totalSeats, 10) || 0)) : 0;
+      if (!ride || openSeats < rq.seats) {
+        return jsonResponse({ error: 'Not enough seats available' }, 400, corsHeaders);
+      }
+      ride.seatsLeft = Math.max(0, openSeats - rq.seats);
+      const liveFeePerSeat = store.config.matchFeeEnabled ? (Number(store.config.matchFee) || 0) : 0;
+      rq.matchFeePerSeat = liveFeePerSeat;
+      rq.matchFeeDue = liveFeePerSeat > 0 ? rq.seats * liveFeePerSeat : 0;
+      rq.matchFeeStatus = rq.matchFeeDue > 0 ? 'awaiting_payment' : 'free';
+    } else if (nextStatus === 'declined' && prevStatus !== 'declined') {
+      if (prevStatus === 'approved' && ride) {
+        const curLeft = ride.seatsLeft !== undefined ? (parseInt(ride.seatsLeft, 10) || 0) : 0;
+        ride.seatsLeft = Math.min(ride.totalSeats || curLeft + rq.seats, curLeft + rq.seats);
+        if (store.config.penaltyEnabled) {
+          penaltyApplied = applyDriverCancelPenalty(store, rq.driverPhone, rq.driverName, rq.route);
+        }
+      }
+      if ((rq.matchFeeStatus === 'paid' || rq.feePaid) && (Number(rq.matchFeePaid) || 0) > 0) {
+        rq.matchFeeStatus = 'paid_non_refundable';
+        rq.refundAmount = 0;
+        rq.refundNote = 'Contact-unlock fee is non-refundable once driver phone & PIN are revealed.';
+      } else {
+        rq.matchFeeStatus = 'waived';
+      }
+    } else if (nextStatus === 'cancelled' && prevStatus !== 'cancelled') {
+      if (prevStatus === 'approved' && ride) {
+        const curLeft = ride.seatsLeft !== undefined ? (parseInt(ride.seatsLeft, 10) || 0) : 0;
+        ride.seatsLeft = Math.min(ride.totalSeats || curLeft + rq.seats, curLeft + rq.seats);
+      }
+      if ((rq.matchFeeStatus === 'paid' || rq.feePaid) && (Number(rq.matchFeePaid) || 0) > 0) {
+        rq.matchFeeStatus = 'paid_non_refundable';
+        rq.refundAmount = 0;
+        rq.refundNote = 'Contact-unlock fee is non-refundable once driver phone & PIN are revealed.';
+      } else {
+        rq.matchFeeStatus = 'waived';
+        rq.refundNote = 'Cancelled before payment — ₹0 charged.';
+      }
+    }
+
+    rq.status = nextStatus;
+    rq.updatedAt = new Date().toISOString();
     await saveCarpoolStore(env, store);
-    return jsonResponse({ ok: true, request: store.requests[idx] }, 200, corsHeaders);
+    return jsonResponse({
+      request: maskRequestForClient(rq, 'user'),
+      ride: ride || null,
+      penaltyApplied
+    }, 200, corsHeaders);
   }
 
   return jsonResponse({ error: 'Carpool endpoint not found' }, 404, corsHeaders);
 }
+
 
