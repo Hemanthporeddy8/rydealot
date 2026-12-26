@@ -347,10 +347,64 @@ function searchSelfHostedTowns(places, rawQuery, limit, biasLat, biasLon) {
       score -= Math.min(25, (dx * dx + dy * dy) * 20);
     }
     hits.push({ p, score });
-    if (hits.length >= 400) break;
   }
   hits.sort((a, b) => b.score - a.score);
   return hits.slice(0, limit).map((h) => h.p);
+}
+
+let _srvCityAnchors = null;
+let _srvTownAnchors = null;
+let _srvAnchorsRef = null;
+
+function getServerNearestAnchorLabel(places, lat, lng, excludeName) {
+  if (!Array.isArray(places) || !places.length) return '';
+  if (_srvAnchorsRef !== places || !_srvCityAnchors) {
+    _srvCityAnchors = [];
+    _srvTownAnchors = [];
+    for (let i = 0; i < places.length; i++) {
+      const p = places[i];
+      const tl = (p.t || '').toLowerCase();
+      if (tl === 'city') _srvCityAnchors.push(p);
+      else if (tl === 'town') _srvTownAnchors.push(p);
+    }
+    _srvAnchorsRef = places;
+  }
+  const excl = String(excludeName || '').toLowerCase().trim();
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  let bestCity = null;
+  let bestCitySq = Infinity;
+  for (let i = 0; i < _srvCityAnchors.length; i++) {
+    const c = _srvCityAnchors[i];
+    if (c.n.toLowerCase() === excl) continue;
+    const dy = c.lat - lat;
+    const dx = (c.lng - lng) * cosLat;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestCitySq) { bestCitySq = dSq; bestCity = c; }
+  }
+  const cityKm = bestCity ? Math.round(haversineKm(lat, lng, bestCity.lat, bestCity.lng)) : Infinity;
+  let bestTown = null;
+  let bestTownSq = Infinity;
+  if (_srvTownAnchors.length && cityKm > 12) {
+    for (let i = 0; i < _srvTownAnchors.length; i++) {
+      const t = _srvTownAnchors[i];
+      if (t.n.toLowerCase() === excl) continue;
+      const dy = t.lat - lat;
+      const dx = (t.lng - lng) * cosLat;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestTownSq) { bestTownSq = dSq; bestTown = t; }
+    }
+  }
+  const townKm = bestTown ? Math.round(haversineKm(lat, lng, bestTown.lat, bestTown.lng)) : Infinity;
+  if (bestTown && bestCity && townKm < 25 && townKm + 5 < cityKm && bestTown.n.toLowerCase() !== bestCity.n.toLowerCase()) {
+    return `near ${bestTown.n}, ${bestCity.n} (${townKm} km)`;
+  }
+  if (bestCity && cityKm < 250) {
+    return cityKm <= 2 ? `in ${bestCity.n}` : `near ${bestCity.n} (${cityKm} km)`;
+  }
+  if (bestTown && townKm < 150) {
+    return townKm <= 2 ? `in ${bestTown.n}` : `near ${bestTown.n} (${townKm} km)`;
+  }
+  return '';
 }
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -412,21 +466,28 @@ app.get('/api/geo/search', async (req, res) => {
   if (q.length < 2) return res.json([]);
   const limit = Math.min(10, Math.max(1, parseInt(req.query.limit, 10) || 6));
   const places = await getSelfHostedIndiaTowns();
-  let biasLat = NaN;
-  let biasLon = NaN;
-  if (typeof req.query.viewbox === 'string' && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(req.query.viewbox)) {
+  let biasLat = Number(req.query.lat);
+  let biasLon = Number(req.query.lon);
+  if ((!Number.isFinite(biasLat) || !Number.isFinite(biasLon)) && typeof req.query.viewbox === 'string' && /^-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(req.query.viewbox)) {
     const [x1, y1, x2, y2] = req.query.viewbox.split(',').map(Number);
     biasLon = (x1 + x2) / 2;
     biasLat = (y1 + y2) / 2;
   }
   const matched = searchSelfHostedTowns(places, q, limit, biasLat, biasLon);
-  return res.json(matched.map((p) => ({
-    lat: String(p.lat),
-    lon: String(p.lng),
-    display_name: [p.n, p.a, 'India'].filter((v, i, a) => v && a.indexOf(v) === i).join(', '),
-    type: p.t || 'place',
-    class: 'place'
-  })));
+  return res.json(matched.map((p) => {
+    const hasArea = p.a && String(p.a).trim() && String(p.a).trim().toLowerCase() !== 'india';
+    const anchor = hasArea ? '' : getServerNearestAnchorLabel(places, p.lat, p.lng, p.n);
+    const displayName = anchor
+      ? `${p.n}, ${anchor}`
+      : [p.n, p.a, 'India'].filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
+    return {
+      lat: String(p.lat),
+      lon: String(p.lng),
+      display_name: displayName,
+      type: p.t || 'place',
+      class: 'place'
+    };
+  }));
 });
 
 app.get('/api/geo/photon', async (req, res) => {

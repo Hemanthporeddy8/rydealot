@@ -450,6 +450,15 @@
         self._lng = pos.lng;
         handler({ target: self });
       });
+    } else if (event === 'click') {
+      var el = this._marker.getElement && this._marker.getElement();
+      if (el) {
+        el.style.cursor = 'pointer';
+        el.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          handler({ target: self, originalEvent: ev, latlng: { lat: self._lat, lng: self._lng } });
+        });
+      }
     }
     return this;
   };

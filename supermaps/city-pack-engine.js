@@ -791,15 +791,110 @@
 
     // 1. Active downloaded city/grid packs (highest priority: street-level POIs)
     for (const pack of _loadedPlaces.values()) {
-      scanList(pack.places, pack.cityName, 15, 'citypack', 80);
+      scanList(pack.places, pack.cityName, 15, 'citypack', 0);
     }
-    // 2. All-India 210k towns/villages/stations/airports index
+    // 2. All-India 210k towns/villages/stations/airports index (score all matches before slicing so major cities aren't cut off)
     if (_townsIndex && Array.isArray(_townsIndex.places)) {
-      scanList(_townsIndex.places, 'India', 0, 'india-towns', 250);
+      scanList(_townsIndex.places, 'India', 0, 'india-towns', 0);
     }
 
     matches.sort((a, b) => b._score - a._score);
-    return matches.slice(0, limit);
+    const top = matches.slice(0, limit);
+    // Enrich generic "India" results with nearest real town/city so duplicate village names (e.g. Nagaram) are easy to tell apart
+    if (_townsIndex && Array.isArray(_townsIndex.places)) {
+      for (let i = 0; i < top.length; i++) {
+        const m = top[i];
+        const parts = String(m.display_name || '').split(',').map(s => s.trim()).filter(Boolean);
+        const rawName = parts[0] || '';
+        const hasSpecificArea = parts.length >= 2 && parts[1].toLowerCase() !== 'india';
+        if (!hasSpecificArea && m._source === 'india-towns') {
+          const anchor = getNearestAnchorLabel(m.lat, m.lon, rawName);
+          if (anchor) {
+            m.display_name = `${rawName}, ${anchor}`;
+            m._near = anchor;
+          }
+        }
+      }
+    }
+    return top;
+  }
+
+  let _cityAnchors = null;
+  let _townAnchors = null;
+  let _anchorsForIndex = null;
+
+  function ensureMajorAnchors() {
+    if (!_townsIndex || !Array.isArray(_townsIndex.places)) return;
+    if (_anchorsForIndex === _townsIndex && _cityAnchors) return;
+    _cityAnchors = [];
+    _townAnchors = [];
+    const places = _townsIndex.places;
+    for (let i = 0; i < places.length; i++) {
+      const p = places[i];
+      const tl = (p.t || '').toLowerCase();
+      if (tl === 'city') _cityAnchors.push(p);
+      else if (tl === 'town') _townAnchors.push(p);
+    }
+    _anchorsForIndex = _townsIndex;
+  }
+
+  function approxKm(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toRad = d => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function getNearestAnchorLabel(lat, lng, excludeName) {
+    ensureMajorAnchors();
+    if (!_cityAnchors || !_cityAnchors.length || !Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+    const excl = String(excludeName || '').toLowerCase().trim();
+    const cosLat = Math.cos((lat * Math.PI) / 180);
+
+    let bestCity = null;
+    let bestCitySq = Infinity;
+    for (let i = 0; i < _cityAnchors.length; i++) {
+      const c = _cityAnchors[i];
+      if (c.n.toLowerCase() === excl) continue;
+      const dy = c.lat - lat;
+      const dx = (c.lng - lng) * cosLat;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestCitySq) {
+        bestCitySq = dSq;
+        bestCity = c;
+      }
+    }
+    const cityKm = bestCity ? Math.round(approxKm(lat, lng, bestCity.lat, bestCity.lng)) : Infinity;
+
+    let bestTown = null;
+    let bestTownSq = Infinity;
+    if (_townAnchors && _townAnchors.length && cityKm > 12) {
+      for (let i = 0; i < _townAnchors.length; i++) {
+        const t = _townAnchors[i];
+        if (t.n.toLowerCase() === excl) continue;
+        const dy = t.lat - lat;
+        const dx = (t.lng - lng) * cosLat;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestTownSq) {
+          bestTownSq = dSq;
+          bestTown = t;
+        }
+      }
+    }
+    const townKm = bestTown ? Math.round(approxKm(lat, lng, bestTown.lat, bestTown.lng)) : Infinity;
+
+    if (bestTown && bestCity && townKm < 25 && townKm + 5 < cityKm && bestTown.n.toLowerCase() !== bestCity.n.toLowerCase()) {
+      return `near ${bestTown.n}, ${bestCity.n} (${townKm} km)`;
+    }
+    if (bestCity && cityKm < 250) {
+      return cityKm <= 2 ? `in ${bestCity.n}` : `near ${bestCity.n} (${cityKm} km)`;
+    }
+    if (bestTown && townKm < 150) {
+      return townKm <= 2 ? `in ${bestTown.n}` : `near ${bestTown.n} (${townKm} km)`;
+    }
+    return '';
   }
 
   function findNearestLocalPlace(lng, lat, maxDistDeg = 0.15) {
@@ -1055,6 +1150,7 @@
     ensureBackboneGraph,
     getLocalVectorTile,
     searchLocalCityPlaces,
+    getNearestAnchorLabel,
     reverseGeocodeLocalFirst,
     cacheReverseGeocode,
     computeRouteInWorker,
