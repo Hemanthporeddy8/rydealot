@@ -40,7 +40,7 @@ const CONFIG = {
 
 // --- PROGRAMMATIC AUTO-UPDATE & STALE CACHE EVAPORATOR ---
 // Ensures mobile phones & desktop browsers automatically discard old code with ZERO user friction.
-const SUPERMAPS_BUILD = 'v4.2';
+const SUPERMAPS_BUILD = 'v4.3';
 (async function runAutoUpdater() {
   try {
     const cachedBuild = localStorage.getItem('supermaps_build_version');

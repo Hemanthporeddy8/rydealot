@@ -1199,6 +1199,58 @@
     });
   }
 
+  function approxMetersBetween(a, b) {
+    if (!a || !b) return 0;
+    const R = 6371000;
+    const toRad = d => (d * Math.PI) / 180;
+    const dLat = toRad(b[1] - a[1]);
+    const dLng = toRad(b[0] - a[0]);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+
+  function stitchRouteSegments(segments, startCoord, destCoord) {
+    const coords = [];
+    const steps = [];
+    let totalDist = 0;
+    let totalDur = 0;
+
+    for (let s = 0; s < segments.length; s++) {
+      const seg = segments[s];
+      if (!seg || !seg.geometry || !Array.isArray(seg.geometry.coordinates)) continue;
+      totalDist += Number(seg.distance || 0);
+      totalDur += Number(seg.duration || 0);
+      const segCoords = seg.geometry.coordinates;
+      for (let i = 0; i < segCoords.length; i++) {
+        if (coords.length > 0 && i === 0 && approxMetersBetween(coords[coords.length - 1], segCoords[0]) < 10) {
+          continue;
+        }
+        coords.push(segCoords[i]);
+      }
+      const segSteps = seg.legs && seg.legs[0] && Array.isArray(seg.legs[0].steps) ? seg.legs[0].steps : [];
+      for (let k = 0; k < segSteps.length; k++) {
+        const st = segSteps[k];
+        if (s < segments.length - 1 && st.maneuver && st.maneuver.type === 'arrive') continue;
+        if (s > 0 && k === 0 && st.maneuver && st.maneuver.type === 'depart') continue;
+        steps.push(st);
+      }
+    }
+
+    if (coords.length > 0) {
+      if (approxMetersBetween(startCoord, coords[0]) > 15) coords.unshift([startCoord[0], startCoord[1]]);
+      if (approxMetersBetween(coords[coords.length - 1], destCoord) > 15) coords.push([destCoord[0], destCoord[1]]);
+    }
+
+    const primary = segments.find(sg => sg && sg.summary && sg.summary !== 'City Road') || segments[0] || {};
+    return {
+      distance: Math.round(totalDist),
+      duration: Math.round(totalDur),
+      summary: primary.summary || 'City & Highway Route',
+      geometry: { type: 'LineString', coordinates: coords },
+      legs: [{ summary: primary.summary || 'City & Highway Route', distance: Math.round(totalDist), duration: Math.round(totalDur), steps }]
+    };
+  }
+
   async function computeRouteInWorker(startCoord, destCoord, profile) {
     if (!startCoord || !destCoord) {
       return { fallbackRequired: true, reason: 'invalid_coords' };
@@ -1218,12 +1270,63 @@
       if (localRes && !localRes.fallbackRequired) return localRes;
     }
 
-    // Cross-city / cross-grid or disconnected local road fallback: use India Highway Backbone
+    // Cross-city / cross-grid or disconnected local road fallback: use India Highway Backbone + First/Last-Mile local street stitch
     const manifest = await loadManifest();
     if (manifest && manifest.backbone) {
       const bbOk = await ensureBackboneGraph(manifest);
       if (bbOk) {
-        return await runSingleGraphRoute('india-backbone', startCoord, destCoord, profile);
+        const bbRes = await runSingleGraphRoute('india-backbone', startCoord, destCoord, profile);
+        if (!bbRes || bbRes.fallbackRequired || !bbRes.result || !bbRes.result.routes || !bbRes.result.routes[0]) {
+          return bbRes || { fallbackRequired: true, reason: 'no_local_path' };
+        }
+
+        const bbRoute = bbRes.result.routes[0];
+        const bbCoords = bbRoute.geometry && bbRoute.geometry.coordinates;
+        if (!Array.isArray(bbCoords) || bbCoords.length < 2) return bbRes;
+
+        const bbStart = bbCoords[0];
+        const bbEnd = bbCoords[bbCoords.length - 1];
+        let firstMileSeg = null;
+        let lastMileSeg = null;
+
+        if (approxMetersBetween(startCoord, bbStart) > 120) {
+          const sCity = findCityForCoord(startCoord[0], startCoord[1]);
+          if (sCity && (await downloadCityPack(sCity, startCoord))) {
+            if (pointInBbox(bbStart[0], bbStart[1], sCity.bbox)) {
+              const fmRes = await runSingleGraphRoute(sCity.id, startCoord, bbStart, profile);
+              if (fmRes && !fmRes.fallbackRequired && fmRes.result && fmRes.result.routes && fmRes.result.routes[0]) {
+                firstMileSeg = fmRes.result.routes[0];
+              }
+            }
+          }
+        }
+
+        if (approxMetersBetween(bbEnd, destCoord) > 120) {
+          const dCity = findCityForCoord(destCoord[0], destCoord[1]);
+          if (dCity && (await downloadCityPack(dCity, destCoord))) {
+            if (pointInBbox(bbEnd[0], bbEnd[1], dCity.bbox)) {
+              const lmRes = await runSingleGraphRoute(dCity.id, bbEnd, destCoord, profile);
+              if (lmRes && !lmRes.fallbackRequired && lmRes.result && lmRes.result.routes && lmRes.result.routes[0]) {
+                lastMileSeg = lmRes.result.routes[0];
+              }
+            }
+          }
+        }
+
+        const stitchedMain = stitchRouteSegments([firstMileSeg, bbRoute, lastMileSeg].filter(Boolean), startCoord, destCoord);
+        const outRoutes = [stitchedMain];
+        if (bbRes.result.routes[1]) {
+          outRoutes.push(stitchRouteSegments([firstMileSeg, bbRes.result.routes[1], lastMileSeg].filter(Boolean), startCoord, destCoord));
+        }
+
+        return {
+          ...bbRes,
+          result: {
+            ...bbRes.result,
+            source: (firstMileSeg || lastMileSeg) ? 'on-device-stitched-corridor' : bbRes.result.source,
+            routes: outRoutes
+          }
+        };
       }
     }
 
