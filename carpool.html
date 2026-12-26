@@ -2417,7 +2417,8 @@
         var stColor = rq.status === 'approved' ? 'badge-teal' : (rq.status === 'pending' ? 'badge-amber' : 'badge-rose');
         var needsUnlock = rq.status === 'approved' && (rq.contactLocked || (rq.matchFeeStatus === 'awaiting_payment' && (Number(rq.matchFeeDue) || 0) > 0));
         var isUnlocked = rq.status === 'approved' && !needsUnlock;
-        var waMsg = encodeURIComponent('I am sharing a Rydealot Carpool ride: ' + rq.route + ' on ' + (rq.date || '') + ' ' + (rq.time || '') + '. Car: ' + (rq.carModel || '') + ' (' + (rq.carPlate || '') + '), Driver: ' + (rq.driverName || '') + ' (' + (rq.driverPhone || '') + ').');
+        var trackUrl = window.location.origin + '/track.html?id=' + encodeURIComponent(rq.rideId) + '&type=carpool';
+        var waMsg = encodeURIComponent('I am sharing a Rydealot Carpool ride: ' + rq.route + ' on ' + (rq.date || '') + ' ' + (rq.time || '') + '. Car: ' + (rq.carModel || '') + ' (' + (rq.carPlate || '') + '), Driver: ' + (rq.driverName || '') + ' (' + (rq.driverPhone || '') + '). Track live: ' + trackUrl);
 
         var statusBody = '';
         if (needsUnlock) {
@@ -2439,6 +2440,7 @@
               : '') +
             '<div style="display:flex; gap:6px; flex-wrap:wrap;">' +
               '<a href="tel:' + escapeHtml(rq.driverPhone) + '" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center;">📞 Call Driver</a>' +
+              '<a href="track.html?id=' + encodeURIComponent(rq.rideId) + '&type=carpool" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center; color:#0369A1; border-color:#BAE6FD; background:#F0F9FF;">📍 Live Track</a>' +
               '<a href="https://wa.me/?text=' + waMsg + '" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center; color:#15803D; border-color:#86EFAC; background:#F0FDF4;">📲 Share Trip</a>' +
             '</div>' +
             '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA; font-size:11px;" onclick="requestPassengerCancel(\'' + escapeHtml(rq.id) + '\')">Cancel My Seat</button>';
@@ -2513,12 +2515,67 @@
           '<div style="font-size:11.5px; color:#475569; margin-top:2px;">📅 ' + escapeHtml(r.date) + ' ' + escapeHtml(r.time) + ' • ' + seatsOpen + '/' + r.totalSeats + ' seats open • ₹' + r.pricePerSeat + '/seat • 🛡️ ' + score + '%' + (expLabel ? (' • ⏳ ' + escapeHtml(expLabel)) : '') + '</div>' +
           reqHtml +
           (r.status === 'active'
-            ? '<button type="button" class="btn-secondary" style="margin-top:8px; width:100%; color:#B91C1C; border-color:#FECACA;" onclick="cancelPublishedRide(\'' + escapeHtml(r.id) + '\')">Cancel This Ride</button>'
+            ? '<div style="display:flex; gap:6px; margin-top:8px;">' +
+                '<button type="button" class="btn-secondary" style="flex:1; ' + (activeCarpoolWatchRideId === r.id ? 'background:#ECFDF5; color:#047857; border-color:#6EE7B7;' : 'color:#0369A1; border-color:#BAE6FD; background:#F0F9FF;') + '" onclick="toggleCarpoolLiveGps(\'' + escapeHtml(r.id) + '\')">' + (activeCarpoolWatchRideId === r.id ? '🟢 Sharing Live GPS (Tap to Stop)' : '📡 Share Live GPS') + '</button>' +
+                '<button type="button" class="btn-secondary" style="flex:1; color:#B91C1C; border-color:#FECACA;" onclick="cancelPublishedRide(\'' + escapeHtml(r.id) + '\')">Cancel Ride</button>' +
+              '</div>'
             : '') +
         '</div>';
       }).join('');
     }
   }
+
+  var activeCarpoolWatchId = null;
+  var activeCarpoolWatchRideId = null;
+  var lastCarpoolGpsSentAt = 0;
+
+  window.toggleCarpoolLiveGps = function(rideId) {
+    if (activeCarpoolWatchId !== null) {
+      var stoppedRideId = activeCarpoolWatchRideId;
+      try { navigator.geolocation.clearWatch(activeCarpoolWatchId); } catch (_) {}
+      activeCarpoolWatchId = null;
+      activeCarpoolWatchRideId = null;
+      fetch('/api/track/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId: stoppedRideId, ended: true })
+      }).catch(function() {});
+      renderMyCarpools();
+      showToast('⏹ Live GPS sharing stopped.');
+      if (stoppedRideId === rideId) return;
+    }
+
+    if (!navigator.geolocation) {
+      showToast('GPS is not supported on this browser.');
+      return;
+    }
+
+    var ride = carpoolRides.find(function(r) { return r.id === rideId; });
+    activeCarpoolWatchRideId = rideId;
+    lastCarpoolGpsSentAt = 0;
+    activeCarpoolWatchId = navigator.geolocation.watchPosition(function(pos) {
+      var now = Date.now();
+      if (now - lastCarpoolGpsSentAt < 4000) return;
+      lastCarpoolGpsSentAt = now;
+      fetch('/api/track/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingId: rideId,
+          riderId: ride && ride.driverPhone ? ride.driverPhone : 'carpool_owner',
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          heading: pos.coords.heading || 0,
+          speed: pos.coords.speed || 0
+        })
+      }).catch(function() {});
+    }, function() {
+      showToast('Please allow Location access to share live GPS.');
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
+
+    renderMyCarpools();
+    showToast('📡 Live GPS sharing started! Passengers can now track your ride.');
+  };
 
   var offerPhoneEl = document.getElementById('cp-offer-phone');
   if (offerPhoneEl) {
