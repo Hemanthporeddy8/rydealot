@@ -33,6 +33,7 @@
   let _townsIndex = null;            // { places, cityName } (all-India 210k towns/villages/stations)
   let _townsPromise = null;
   let _backbonePromise = null;
+  let _overviewPromise = null;
   const _workerReadyPromises = new Map(); // cityId -> { promise, resolve }
 
   // ── 1. INDEXEDDB HELPERS ────────────────────────────────────────────────
@@ -350,6 +351,30 @@
     throw lastErr || new Error('All pack mirrors failed');
   }
 
+  async function fetchPartedWithMirrors(partMirrorLists, validateFn, timeoutMs = 45000, prefix = './') {
+    if (!Array.isArray(partMirrorLists) || partMirrorLists.length === 0) {
+      throw new Error('No parted mirrors');
+    }
+    const partBuffers = [];
+    let totalLen = 0;
+    for (let i = 0; i < partMirrorLists.length; i++) {
+      const urls = resolveMirrorUrls(partMirrorLists[i], null, prefix);
+      if (urls.length === 0) throw new Error(`Missing mirrors for part ${i}`);
+      const partOut = await fetchWithMirrors(urls, null, timeoutMs);
+      partBuffers.push(new Uint8Array(partOut.data));
+      totalLen += partOut.data.byteLength;
+    }
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of partBuffers) {
+      combined.set(part, offset);
+      offset += part.byteLength;
+    }
+    const validated = validateFn ? await validateFn(combined.buffer) : combined.buffer;
+    if (!validated) throw new Error('Corrupt parted payload');
+    return { data: validated, url: 'parted' };
+  }
+
   async function validatePmtilesBuffer(buf) {
     if (!buf || buf.byteLength < 127) return null;
     const u8 = new Uint8Array(buf, 0, 8);
@@ -557,15 +582,23 @@
     return _loadedArchives.has(cityId) || _loadedRouteBufs.has(cityId);
   }
 
-  async function downloadCityPack(city) {
+  async function downloadCityPack(city, targetCoord = null) {
     if (!city || !city.id || _downloadingCity === city.id) return false;
     _downloadingCity = city.id;
     const prefix = window.location.pathname.includes('/supermaps') ? './' : '/supermaps/';
 
     try {
-      // Check if this exact version is already cached
+      // Pick matching subdivided visual shard (for oversized cities split into <24 MiB tiles)
+      let activeVisualShard = null;
+      if (Array.isArray(city.visualShards) && city.visualShards.length > 0) {
+        const [cx, cy] = Array.isArray(targetCoord) ? targetCoord : (city.center || [0, 0]);
+        activeVisualShard = city.visualShards.find(s => pointInBbox(cx, cy, s.bbox)) || city.visualShards[0];
+      }
+
+      // Check if this exact version is already cached (and covers the requested visual shard)
       const existing = await idbOp(openPacksDb(), 'meta', 'readonly', (s) => s.get(city.id)).catch(() => null);
-      if (existing && existing.version === city.version) {
+      const shardMatches = !activeVisualShard || (existing && existing.visualShardId === activeVisualShard.id);
+      if (existing && existing.version === city.version && shardMatches) {
         const ok = await hydrateCityFromStorage(existing);
         if (ok) {
           _activeCityId = city.id;
@@ -574,29 +607,36 @@
         }
       }
 
-      // Evict older version blobs if upgrading city version
-      if (existing && existing.version !== city.version) {
+      // Evict older version or previous visual shard blobs if upgrading
+      if (existing && (existing.version !== city.version || !shardMatches)) {
         await evictCity(existing);
       }
 
-      const pmMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.pmtiles, city.files && city.files.pmtiles, prefix);
+      const pmRawMirrors = activeVisualShard ? activeVisualShard.mirrors : (city.mirrors && city.mirrors.pmtiles);
+      const pmRawFallback = activeVisualShard ? null : (city.files && city.files.pmtiles);
+      const pmMirrors = resolveMirrorUrls(pmRawMirrors, pmRawFallback, prefix);
       const plMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.places, city.files && city.files.places, prefix);
       const rtMirrors = resolveMirrorUrls(city.mirrors && city.mirrors.route, city.files && city.files.route, prefix);
+      const rtParts = city.parts && Array.isArray(city.parts.route) && city.parts.route.length > 0 ? city.parts.route : null;
 
-      if (plMirrors.length === 0 || rtMirrors.length === 0) {
+      if (plMirrors.length === 0 || (rtMirrors.length === 0 && !rtParts)) {
         _downloadingCity = null;
         return false;
       }
 
       console.log(`[CityPack] Downloading ${city.name} v${city.version} (${pmMirrors.length > 0 ? 'full pack' : 'places+route grid pack'})...`);
       const tasks = [
-        pmMirrors.length > 0 ? fetchWithMirrors(pmMirrors, validatePmtilesBuffer, 20000) : Promise.resolve(null),
+        pmMirrors.length > 0 ? fetchWithMirrors(pmMirrors, validatePmtilesBuffer, 25000).catch(() => null) : Promise.resolve(null),
         fetchWithMirrors(plMirrors, validatePlacesBuffer, 20000),
-        fetchWithMirrors(rtMirrors, validateRouteBuffer, 45000)
+        rtParts
+          ? fetchPartedWithMirrors(rtParts, validateRouteBuffer, 45000, prefix).catch(() =>
+              rtMirrors.length > 0 ? fetchWithMirrors(rtMirrors, validateRouteBuffer, 45000) : Promise.reject(new Error('Route download failed'))
+            )
+          : fetchWithMirrors(rtMirrors, validateRouteBuffer, 45000)
       ];
       const [pmOut, plOut, rtOut] = await Promise.all(tasks);
 
-      const pmFilename = pmOut ? `${city.id}-v${city.version}.pmtiles` : null;
+      const pmFilename = pmOut ? `${city.id}${activeVisualShard ? '_' + activeVisualShard.id : ''}-v${city.version}.pmtiles` : null;
       const plFilename = `${city.id}-places-v${city.version}.json`;
       const rtFilename = `${city.id}-route-v${city.version}.bin`;
 
@@ -615,6 +655,7 @@
         bbox: city.bbox,
         center: city.center,
         maxZoom: city.maxZoom || 14,
+        visualShardId: activeVisualShard ? activeVisualShard.id : null,
         storageMode,
         filenames: [pmFilename, plFilename, rtFilename],
         lastUsedAt: Date.now()
@@ -696,9 +737,14 @@
           }
         }
         const mirrors = resolveMirrorUrls(bb.mirrors && bb.mirrors.route, bb.files && bb.files.route, prefix);
-        if (mirrors.length === 0) return false;
+        const bbParts = bb.parts && Array.isArray(bb.parts.route) && bb.parts.route.length > 0 ? bb.parts.route : null;
+        if (mirrors.length === 0 && !bbParts) return false;
         console.log('[CityPack] Downloading India Highway Backbone graph...');
-        const out = await fetchWithMirrors(mirrors, validateRouteBuffer, 60000);
+        const out = bbParts
+          ? await fetchPartedWithMirrors(bbParts, validateRouteBuffer, 60000, prefix).catch(() =>
+              mirrors.length > 0 ? fetchWithMirrors(mirrors, validateRouteBuffer, 60000) : Promise.reject(new Error('Backbone failed'))
+            )
+          : await fetchWithMirrors(mirrors, validateRouteBuffer, 60000);
         await writePackBlob(rtFilename, out.data);
         _loadedRouteBufs.set('india-backbone', out.data);
         notifyWorkerGraphLoaded('india-backbone', out.data);
@@ -714,16 +760,71 @@
     return _backbonePromise;
   }
 
+  // All-India Overview PMTiles loader (z0..z7 under 24 MiB on Cloudflare Pages)
+  async function ensureOverviewPack(manifest) {
+    if (_loadedArchives.has('india-overview')) return true;
+    if (_overviewPromise) return _overviewPromise;
+    _overviewPromise = (async () => {
+      try {
+        const m = manifest || (await loadManifest());
+        if (!m || !m.overview || typeof pmtiles === 'undefined') return false;
+        const ov = m.overview;
+        const prefix = window.location.pathname.includes('/supermaps') ? './' : '/supermaps/';
+        const ovName = `india-overview-v${ov.version || 1}.pmtiles`;
+        let buf = await readPackBuffer(ovName);
+        if (!buf) {
+          const mirrors = resolveMirrorUrls(ov.mirrors && ov.mirrors.pmtiles, ov.files && ov.files.pmtiles, prefix);
+          if (mirrors.length === 0) return false;
+          const out = await fetchWithMirrors(mirrors, validatePmtilesBuffer, 30000);
+          buf = out.data;
+          await writePackBlob(ovName, buf);
+        }
+        const fh = await getOpfsFileHandle(ovName);
+        const source = fh
+          ? {
+              getKey: () => `opfs://${ovName}`,
+              getBytes: async (offset, length) => {
+                const file = await fh.getFile();
+                return { data: await file.slice(offset, offset + length).arrayBuffer() };
+              }
+            }
+          : {
+              getKey: () => `idb://${ovName}`,
+              getBytes: async (offset, length) => ({ data: buf.slice(offset, offset + length) })
+            };
+        _loadedArchives.set('india-overview', {
+          archive: new pmtiles.PMTiles(source),
+          meta: { cityId: 'india-overview', bbox: ov.bbox || [68, 6, 98, 36], maxZoom: ov.maxZoom || 7 }
+        });
+        console.log('[CityPack] ✅ All-India overview tiles ready on-device');
+        return true;
+      } catch (e) {
+        return false;
+      } finally {
+        _overviewPromise = null;
+      }
+    })();
+    return _overviewPromise;
+  }
+
   // ── 5. LOCAL VECTOR TILE LOOKUP (ZERO-SERVER) ───────────────────────────
   async function getLocalVectorTile(z, x, y) {
     if (_loadedArchives.size === 0) return null;
     const [lng, lat] = tileCenterLngLat(z, x, y);
 
+    // Prefer detailed city/grid archives first, then fall back to all-India overview
+    const ordered = [];
+    let overviewItem = null;
     for (const [cityId, item] of _loadedArchives.entries()) {
+      if (cityId === 'india-overview') overviewItem = item;
+      else ordered.push(item);
+    }
+    if (overviewItem) ordered.push(overviewItem);
+
+    for (const item of ordered) {
       const meta = item.meta;
       if (z > (meta.maxZoom || 14)) continue;
-      // Check bounding box for z >= 6; for regional z0..z5 always fall through cleanly or check active
-      if (z >= 6 && !pointInBbox(lng, lat, meta.bbox)) continue;
+      if (z >= 6 && meta.cityId !== 'india-overview' && !pointInBbox(lng, lat, meta.bbox)) continue;
       try {
         const res = await item.archive.getZxy(z, x, y);
         if (res && res.data && res.data.byteLength > 0) {
@@ -1124,6 +1225,9 @@
     for (const m of cached) {
       await hydrateCityFromStorage(m);
     }
+    if (manifest && manifest.overview) {
+      ensureOverviewPack(manifest);
+    }
     if (manifest && manifest.townsIndex) {
       // Tiny ~2.98 MB all-India search index loads in background immediately
       ensureTownsIndex(manifest);
@@ -1138,8 +1242,10 @@
     if (!manifest) return false;
     const city = findCityForCoord(lng, lat);
     if (!city) return false;
-    if (_activeCityId === city.id && (_loadedArchives.has(city.id) || _loadedRouteBufs.has(city.id))) return true;
-    return await downloadCityPack(city);
+    if (_activeCityId === city.id && (_loadedArchives.has(city.id) || _loadedRouteBufs.has(city.id))) {
+      if (!Array.isArray(city.visualShards) || city.visualShards.length === 0) return true;
+    }
+    return await downloadCityPack(city, [lng, lat]);
   }
 
   window.SupermapsPackEngine = {

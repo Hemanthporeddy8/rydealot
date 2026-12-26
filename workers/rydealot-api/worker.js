@@ -104,6 +104,23 @@ export default {
         return await handleCarpool(request, path, url, method, env, corsHeaders);
       }
 
+      // 4g. SUPERMAPS API / TILE PROXY
+      if (path.startsWith('/api/supermaps/')) {
+        const subPath = path.replace(/^\/api\/supermaps/, '') || '/';
+        const targetUrl = `https://rydealot-supermaps-api.rydealotmaps.workers.dev${subPath}${url.search}`;
+        const proxyHeaders = new Headers(request.headers);
+        proxyHeaders.delete('host');
+        const proxyReq = new Request(targetUrl, {
+          method,
+          headers: proxyHeaders,
+          body: (method === 'GET' || method === 'HEAD') ? undefined : request.body
+        });
+        const upstream = await fetch(proxyReq);
+        const outHeaders = new Headers(upstream.headers);
+        for (const [k, v] of Object.entries(corsHeaders)) outHeaders.set(k, v);
+        return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+      }
+
       // 5. PLAN B: POSTGREST EMULATOR FOR CLOUDFLARE D1
       // /rest/v1/:table
       if (path.startsWith('/rest/v1/')) {
