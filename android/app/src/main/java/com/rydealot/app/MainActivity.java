@@ -2,12 +2,15 @@ package com.rydealot.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -60,6 +63,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendingGeoOrigin;
     private PermissionRequest pendingMediaRequest;
     private long backPressedTime = 0;
+    private volatile boolean isNavigationActive = false;
 
     private final ActivityResultLauncher<IntentSenderRequest> phoneHintLauncher =
         registerForActivityResult(
@@ -422,6 +426,62 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void setKeepScreenOn(boolean keepOn) {
             setNativeKeepScreenOn(keepOn);
+        }
+
+        @JavascriptInterface
+        public void setNavigationActive(boolean active) {
+            isNavigationActive = active;
+            updatePipAutoEnter(active);
+        }
+
+        @JavascriptInterface
+        public void enterPipMode() {
+            runOnUiThread(() -> triggerNativePipMode());
+        }
+    }
+
+    private void updatePipAutoEnter(boolean active) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try {
+                    PictureInPictureParams params = new PictureInPictureParams.Builder()
+                        .setAspectRatio(new Rational(9, 14))
+                        .setAutoEnterEnabled(active)
+                        .build();
+                    setPictureInPictureParams(params);
+                } catch (Exception ignored) {}
+            });
+        }
+    }
+
+    private void triggerNativePipMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing() || isDestroyed()) return;
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        try {
+            PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(9, 14));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setAutoEnterEnabled(isNavigationActive);
+            }
+            enterPictureInPictureMode(builder.build());
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (isNavigationActive) {
+            triggerNativePipMode();
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (webView != null) {
+            final String js = "try{if(document&&document.body){document.body.classList.toggle('pip-mode'," + isInPictureInPictureMode + ");}window.dispatchEvent(new CustomEvent('supermaps:pipchange',{detail:{active:" + isInPictureInPictureMode + "}}));}catch(e){}";
+            webView.post(() -> webView.evaluateJavascript(js, null));
         }
     }
 

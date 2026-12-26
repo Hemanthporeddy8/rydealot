@@ -40,7 +40,7 @@ const CONFIG = {
 
 // --- PROGRAMMATIC AUTO-UPDATE & STALE CACHE EVAPORATOR ---
 // Ensures mobile phones & desktop browsers automatically discard old code with ZERO user friction.
-const SUPERMAPS_BUILD = 'v4.7';
+const SUPERMAPS_BUILD = 'v4.8';
 (async function runAutoUpdater() {
   try {
     const cachedBuild = localStorage.getItem('supermaps_build_version');
@@ -754,6 +754,7 @@ function initMapEngine() {
     loadCommunityShortcuts();
     loadRoadHazards();
     checkUrlLaunchParameters();
+    restoreActiveNavigationSession();
   });
 
   // Re-apply everything after setStyle() (theme change wipes all layers & images)
@@ -2153,6 +2154,7 @@ async function calculateActiveRoute(destLng, destLat, destName, autoNav = false,
 
     // Update main summary card and floating bar
     updateRouteSummaryUI(_currentRoutes[0], activeVehicleMode, destName);
+    saveActiveNavigationSession(false);
 
     // Auto-launch turn-by-turn navigation if requested by deep link
     if (autoNav) {
@@ -2486,7 +2488,73 @@ function startDrivingActiveRoute() {
   if (routeGeom) {
     renderAlternativeRoutes([activeRoute || { geometry: routeGeom, distance: 0 }], activeVehicleMode, 0, false);
   }
+  saveActiveNavigationSession(true);
   startNavigation(dest.lng, dest.lat, dest.name, routeGeom, activeRoute);
+}
+
+const ACTIVE_NAV_SESSION_KEY = 'supermaps_active_nav_session';
+function saveActiveNavigationSession(navigatingFlag) {
+  try {
+    if (!activeDestination || !_currentRoutes || _currentRoutes.length === 0) return;
+    const payload = {
+      isNavigating: !!navigatingFlag,
+      activeDestination,
+      originLngLat: originLngLat || userLngLat || null,
+      activeVehicleMode,
+      activeRouteIndex: _activeRouteIndex || 0,
+      routes: _currentRoutes,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(ACTIVE_NAV_SESSION_KEY, JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function clearActiveNavigationSession() {
+  try { localStorage.removeItem(ACTIVE_NAV_SESSION_KEY); } catch (e) {}
+}
+
+function restoreActiveNavigationSession() {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('lat') && p.get('lng')) return; // Deep link takes priority
+    const raw = localStorage.getItem(ACTIVE_NAV_SESSION_KEY);
+    if (!raw) return;
+    const session = JSON.parse(raw);
+    if (!session || !session.savedAt || Date.now() - session.savedAt > 12 * 60 * 60 * 1000) {
+      clearActiveNavigationSession();
+      return;
+    }
+    if (!session.activeDestination || !Array.isArray(session.routes) || session.routes.length === 0) return;
+
+    activeDestination = session.activeDestination;
+    if (Array.isArray(session.originLngLat) && session.originLngLat.length === 2) {
+      originLngLat = session.originLngLat;
+    }
+    activeVehicleMode = session.activeVehicleMode || 'car';
+    _currentRoutes = session.routes;
+    _activeRouteIndex = Number(session.activeRouteIndex) || 0;
+    const activeRoute = _currentRoutes[_activeRouteIndex] || _currentRoutes[0];
+    _pendingRouteGeometry = activeRoute && activeRoute.geometry ? activeRoute.geometry : null;
+
+    if (typeof placeDestinationMarker === 'function') {
+      placeDestinationMarker(activeDestination.lng, activeDestination.lat, activeDestination.name);
+    }
+
+    if (session.isNavigating) {
+      startDrivingActiveRoute();
+      if (typeof showSupermapsToast === 'function') {
+        showSupermapsToast(`Resumed trip to ${activeDestination.name}`, '🧭', 'info');
+      }
+    } else {
+      renderAlternativeRoutes(_currentRoutes, activeVehicleMode, _activeRouteIndex, true);
+      renderRouteSelectorPills(_currentRoutes, activeVehicleMode, _activeRouteIndex, activeDestination.name);
+      updateRouteSummaryUI(activeRoute, activeVehicleMode, activeDestination.name);
+      const dirCard = document.getElementById('directions-card');
+      if (dirCard) dirCard.style.display = 'flex';
+      const toIn = document.getElementById('dir-to-input');
+      if (toIn) toIn.value = activeDestination.name || '';
+    }
+  } catch (e) {}
 }
 
 // Global navigation trackers
@@ -2499,8 +2567,13 @@ let screenWakeLock = null;
 
 function setAndroidKeepScreenOn(keepOn) {
   try {
-    if (window.RydealotAndroid && typeof window.RydealotAndroid.setKeepScreenOn === 'function') {
-      window.RydealotAndroid.setKeepScreenOn(!!keepOn);
+    if (window.RydealotAndroid) {
+      if (typeof window.RydealotAndroid.setKeepScreenOn === 'function') {
+        window.RydealotAndroid.setKeepScreenOn(!!keepOn);
+      }
+      if (typeof window.RydealotAndroid.setNavigationActive === 'function') {
+        window.RydealotAndroid.setNavigationActive(!!keepOn);
+      }
     }
   } catch (e) {}
 }
@@ -2813,6 +2886,7 @@ function calculateBearing(lat1, lon1, lat2, lon2) {
 
 function stopNavigation() {
   isNavigating = false;
+  clearActiveNavigationSession();
   releaseScreenWakeLock();
   if (navWatchId) {
     navigator.geolocation.clearWatch(navWatchId);
@@ -2855,6 +2929,7 @@ function triggerDestinationReached() {
 
   // Release wake lock and stop tracking
   isNavigating = false;
+  clearActiveNavigationSession();
   releaseScreenWakeLock();
   if (navWatchId) {
     navigator.geolocation.clearWatch(navWatchId);

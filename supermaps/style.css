@@ -3165,4 +3165,25 @@ body.daylight-theme .safety-buffer-pill {
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
+/* Native Android Picture-in-Picture (PiP) Compact Map Layout */
+body.pip-mode .top-header,
+body.pip-mode .right-fabs,
+body.pip-mode .chips-carousel,
+body.pip-mode .road-legend,
+body.pip-mode .bottom-panel,
+body.pip-mode .floating-route-bar,
+body.pip-mode .safety-buffer-pill {
+  display: none !important;
+}
+body.pip-mode .nav-hud {
+  padding: 6px 10px !important;
+  border-radius: 12px !important;
+  font-size: 0.78rem !important;
+}
+body.pip-mode .nav-hud .btn-exit-nav,
+body.pip-mode .nav-hud .btn-sim-nav {
+  display: none !important;
+}
+
+
 

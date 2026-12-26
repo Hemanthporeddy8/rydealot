@@ -2,7 +2,7 @@
 // RYDEALOT SUPERMAPS — ZERO-SERVER SERVICE WORKER (Offline-First App Shell)
 // =========================================================================
 
-const CACHE_NAME = 'supermaps-v7.0';
+const CACHE_NAME = 'supermaps-v7.1';
 const PACK_CACHE = 'supermaps-versioned-packs-v1';
 const TILE_CACHE = 'supermaps-rolling-tiles-v2';
 const MAX_CACHED_TILES = 500;
