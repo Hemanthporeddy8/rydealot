@@ -373,7 +373,6 @@
     display: none;
     border: 1.5px solid var(--teal-border);
     border-radius: 13px;
-    overflow: hidden;
     background: #FFFFFF;
   }
   .route-map-card.open { display: block; }
@@ -434,11 +433,13 @@
   .map-toolbar {
     background: #F8FAFC;
     border-bottom: 1px solid var(--teal-border);
+    border-radius: 11.5px 11.5px 0 0;
     padding: 7px 8px;
     display: flex;
     flex-direction: column;
     gap: 6px;
     position: relative;
+    z-index: 120;
   }
   .map-search-row {
     display: flex;
@@ -496,6 +497,41 @@
     overflow-y: auto;
   }
   .map-search-results.open { display: block; }
+  .map-show-all-btn {
+    width: 100%;
+    border: none;
+    border-bottom: 1.5px solid #99F6E4;
+    background: #F0FDFA;
+    color: #0F766E;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 8px 10px;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .map-show-all-btn:hover { background: #CCFBF1; }
+  .map-cand-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #0F766E;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 900;
+    flex-shrink: 0;
+    margin-right: 7px;
+  }
   .map-pin-mode-row {
     display: flex;
     align-items: center;
@@ -551,6 +587,7 @@
     padding: 8px 10px;
     background: #F0FDFA;
     border-top: 1px solid var(--teal-border);
+    border-radius: 0 0 11.5px 11.5px;
     flex-wrap: wrap;
   }
   .route-meta {
@@ -1279,7 +1316,7 @@
     _supermapsLoadPromise = loadScriptOnce('supermaps/vendor/maplibre-gl.js')
       .then(function() { return loadScriptOnce('supermaps/vendor/pmtiles.js'); })
       .then(function() { return loadScriptOnce('supermaps/vendor/basemaps.js'); })
-      .then(function() { return loadScriptOnce('supermaps-adapter.js?v=6'); })
+      .then(function() { return loadScriptOnce('supermaps-adapter.js?v=7'); })
       .then(function() { return !!(window.L && window.maplibregl); })
       .catch(function() {
         _supermapsLoadPromise = null;
@@ -1291,7 +1328,7 @@
   function ensurePackEngineLoaded() {
     if (window.SupermapsPackEngine) return Promise.resolve(true);
     if (_packEngineLoadPromise) return _packEngineLoadPromise;
-    _packEngineLoadPromise = loadScriptOnce('supermaps/city-pack-engine.js?v=1.3')
+    _packEngineLoadPromise = loadScriptOnce('supermaps/city-pack-engine.js?v=1.5')
       .then(function() { return !!window.SupermapsPackEngine; })
       .catch(function() {
         _packEngineLoadPromise = null;
@@ -1430,6 +1467,10 @@
 
     recalcOfferDistance();
 
+    if (side === 'from' && window.SupermapsPackEngine && typeof window.SupermapsPackEngine.ensureCityForLocation === 'function') {
+      window.SupermapsPackEngine.ensureCityForLocation(lng, lat).catch(function() {});
+    }
+
     if (zoomAfter && _cpMap && !(offerGeo.from && offerGeo.to)) {
       try { _cpMap.setView([lat, lng], zoomAfter); } catch (e) {}
     }
@@ -1461,6 +1502,26 @@
     }).filter(function(p) { return Number.isFinite(p.lat) && Number.isFinite(p.lng); });
   }
 
+  var _lastGpsBias = null;
+
+  function getMapSearchBiasCoord() {
+    if (offerGeo.from && Number.isFinite(offerGeo.from.lng) && Number.isFinite(offerGeo.from.lat)) {
+      return [offerGeo.from.lng, offerGeo.from.lat];
+    }
+    if (Array.isArray(_lastGpsBias) && _lastGpsBias.length === 2) {
+      return _lastGpsBias;
+    }
+    if (_cpMap && typeof _cpMap.getCenter === 'function') {
+      try {
+        var c = _cpMap.getCenter();
+        if (c && Number.isFinite(c.lng) && Number.isFinite(c.lat)) {
+          return [c.lng, c.lat];
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
   window.runMapPlaceSearch = async function(autoPickFirst) {
     var inputEl = document.getElementById('cp-map-search');
     var boxEl = document.getElementById('cp-map-search-results');
@@ -1474,19 +1535,21 @@
 
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = '…'; }
     var results = [];
+    var bias = getMapSearchBiasCoord();
     try {
-      // 1. On-device IndexedDB search (fast, 0 server calls once cached)
-      if (window.SupermapsPackEngine && window.SupermapsPackEngine.hasTownsIndex()) {
-        var localRows = window.SupermapsPackEngine.searchLocalCityPlaces(q, null, 6);
+      // 1. Preload/await on-device Supermaps towns index (works on web, Vercel & Android with 0 external APIs)
+      var packReady = await warmMapSearchTowns();
+      if (packReady && window.SupermapsPackEngine && window.SupermapsPackEngine.hasTownsIndex()) {
+        var localRows = window.SupermapsPackEngine.searchLocalCityPlaces(q, bias, 10);
         if (Array.isArray(localRows) && localRows.length > 0) {
           results = normalizeMapSearchRows(localRows, q);
         }
-      } else {
-        warmMapSearchTowns();
       }
-      // 2. Same-origin self-hosted fallback while first-time ~3 MB pack caches
+      // 2. Same-origin self-hosted fallback if pack index could not load on-device
       if (!results.length) {
-        var res = await fetch('/api/geo/search?q=' + encodeURIComponent(q) + '&limit=6');
+        var geoUrl = '/api/geo/search?q=' + encodeURIComponent(q) + '&limit=10';
+        if (bias) geoUrl += '&lat=' + encodeURIComponent(bias[1].toFixed(4)) + '&lon=' + encodeURIComponent(bias[0].toFixed(4));
+        var res = await fetch(geoUrl);
         if (res.ok) {
           var rows = await res.json();
           if (Array.isArray(rows) && rows.length > 0) {
@@ -1510,11 +1573,17 @@
     }
 
     if (!boxEl) return;
-    boxEl.innerHTML = results.map(function(item, idx) {
+    var showAllHtml = results.length >= 2
+      ? '<button type="button" class="map-show-all-btn" data-show-all="1">🗺️ Show all ' + results.length + ' on map to pick</button>'
+      : '';
+    boxEl.innerHTML = showAllHtml + results.map(function(item, idx) {
       return '<button type="button" class="ac-item" data-midx="' + idx + '">' +
-        '<div>' +
-          '<div class="ac-item-name">' + escapeHtml(item.name) + '</div>' +
-          '<div class="ac-item-sub">' + escapeHtml(item.sub) + '</div>' +
+        '<div style="display:flex; align-items:center; min-width:0;">' +
+          (results.length >= 2 ? ('<span class="map-cand-num">' + (idx + 1) + '</span>') : '') +
+          '<div style="min-width:0;">' +
+            '<div class="ac-item-name">' + escapeHtml(item.name) + '</div>' +
+            '<div class="ac-item-sub">' + escapeHtml(item.sub) + '</div>' +
+          '</div>' +
         '</div>' +
         '<span class="ac-type-tag">' + escapeHtml(item.type) + '</span>' +
       '</button>';
@@ -1522,15 +1591,73 @@
     boxEl.classList.add('open');
   };
 
+  var _cpCandidateMarkers = [];
+
+  function clearMapCandidates() {
+    _cpCandidateMarkers.forEach(function(m) { try { m.remove(); } catch (e) {} });
+    _cpCandidateMarkers = [];
+  }
+
+  function formatSelectedPlaceLabel(item) {
+    if (!item) return '';
+    var baseName = String(item.name || '').trim();
+    var dupCount = _mapSearchResults.filter(function(x) {
+      return String(x.name || '').toLowerCase() === baseName.toLowerCase();
+    }).length;
+    if (dupCount >= 2 && item.sub && item.sub !== 'India') {
+      // Shorten e.g. "near Keesara, Hyderabad (19 km)" -> "Nagaram (near Keesara, Hyderabad)"
+      var shortSub = String(item.sub).replace(/\s*\(\d+\s*km\)\s*$/i, '').trim();
+      if (shortSub) return baseName + ' (' + shortSub + ')';
+    }
+    return baseName;
+  }
+
+  window.showAllSearchResultsOnMap = async function() {
+    if (!_mapSearchResults.length) return;
+    closeMapSearchResults();
+    var loaded = await ensureSupermapsAssets();
+    if (!loaded || !_cpMap) {
+      showToast('Map is still loading — try again in a second.');
+      return;
+    }
+    clearMapCandidates();
+    var bounds = [];
+    _mapSearchResults.forEach(function(item, idx) {
+      var marker = window.L.marker([item.lat, item.lng], {
+        icon: window.L.divIcon({
+          html: '<div style="width:26px;height:26px;border-radius:50%;background:#0F766E;color:#FFFFFF;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2.5px solid #FFFFFF;box-shadow:0 3px 9px rgba(15,23,42,0.38);">' + (idx + 1) + '</div>',
+          iconSize: [26, 26]
+        })
+      }).addTo(_cpMap);
+      marker.on('click', function() {
+        selectMapSearchResult(idx);
+      });
+      _cpCandidateMarkers.push(marker);
+      bounds.push([item.lat, item.lng]);
+    });
+    if (bounds.length >= 2) {
+      try { _cpMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 }); } catch (e) {}
+    } else if (bounds.length === 1) {
+      try { _cpMap.setView(bounds[0], 11); } catch (e) {}
+    }
+    var sumEl = document.getElementById('cp-route-summary');
+    if (sumEl) {
+      sumEl.textContent = 'Tap numbered pin (1–' + _mapSearchResults.length + ') to set ' + (_activePinMode === 'to' ? 'Drop (B)' : 'Start (A)');
+    }
+    showToast('🗺️ Showing ' + _mapSearchResults.length + ' matches — tap a numbered pin to select.');
+  };
+
   function selectMapSearchResult(idx) {
     var item = _mapSearchResults[idx];
     if (!item) return;
     var inputEl = document.getElementById('cp-map-search');
     if (inputEl) inputEl.value = '';
+    var label = formatSelectedPlaceLabel(item);
     closeMapSearchResults();
+    clearMapCandidates();
     var placedAs = _activePinMode === 'to' ? 'Drop (B)' : 'Start (A)';
-    placeActivePin(item.lat, item.lng, item.name, 12);
-    showToast('📍 ' + item.name + ' pinned as ' + placedAs);
+    placeActivePin(item.lat, item.lng, label, 12);
+    showToast('📍 ' + label + ' pinned as ' + placedAs);
   }
 
   window.pinCurrentGpsOnMap = function() {
@@ -1538,11 +1665,16 @@
       showToast('GPS is not supported on this device. Tap the map instead.');
       return;
     }
+    clearMapCandidates();
     var btn = document.getElementById('cp-map-gps-btn');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ GPS…'; }
     navigator.geolocation.getCurrentPosition(
       function(pos) {
         if (btn) { btn.disabled = false; btn.textContent = '📍 GPS'; }
+        _lastGpsBias = [pos.coords.longitude, pos.coords.latitude];
+        if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.ensureCityForLocation === 'function') {
+          window.SupermapsPackEngine.ensureCityForLocation(pos.coords.longitude, pos.coords.latitude).catch(function() {});
+        }
         var placedAs = _activePinMode === 'to' ? 'Drop (B)' : 'Start (A)';
         placeActivePin(pos.coords.latitude, pos.coords.longitude, 'Current Location', 13);
         showToast('📍 GPS pinned as ' + placedAs);
@@ -1558,12 +1690,17 @@
   (function bindMapSearchToolbar() {
     var inputEl = document.getElementById('cp-map-search');
     var boxEl = document.getElementById('cp-map-search-results');
+    var _blurCloseTimer = null;
     if (inputEl) {
+      inputEl.addEventListener('focus', function() {
+        warmMapSearchTowns();
+      });
       inputEl.addEventListener('input', function() {
         clearTimeout(_mapSearchTimer);
         var val = String(inputEl.value || '').trim();
         if (val.length < 2) {
           closeMapSearchResults();
+          clearMapCandidates();
           return;
         }
         _mapSearchTimer = setTimeout(function() {
@@ -1571,16 +1708,27 @@
         }, 280);
       });
       inputEl.addEventListener('blur', function() {
-        setTimeout(closeMapSearchResults, 180);
+        _blurCloseTimer = setTimeout(closeMapSearchResults, 220);
       });
     }
     if (boxEl) {
-      boxEl.addEventListener('mousedown', function(e) {
+      var pickFromEvent = function(e) {
+        if (!boxEl.classList.contains('open')) return;
+        var allBtn = e.target.closest('[data-show-all]');
+        if (allBtn) {
+          clearTimeout(_blurCloseTimer);
+          e.preventDefault();
+          showAllSearchResultsOnMap();
+          return;
+        }
         var btn = e.target.closest('[data-midx]');
         if (!btn) return;
+        clearTimeout(_blurCloseTimer);
         e.preventDefault();
         selectMapSearchResult(parseInt(btn.getAttribute('data-midx'), 10));
-      });
+      };
+      boxEl.addEventListener('pointerdown', pickFromEvent);
+      boxEl.addEventListener('click', pickFromEvent);
     }
   })();
 
@@ -1589,6 +1737,7 @@
     var fbEl = document.getElementById('cp-route-map-fallback');
     if (!card || !_cpMapOpen) return;
     card.classList.add('open');
+    warmMapSearchTowns();
 
     var loaded = await ensureSupermapsAssets();
     if (!loaded || !window.L) {
@@ -1616,6 +1765,7 @@
         // Center near user's live GPS once if available and no pins dropped yet
         if (!offerGeo.from && !offerGeo.to && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(function(pos) {
+            _lastGpsBias = [pos.coords.longitude, pos.coords.latitude];
             if (!offerGeo.from && !offerGeo.to && _cpMap) {
               try { _cpMap.setView([pos.coords.latitude, pos.coords.longitude], 10); } catch (e) {}
             }
@@ -1716,6 +1866,7 @@
   };
 
   window.clearOfferPins = function() {
+    clearMapCandidates();
     offerGeo.from = null;
     offerGeo.to = null;
     offerGeo.routeCoords = null;
