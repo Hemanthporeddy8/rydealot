@@ -40,7 +40,7 @@ const CONFIG = {
 
 // --- PROGRAMMATIC AUTO-UPDATE & STALE CACHE EVAPORATOR ---
 // Ensures mobile phones & desktop browsers automatically discard old code with ZERO user friction.
-const SUPERMAPS_BUILD = 'v4.6';
+const SUPERMAPS_BUILD = 'v4.7';
 (async function runAutoUpdater() {
   try {
     const cachedBuild = localStorage.getItem('supermaps_build_version');
@@ -2286,12 +2286,39 @@ function updateRouteSelectorPillsActive(activeIdx) {
   });
 }
 
-// Render multiple routes: unselected as dashed slate, active as solid cyan/amber
+function getSavedRouteLineColor() {
+  try {
+    const c = localStorage.getItem('supermaps_route_color');
+    if (c && /^#[0-9a-f]{6}$/i.test(c)) return c;
+  } catch (e) {}
+  return '#f59e0b'; // High-contrast Amber Gold default (stands out against blue roads)
+}
+
+function syncRouteColorSwatches(color) {
+  const target = (color || getSavedRouteLineColor()).toLowerCase();
+  document.querySelectorAll('.route-color-dot').forEach((btn) => {
+    const c = (btn.dataset.color || '').toLowerCase();
+    btn.style.borderColor = c === target ? '#ffffff' : 'transparent';
+    btn.style.transform = c === target ? 'scale(1.18)' : 'scale(1)';
+  });
+}
+
+window.setRouteLineColor = function(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(String(hex || ''))) return;
+  try { localStorage.setItem('supermaps_route_color', hex); } catch (e) {}
+  syncRouteColorSwatches(hex);
+  if (typeof map !== 'undefined' && map && map.getLayer && map.getLayer('route-line')) {
+    try { map.setPaintProperty('route-line', 'line-color', hex); } catch (e) {}
+  }
+};
+
+// Render multiple routes: unselected as dashed slate, active as user-chosen high-contrast color
 function renderAlternativeRoutes(routes, vehicleMode, activeIdx = 0, shouldFitBounds = !isNavigating) {
   clearActiveRoute(false, false);
   if (!map || !routes || routes.length === 0) return;
 
-  const primaryColor = vehicleMode === 'bike' ? '#f59e0b' : '#06b6d4';
+  const primaryColor = getSavedRouteLineColor();
+  syncRouteColorSwatches(primaryColor);
   const altColor = '#64748b'; // Slate gray for alternatives
 
   // 1. Render alternative unselected routes first

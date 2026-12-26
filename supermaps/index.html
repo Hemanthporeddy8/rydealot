@@ -139,6 +139,18 @@
       <!-- Alternative Route Selector (Up to 3 routes with ETA comparisons) -->
       <div class="alt-routes-selector" id="alt-routes-selector" style="display:none;"></div>
 
+      <!-- Navigation Line Color Picker -->
+      <div class="route-color-bar" id="route-color-bar" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; margin:6px 0 2px; background:rgba(15,23,42,0.55); border:1px solid rgba(255,255,255,0.08); border-radius:10px;">
+        <span style="font-size:11px; font-weight:700; color:#94a3b8; letter-spacing:0.2px;">Line Color</span>
+        <div style="display:flex; align-items:center; gap:7px;">
+          <button type="button" class="route-color-dot" data-color="#f59e0b" onclick="setRouteLineColor('#f59e0b')" title="Amber Gold" aria-label="Amber Gold route line" style="width:18px; height:18px; border-radius:999px; background:#f59e0b; border:2px solid #ffffff; cursor:pointer; padding:0;"></button>
+          <button type="button" class="route-color-dot" data-color="#22c55e" onclick="setRouteLineColor('#22c55e')" title="Neon Green" aria-label="Neon Green route line" style="width:18px; height:18px; border-radius:999px; background:#22c55e; border:2px solid transparent; cursor:pointer; padding:0;"></button>
+          <button type="button" class="route-color-dot" data-color="#f43f5e" onclick="setRouteLineColor('#f43f5e')" title="Coral Red" aria-label="Coral Red route line" style="width:18px; height:18px; border-radius:999px; background:#f43f5e; border:2px solid transparent; cursor:pointer; padding:0;"></button>
+          <button type="button" class="route-color-dot" data-color="#a855f7" onclick="setRouteLineColor('#a855f7')" title="Electric Violet" aria-label="Electric Violet route line" style="width:18px; height:18px; border-radius:999px; background:#a855f7; border:2px solid transparent; cursor:pointer; padding:0;"></button>
+          <button type="button" class="route-color-dot" data-color="#06b6d4" onclick="setRouteLineColor('#06b6d4')" title="Sky Cyan" aria-label="Sky Cyan route line" style="width:18px; height:18px; border-radius:999px; background:#06b6d4; border:2px solid transparent; cursor:pointer; padding:0;"></button>
+        </div>
+      </div>
+
       <!-- Route Summary -->
       <div class="route-summary-banner" id="route-summary-banner" style="display:none;">
         <div>
