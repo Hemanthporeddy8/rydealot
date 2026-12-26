@@ -40,7 +40,7 @@ const CONFIG = {
 
 // --- PROGRAMMATIC AUTO-UPDATE & STALE CACHE EVAPORATOR ---
 // Ensures mobile phones & desktop browsers automatically discard old code with ZERO user friction.
-const SUPERMAPS_BUILD = 'v4.5';
+const SUPERMAPS_BUILD = 'v4.6';
 (async function runAutoUpdater() {
   try {
     const cachedBuild = localStorage.getItem('supermaps_build_version');
@@ -2019,7 +2019,7 @@ function getRouteVaultKey(vehicle, startLngLat, destLngLat) {
   const sLat = Number(startLngLat[1]).toFixed(3);
   const dLng = Number(destLngLat[0]).toFixed(3);
   const dLat = Number(destLngLat[1]).toFixed(3);
-  return `smp_vault_${vehicle}_${sLng},${sLat}_${dLng},${dLat}`;
+  return `smp_vault_${SUPERMAPS_BUILD}_${vehicle}_${sLng},${sLat}_${dLng},${dLat}`;
 }
 
 function getFromRouteVault(vehicle, startLngLat, destLngLat) {
