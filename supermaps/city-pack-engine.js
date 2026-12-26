@@ -797,6 +797,7 @@
           meta: { cityId: 'india-overview', bbox: ov.bbox || [68, 6, 98, 36], maxZoom: ov.maxZoom || 7 }
         });
         console.log('[CityPack] ✅ All-India overview tiles ready on-device');
+        window.dispatchEvent(new CustomEvent('supermaps:overviewready'));
         return true;
       } catch (e) {
         return false;
@@ -809,6 +810,9 @@
 
   // ── 5. LOCAL VECTOR TILE LOOKUP (ZERO-SERVER) ───────────────────────────
   async function getLocalVectorTile(z, x, y) {
+    if (_hydratePromise) {
+      try { await Promise.race([_hydratePromise, new Promise((r) => setTimeout(r, 800))]); } catch (e) {}
+    }
     if (_loadedArchives.size === 0) return null;
     const [lng, lat] = tileCenterLngLat(z, x, y);
 
@@ -1251,13 +1255,18 @@
   }
 
   // ── 8. BOOTSTRAP & AUTO-SYNC ACTIVE CITY ────────────────────────────────
+  let _hydratePromise = null;
   async function init(initialLngLat) {
     purgeExpiredVaultEntries();
-    const manifest = await loadManifest();
-    const cached = await getAllCachedMeta();
-    for (const m of cached) {
-      await hydrateCityFromStorage(m);
-    }
+    _hydratePromise = (async () => {
+      const manifest = await loadManifest();
+      const cached = await getAllCachedMeta();
+      for (const m of cached) {
+        await hydrateCityFromStorage(m);
+      }
+      return manifest;
+    })();
+    const manifest = await _hydratePromise;
     if (manifest && manifest.overview) {
       ensureOverviewPack(manifest);
     }

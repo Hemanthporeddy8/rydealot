@@ -75,6 +75,14 @@
   }
 
   // 1. Initialize Supermaps Main-Thread & PMTiles Protocols once
+  var _remotePmtilesArchive = null;
+  function getRemotePmtilesArchive() {
+    if (!_remotePmtilesArchive && typeof pmtiles !== 'undefined') {
+      _remotePmtilesArchive = new pmtiles.PMTiles(SUPERMAPS_PMTILES_URL);
+    }
+    return _remotePmtilesArchive;
+  }
+
   var _protocolInitialized = false;
   function initProtocol() {
     if (_protocolInitialized) return;
@@ -84,13 +92,28 @@
           var relPath = params.url.replace(/^supermaps:\/\//, '');
           var m = relPath.match(/^vector\/(\d+)\/(\d+)\/(\d+)\.pbf/);
           if (m) {
+            var z = parseInt(m[1], 10);
+            var x = parseInt(m[2], 10);
+            var y = parseInt(m[3], 10);
             var eng = window.SupermapsPackEngine || await ensurePackEngineReady();
             if (eng && typeof eng.getLocalVectorTile === 'function') {
-              var localData = await eng.getLocalVectorTile(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+              var localData = await eng.getLocalVectorTile(z, x, y);
               if (localData && localData.byteLength > 0) {
                 return { data: localData };
               }
             }
+            var archive = getRemotePmtilesArchive();
+            if (archive) {
+              try {
+                var tile = await archive.getZxy(z, x, y);
+                if (tile && tile.data && tile.data.byteLength > 0) {
+                  return { data: tile.data };
+                }
+              } catch (e) {}
+            }
+          }
+          if (!/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+            return { data: new ArrayBuffer(0) };
           }
           var tileUrl = SUPERMAPS_API_BASE + '/' + relPath;
           var res = await fetch(tileUrl, {
@@ -234,6 +257,23 @@
     }
 
     var self = this;
+    var reloadAdapterTiles = function() {
+      try {
+        if (!self._map || !self._map.style) return;
+        var sc = self._map.style.sourceCaches && self._map.style.sourceCaches.protomaps;
+        if (sc && typeof sc.reload === 'function') {
+          sc.reload();
+          return;
+        }
+        var src = self._map.getSource && self._map.getSource('protomaps');
+        if (src && typeof src.setTiles === 'function') {
+          src.setTiles([SUPERMAPS_VECTOR_TILES_URL]);
+        }
+      } catch (e) {}
+    };
+    window.addEventListener('supermaps:citypackready', reloadAdapterTiles);
+    window.addEventListener('supermaps:overviewready', reloadAdapterTiles);
+
     this._map.on('load', function() {
       self._isLoaded = true;
       while (self._pendingOps.length > 0) {

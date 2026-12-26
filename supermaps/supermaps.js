@@ -385,16 +385,20 @@ function initMapEngine() {
         }
       }
 
-      if (!SUPERMAPS_USE_PROXY && m) {
+      if (m) {
         const archive = getRemotePmtilesArchive();
         if (archive) {
           try {
             const tile = await archive.getZxy(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
-            return { data: (tile && tile.data) ? tile.data : new ArrayBuffer(0) };
-          } catch (e) {
-            return { data: new ArrayBuffer(0) };
-          }
+            if (tile && tile.data && tile.data.byteLength > 0) {
+              return { data: tile.data };
+            }
+          } catch (e) {}
         }
+      }
+
+      if (!/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+        return { data: new ArrayBuffer(0) };
       }
 
       const tileUrl = `${SUPERMAPS_API_BASE}/${relPath}`;
@@ -578,6 +582,24 @@ function initMapEngine() {
     syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock, forceAttach: true });
     _styleReloadPending = false;
   });
+
+  // Real-time refresh when an on-device city/overview pack finishes downloading
+  const reloadProtomapsSource = () => {
+    try {
+      if (!map || !map.style) return;
+      const sc = map.style.sourceCaches && map.style.sourceCaches.protomaps;
+      if (sc && typeof sc.reload === 'function') {
+        sc.reload();
+        return;
+      }
+      const src = map.getSource && map.getSource('protomaps');
+      if (src && typeof src.setTiles === 'function') {
+        src.setTiles([CONFIG.VECTOR_TILES_URL]);
+      }
+    } catch (e) {}
+  };
+  window.addEventListener('supermaps:citypackready', reloadProtomapsSource);
+  window.addEventListener('supermaps:overviewready', reloadProtomapsSource);
 
   // Real-time sync when Admin updates GIS or Shortcuts data in another tab
   window.addEventListener('storage', (e) => {
