@@ -163,17 +163,25 @@ function openNodePMTiles(sourcePathOrUrl) {
   if (/^https?:\/\//i.test(sourcePathOrUrl)) {
     return new PMTiles(new FetchSource(sourcePathOrUrl));
   }
+  const stat = fs.statSync(sourcePathOrUrl);
+  if (stat.size < 127) {
+    throw new Error(`PMTiles file too small (${stat.size} bytes): ${sourcePathOrUrl}`);
+  }
   const fd = fs.openSync(sourcePathOrUrl, 'r');
-  const fileSource = {
+  const magicBuf = Buffer.alloc(8);
+  fs.readSync(fd, magicBuf, 0, 8, 0);
+  if (magicBuf.toString('ascii', 0, 7) !== 'PMTiles' || magicBuf[7] !== 3) {
+    const preview = magicBuf.toString('utf8').replace(/[^\x20-\x7e]/g, '?');
+    throw new Error(`Not a valid PMTiles v3 file (${stat.size} bytes, header="${preview}"): ${sourcePathOrUrl}`);
+  }
+  return new PMTiles({
     getKey: () => sourcePathOrUrl,
     getBytes: async (offset, length) => {
       const buf = Buffer.alloc(length);
-      const { bytesRead } = fs.readSync(fd, buf, 0, length, offset);
+      const bytesRead = fs.readSync(fd, buf, 0, length, offset);
       return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + bytesRead) };
     }
-  };
-  // Wrap FileSource-compatible object
-  return new PMTiles(typeof FileSource === 'function' ? new FileSource(fd) : fileSource);
+  });
 }
 
 async function extractZoomRangeTiles(archive, bbox, minZ, maxZ) {
@@ -192,7 +200,7 @@ async function extractZoomRangeTiles(archive, bbox, minZ, maxZ) {
       }
     }
 
-    const BATCH = 24;
+    const BATCH = 128;
     for (let i = 0; i < coords.length; i += BATCH) {
       const batch = coords.slice(i, i + BATCH);
       const results = await Promise.all(
@@ -300,6 +308,8 @@ async function main() {
   if (!args.onlyRoutes) {
     console.log(`[Slice] Opening PMTiles source: ${args.pmtiles}`);
     const archive = openNodePMTiles(args.pmtiles);
+    const hdr = await archive.getHeader();
+    console.log(`[Slice] Source PMTiles header: ${hdr.numAddressedTiles} addressed tiles, zoom ${hdr.minZoom}..${hdr.maxZoom}`);
     const meta = (await archive.getMetadata().catch(() => ({}))) || {};
     const indiaBbox = [68.0, 6.0, 98.0, 36.0];
 
