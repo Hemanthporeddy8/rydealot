@@ -1391,8 +1391,8 @@
 
           const stitchedMain = stitchRouteSegments([firstMileSeg, bbRoute, lastMileSeg].filter(Boolean), startCoord, destCoord);
           const candidateRoutes = [stitchedMain];
-          if (bbRes.result.routes[1]) {
-            candidateRoutes.push(stitchRouteSegments([firstMileSeg, bbRes.result.routes[1], lastMileSeg].filter(Boolean), startCoord, destCoord));
+          for (let ri = 1; ri < Math.min(3, bbRes.result.routes.length); ri++) {
+            candidateRoutes.push(stitchRouteSegments([firstMileSeg, bbRes.result.routes[ri], lastMileSeg].filter(Boolean), startCoord, destCoord));
           }
           if (localBridgeRoute) {
             candidateRoutes.push(localBridgeRoute);

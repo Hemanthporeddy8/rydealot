@@ -726,7 +726,7 @@ self.onmessage = async (ev) => {
     }
 
     const routes = [r1];
-    // Generate 1 distinct alternative route if route is > 600m
+    // Generate up to 2 distinct alternative routes (3 routes total) if route is > 600m
     if (r1.distance > 600 && r1._usedEdges.length > 6) {
       const penSet = new Set();
       const midStart = Math.floor(r1._usedEdges.length * 0.15);
@@ -734,10 +734,26 @@ self.onmessage = async (ev) => {
       for (let i = midStart; i < midEnd; i++) penSet.add(r1._usedEdges[i]);
       const r2 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsHier) ||
                  runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsExact);
-      if (r2 && r2.distance <= r1.distance * 1.45 && Math.abs(r2.distance - r1.distance) > 80) {
+      if (r2 && r2.distance <= r1.distance * 1.55 && Math.abs(r2.distance - r1.distance) > 80) {
         routes.push(r2);
+        if (r2._usedEdges && r2._usedEdges.length > 6) {
+          const r2Start = Math.floor(r2._usedEdges.length * 0.15);
+          const r2End = Math.floor(r2._usedEdges.length * 0.85);
+          for (let i = r2Start; i < r2End; i++) penSet.add(r2._usedEdges[i]);
+          const r3 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsHier) ||
+                     runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, penSet, routeOptsExact);
+          if (
+            r3 &&
+            r3.distance <= r1.distance * 1.65 &&
+            Math.abs(r3.distance - r1.distance) > 80 &&
+            Math.abs(r3.distance - r2.distance) > 80
+          ) {
+            routes.push(r3);
+          }
+        }
       }
     }
+    routes.sort((a, b) => (a.distance - b.distance) || (a.duration - b.duration));
 
     const cleanRoutes = routes.map(({ _usedEdges, ...rest }) => rest);
     self.postMessage({
