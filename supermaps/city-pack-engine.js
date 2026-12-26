@@ -11,7 +11,7 @@
   const VAULT_DB_NAME = 'supermaps_vault_db';
   const VAULT_DB_VER = 1;
   const OPFS_DIR_NAME = 'supermaps-packs';
-  const MAX_CACHED_CITIES = 3; // Active city + last 2 visited cities (LRU)
+  const MAX_CACHED_CITIES = 5; // Last 2 + Active + Next 2 ahead on route (LRU)
 
   const TTL_MS = {
     geocode: 30 * 24 * 60 * 60 * 1000, // 30 days (~100m grid reverse-geocode)
@@ -1202,6 +1202,9 @@
       _pendingWorkerCalls.set(id, {
         resolve: (res) => {
           clearTimeout(timer);
+          if (res && !res.fallbackRequired && res.routes && res.routes[0] && res.routes[0].geometry && Array.isArray(res.routes[0].geometry.coordinates)) {
+            prefetchNextCorridorPacks(res.routes[0].geometry.coordinates, 2).catch(() => {});
+          }
           resolve(res);
         }
       });
@@ -1215,6 +1218,36 @@
         profile: profile || 'car'
       });
     });
+  }
+
+  let _prefetchInFlight = false;
+  async function prefetchNextCorridorPacks(coords, maxAhead = 2) {
+    if (_prefetchInFlight || !Array.isArray(coords) || coords.length < 2) return;
+    _prefetchInFlight = true;
+    try {
+      const manifest = await loadManifest();
+      if (!manifest) return;
+      const step = Math.max(1, Math.floor(coords.length / 24));
+      const queued = [];
+      const seenIds = new Set();
+      for (let i = 0; i < coords.length; i += step) {
+        const pt = coords[i];
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        const city = findCityForCoord(pt[0], pt[1]);
+        if (!city || seenIds.has(city.id)) continue;
+        seenIds.add(city.id);
+        if (!_loadedRouteBufs.has(city.id) && !_loadedArchives.has(city.id)) {
+          queued.push({ city, coord: [pt[0], pt[1]] });
+          if (queued.length >= maxAhead) break;
+        }
+      }
+      for (const item of queued) {
+        await downloadCityPack(item.city, item.coord);
+      }
+    } catch (e) {
+    } finally {
+      _prefetchInFlight = false;
+    }
   }
 
   // ── 8. BOOTSTRAP & AUTO-SYNC ACTIVE CITY ────────────────────────────────
