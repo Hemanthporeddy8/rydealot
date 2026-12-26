@@ -23,7 +23,7 @@
   let _vaultDbPromise = null;
   let _manifest = null;
   let _activeCityId = null;
-  let _downloadingCity = null;
+  const _downloadPromises = new Map(); // cityId -> Promise<boolean>
 
   // In-memory hydrated state for downloaded cities / grid cells
   const _loadedArchives = new Map(); // cityId -> { archive, meta, version }
@@ -583,10 +583,12 @@
   }
 
   async function downloadCityPack(city, targetCoord = null) {
-    if (!city || !city.id || _downloadingCity === city.id) return false;
-    _downloadingCity = city.id;
+    if (!city || !city.id) return false;
+    if (_downloadPromises.has(city.id)) {
+      return await _downloadPromises.get(city.id);
+    }
     const prefix = window.location.pathname.includes('/supermaps') ? './' : '/supermaps/';
-
+    const runPromise = (async () => {
     try {
       // Pick matching subdivided visual shard (for oversized cities split into <24 MiB tiles)
       let activeVisualShard = null;
@@ -602,7 +604,6 @@
         const ok = await hydrateCityFromStorage(existing);
         if (ok) {
           _activeCityId = city.id;
-          _downloadingCity = null;
           return true;
         }
       }
@@ -620,7 +621,6 @@
       const rtParts = city.parts && Array.isArray(city.parts.route) && city.parts.route.length > 0 ? city.parts.route : null;
 
       if (plMirrors.length === 0 || (rtMirrors.length === 0 && !rtParts)) {
-        _downloadingCity = null;
         return false;
       }
 
@@ -673,8 +673,11 @@
       console.warn('[CityPack] Download failed across all mirrors:', e);
       return false;
     } finally {
-      _downloadingCity = null;
+      _downloadPromises.delete(city.id);
     }
+    })();
+    _downloadPromises.set(city.id, runPromise);
+    return await runPromise;
   }
 
   // All-India towns/villages/stations/airports search index (~2.98 MB gz, 210k places)
@@ -1155,41 +1158,13 @@
     ]);
   }
 
-  async function computeRouteInWorker(startCoord, destCoord, profile) {
-    if (!startCoord || !destCoord) {
-      return { fallbackRequired: true, reason: 'invalid_coords' };
-    }
-    // Verify both origin and destination are inside the SAME downloaded city/grid bbox
-    let targetCityId = null;
-    for (const [cityId, meta] of _loadedMetas.entries()) {
-      const bbox = meta && meta.bbox;
-      if (_loadedRouteBufs.has(cityId) && pointInBbox(startCoord[0], startCoord[1], bbox) && pointInBbox(destCoord[0], destCoord[1], bbox)) {
-        targetCityId = cityId;
-        break;
-      }
-    }
-
-    // Cross-city / cross-grid trip: lazily load India Highway Backbone from Hugging Face
-    if (!targetCityId) {
-      const manifest = await loadManifest();
-      if (manifest && manifest.backbone) {
-        const bbOk = await ensureBackboneGraph(manifest);
-        if (bbOk) {
-          targetCityId = 'india-backbone';
-        }
-      }
-    }
-
-    if (!targetCityId) {
-      return { fallbackRequired: true, reason: 'cross_boundary' };
-    }
-
+  async function runSingleGraphRoute(targetCityId, startCoord, destCoord, profile) {
     const w = getRoutingWorker();
     if (!w) {
       return { fallbackRequired: true, reason: 'no_worker' };
     }
 
-    const ready = await waitForWorkerGraph(targetCityId, targetCityId === 'india-backbone' ? 20000 : 10000);
+    const ready = await waitForWorkerGraph(targetCityId, targetCityId === 'india-backbone' ? 30000 : 12000);
     if (!ready) {
       return { fallbackRequired: true, reason: 'graph_load_timeout' };
     }
@@ -1201,7 +1176,7 @@
           _pendingWorkerCalls.delete(id);
           resolve({ fallbackRequired: true, reason: 'worker_timeout' });
         }
-      }, targetCityId === 'india-backbone' ? 12000 : 7000);
+      }, targetCityId === 'india-backbone' ? 25000 : 9000);
 
       _pendingWorkerCalls.set(id, {
         resolve: (res) => {
@@ -1222,6 +1197,37 @@
         profile: profile || 'car'
       });
     });
+  }
+
+  async function computeRouteInWorker(startCoord, destCoord, profile) {
+    if (!startCoord || !destCoord) {
+      return { fallbackRequired: true, reason: 'invalid_coords' };
+    }
+    // Verify both origin and destination are inside the SAME downloaded city/grid bbox
+    let targetCityId = null;
+    for (const [cityId, meta] of _loadedMetas.entries()) {
+      const bbox = meta && meta.bbox;
+      if (_loadedRouteBufs.has(cityId) && pointInBbox(startCoord[0], startCoord[1], bbox) && pointInBbox(destCoord[0], destCoord[1], bbox)) {
+        targetCityId = cityId;
+        break;
+      }
+    }
+
+    if (targetCityId) {
+      const localRes = await runSingleGraphRoute(targetCityId, startCoord, destCoord, profile);
+      if (localRes && !localRes.fallbackRequired) return localRes;
+    }
+
+    // Cross-city / cross-grid or disconnected local road fallback: use India Highway Backbone
+    const manifest = await loadManifest();
+    if (manifest && manifest.backbone) {
+      const bbOk = await ensureBackboneGraph(manifest);
+      if (bbOk) {
+        return await runSingleGraphRoute('india-backbone', startCoord, destCoord, profile);
+      }
+    }
+
+    return { fallbackRequired: true, reason: 'cross_boundary' };
   }
 
   let _prefetchInFlight = false;

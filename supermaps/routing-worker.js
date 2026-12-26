@@ -195,10 +195,8 @@ async function parseSmrtBuffer(rawBuf) {
   };
 }
 
-function findNearestNode(g, lng, lat, profileMask, minSpeed = 0) {
-  let bestNode = -1;
-  let bestDistSq = Infinity;
-  const maxDegWindow = 0.015; // ~1.6 km
+function findCandidateNodes(g, lng, lat, profileMask, minSpeed = 0, maxDegWindow = 0.02, requireIncoming = false, maxCandidates = 6) {
+  const hits = [];
 
   for (let i = 0; i < g.nodeCount; i++) {
     const dx = g.nodeLng[i] - lng;
@@ -206,28 +204,61 @@ function findNearestNode(g, lng, lat, profileMask, minSpeed = 0) {
     const dy = g.nodeLat[i] - lat;
     if (dy > maxDegWindow || dy < -maxDegWindow) continue;
 
-    // Must have at least 1 outgoing edge valid for profile (and optional speed filter)
+    let hasValidOut = false;
     const s = g.offsets[i];
     const e = g.offsets[i + 1];
-    let hasValid = false;
     for (let idx = s; idx < e; idx++) {
       if ((g.edgeFlags[idx] & profileMask) && g.edgeSpeed[idx] >= minSpeed) {
-        hasValid = true;
+        hasValidOut = true;
         break;
       }
     }
-    if (!hasValid) continue;
+    if (!hasValidOut) continue;
 
-    const dSq = dx * dx + dy * dy;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestNode = i;
+    if (requireIncoming && g.revOffsets && g.revEdgeIds) {
+      let hasValidIn = false;
+      const rs = g.revOffsets[i];
+      const re = g.revOffsets[i + 1];
+      for (let rIdx = rs; rIdx < re; rIdx++) {
+        const eIdx = g.revEdgeIds[rIdx];
+        if ((g.edgeFlags[eIdx] & profileMask) && g.edgeSpeed[eIdx] >= minSpeed) {
+          hasValidIn = true;
+          break;
+        }
+      }
+      if (!hasValidIn) continue;
     }
+
+    hits.push({ node: i, dSq: dx * dx + dy * dy, lng: g.nodeLng[i], lat: g.nodeLat[i] });
   }
 
-  if (bestNode === -1) return { node: -1, distMeters: Infinity };
-  const distMeters = haversineMeters(lng, lat, g.nodeLng[bestNode], g.nodeLat[bestNode]);
-  return { node: bestNode, distMeters };
+  if (hits.length === 0) return [];
+  hits.sort((a, b) => a.dSq - b.dSq);
+
+  const selected = [];
+  const minSepSq = maxDegWindow > 0.03 ? (0.008 * 0.008) : (0.0012 * 0.0012); // ~900m separation on national backbone, ~130m in city
+  selected.push({ node: hits[0].node, distMeters: haversineMeters(lng, lat, hits[0].lng, hits[0].lat) });
+  for (let i = 1; i < hits.length && selected.length < maxCandidates; i++) {
+    let tooClose = false;
+    for (let j = 0; j < selected.length; j++) {
+      const sNode = selected[j].node;
+      const dx = hits[i].lng - g.nodeLng[sNode];
+      const dy = hits[i].lat - g.nodeLat[sNode];
+      if (dx * dx + dy * dy < minSepSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) {
+      selected.push({ node: hits[i].node, distMeters: haversineMeters(lng, lat, hits[i].lng, hits[i].lat) });
+    }
+  }
+  return selected;
+}
+
+function findNearestNode(g, lng, lat, profileMask, minSpeed = 0, maxDegWindow = 0.02, requireIncoming = false) {
+  const cands = findCandidateNodes(g, lng, lat, profileMask, minSpeed, maxDegWindow, requireIncoming, 1);
+  return cands.length > 0 ? cands[0] : { node: -1, distMeters: Infinity };
 }
 
 function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges, opts = {}) {
@@ -280,7 +311,7 @@ function runBidirectionalAStar(g, startNode, endNode, profile, penalizedEdges, o
   let bestMu = Infinity;
   let meetNode = -1;
   let expansions = 0;
-  const MAX_EXPANSIONS = useHierarchy ? 90000 : 140000;
+  const MAX_EXPANSIONS = n > 500000 ? 400000 : (useHierarchy ? 90000 : 140000);
 
   const hazardPenaltyMap = opts.hazardPenaltyMap || null;
 
@@ -616,14 +647,20 @@ self.onmessage = async (ev) => {
 
     const mask = profile === 'walk' ? 4 : profile === 'bike' ? 2 : 1;
     const isBackbone = cityId === 'india-backbone';
-    const maxSnapMeters = isBackbone ? 2500 : 750;
-    let sSnap = findNearestNode(g, start[0], start[1], mask, 0);
-    let dSnap = findNearestNode(g, dest[0], dest[1], mask, 0);
+    const maxSnapMeters = isBackbone ? 8500 : 1500;
+    const maxDegWin = isBackbone ? 0.085 : 0.025;
+    let sCands = findCandidateNodes(g, start[0], start[1], mask, 0, maxDegWin, false, 8)
+      .filter(c => c.distMeters <= maxSnapMeters);
+    let dCands = findCandidateNodes(g, dest[0], dest[1], mask, 0, maxDegWin, true, 8)
+      .filter(c => c.distMeters <= maxSnapMeters);
 
-    if (sSnap.node === -1 || dSnap.node === -1 || sSnap.distMeters > maxSnapMeters || dSnap.distMeters > maxSnapMeters) {
+    if (sCands.length === 0 || dCands.length === 0) {
       self.postMessage({ id, fallbackRequired: true, reason: 'off_road_or_outside_pack' });
       return;
     }
+
+    let sSnap = sCands[0];
+    let dSnap = dCands[0];
 
     if (sSnap.node === dSnap.node) {
       self.postMessage({
@@ -648,15 +685,34 @@ self.onmessage = async (ev) => {
     const routeOptsHier = { hierarchical: true, hazardPenaltyMap };
     const routeOptsExact = { hierarchical: false, hazardPenaltyMap };
 
-    // Hierarchical corridor pass first, automatic exact A* fallback if needed
+    // Hierarchical corridor pass first, automatic exact A* + distinct candidate road fallback if disconnected
     let r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsHier);
     if (!r1) {
       r1 = runBidirectionalAStar(g, sSnap.node, dSnap.node, profile, null, routeOptsExact);
     }
+    if (!r1 && (sCands.length > 1 || dCands.length > 1)) {
+      const pairs = [];
+      for (let si = 0; si < Math.min(6, sCands.length); si++) {
+        for (let di = 0; di < Math.min(6, dCands.length); di++) {
+          if (si === 0 && di === 0) continue;
+          pairs.push([sCands[si], dCands[di]]);
+        }
+      }
+      for (const [sc, dc] of pairs) {
+        const tryR = runBidirectionalAStar(g, sc.node, dc.node, profile, null, routeOptsHier) ||
+                     runBidirectionalAStar(g, sc.node, dc.node, profile, null, routeOptsExact);
+        if (tryR) {
+          sSnap = sc;
+          dSnap = dc;
+          r1 = tryR;
+          break;
+        }
+      }
+    }
     if (!r1 && profile !== 'walk') {
       // Retry snapping to public street network (skipping isolated parking/service driveways)
-      const sPub = findNearestNode(g, start[0], start[1], mask, 22);
-      const dPub = findNearestNode(g, dest[0], dest[1], mask, 22);
+      const sPub = findNearestNode(g, start[0], start[1], mask, 22, maxDegWin, false);
+      const dPub = findNearestNode(g, dest[0], dest[1], mask, 22, maxDegWin, true);
       if (sPub.node !== -1 && dPub.node !== -1 && sPub.distMeters <= maxSnapMeters && dPub.distMeters <= maxSnapMeters) {
         sSnap = sPub;
         dSnap = dPub;
