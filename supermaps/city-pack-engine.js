@@ -474,6 +474,37 @@
     return null;
   }
 
+  function findAllCitiesForCoord(lng, lat) {
+    if (!_manifest || !Array.isArray(_manifest.cities)) return [];
+    return _manifest.cities.filter(c => pointInBbox(lng, lat, c.bbox));
+  }
+
+  function computeOverlapBridgeCoord(sBbox, dBbox, startCoord, destCoord) {
+    if (!Array.isArray(sBbox) || !Array.isArray(dBbox)) return null;
+    const minLng = Math.max(sBbox[0], dBbox[0]);
+    const maxLng = Math.min(sBbox[2], dBbox[2]);
+    const minLat = Math.max(sBbox[1], dBbox[1]);
+    const maxLat = Math.min(sBbox[3], dBbox[3]);
+    // Allow touching 2x2 grid edges (up to ~0.008 deg gap) or overlapping boxes
+    if (minLng > maxLng + 0.008 || minLat > maxLat + 0.008) return null;
+    const midLng = (startCoord[0] + destCoord[0]) / 2;
+    const midLat = (startCoord[1] + destCoord[1]) / 2;
+    const clamp = (v, lo, hi) => Math.max(Math.min(lo, hi), Math.min(Math.max(lo, hi), v));
+    const cMinLng = Math.min(minLng, maxLng);
+    const cMaxLng = Math.max(minLng, maxLng);
+    const cMinLat = Math.min(minLat, maxLat);
+    const cMaxLat = Math.max(minLat, maxLat);
+    // Pick center-biased overlap point aligned with start->dest line
+    const tLat = (cMinLat + cMaxLat) / 2;
+    const spanLat = destCoord[1] - startCoord[1];
+    let projLng = midLng;
+    if (Math.abs(spanLat) > 1e-5) {
+      const t = Math.max(0, Math.min(1, (tLat - startCoord[1]) / spanLat));
+      projLng = startCoord[0] + t * (destCoord[0] - startCoord[0]);
+    }
+    return [clamp(projLng, cMinLng, cMaxLng), clamp(midLat, cMinLat, cMaxLat)];
+  }
+
   async function getAllCachedMeta() {
     try {
       return await idbOp(openPacksDb(), 'meta', 'readonly', (s) => s.getAll());
@@ -1251,6 +1282,42 @@
     };
   }
 
+  async function tryOverlapLocalBridgeRoute(startCoord, destCoord, profile) {
+    const straightM = approxMetersBetween(startCoord, destCoord);
+    if (straightM > 65000) return null;
+    const sCities = findAllCitiesForCoord(startCoord[0], startCoord[1]);
+    const dCities = findAllCitiesForCoord(destCoord[0], destCoord[1]);
+    for (const sc of sCities) {
+      for (const dc of dCities) {
+        if (sc.id === dc.id) {
+          if (await downloadCityPack(sc, startCoord)) {
+            const single = await runSingleGraphRoute(sc.id, startCoord, destCoord, profile);
+            if (single && !single.fallbackRequired && single.result && single.result.routes && single.result.routes[0]) {
+              return single.result.routes[0];
+            }
+          }
+          continue;
+        }
+        const bridge = computeOverlapBridgeCoord(sc.bbox, dc.bbox, startCoord, destCoord);
+        if (!bridge) continue;
+        const okS = await downloadCityPack(sc, startCoord);
+        const okD = await downloadCityPack(dc, destCoord);
+        if (!okS || !okD) continue;
+        const leg1Res = await runSingleGraphRoute(sc.id, startCoord, bridge, profile);
+        if (!leg1Res || leg1Res.fallbackRequired || !leg1Res.result || !leg1Res.result.routes || !leg1Res.result.routes[0]) continue;
+        const leg1 = leg1Res.result.routes[0];
+        const joinCoord = (leg1.geometry && leg1.geometry.coordinates && leg1.geometry.coordinates.length > 0)
+          ? leg1.geometry.coordinates[leg1.geometry.coordinates.length - 1]
+          : bridge;
+        const leg2Res = await runSingleGraphRoute(dc.id, joinCoord, destCoord, profile);
+        if (!leg2Res || leg2Res.fallbackRequired || !leg2Res.result || !leg2Res.result.routes || !leg2Res.result.routes[0]) continue;
+        const leg2 = leg2Res.result.routes[0];
+        return stitchRouteSegments([leg1, leg2], startCoord, destCoord);
+      }
+    }
+    return null;
+  }
+
   async function computeRouteInWorker(startCoord, destCoord, profile) {
     if (!startCoord || !destCoord) {
       return { fallbackRequired: true, reason: 'invalid_coords' };
@@ -1270,64 +1337,96 @@
       if (localRes && !localRes.fallbackRequired) return localRes;
     }
 
-    // Cross-city / cross-grid or disconnected local road fallback: use India Highway Backbone + First/Last-Mile local street stitch
     const manifest = await loadManifest();
+
+    // Regional cross-boundary trips (<=65 km): try full-street overlapping/adjacent city packs FIRST for shortest route
+    let localBridgeRoute = null;
+    if (manifest) {
+      localBridgeRoute = await tryOverlapLocalBridgeRoute(startCoord, destCoord, profile).catch(() => null);
+    }
+
+    // Cross-city / cross-grid or highway corridor: India Highway Backbone + First/Last-Mile local street stitch
     if (manifest && manifest.backbone) {
       const bbOk = await ensureBackboneGraph(manifest);
       if (bbOk) {
         const bbRes = await runSingleGraphRoute('india-backbone', startCoord, destCoord, profile);
-        if (!bbRes || bbRes.fallbackRequired || !bbRes.result || !bbRes.result.routes || !bbRes.result.routes[0]) {
-          return bbRes || { fallbackRequired: true, reason: 'no_local_path' };
-        }
+        if (bbRes && !bbRes.fallbackRequired && bbRes.result && bbRes.result.routes && bbRes.result.routes[0]) {
+          const bbRoute = bbRes.result.routes[0];
+          const bbCoords = bbRoute.geometry && bbRoute.geometry.coordinates;
+          if (!Array.isArray(bbCoords) || bbCoords.length < 2) {
+            if (localBridgeRoute) {
+              return { fallbackRequired: false, result: { code: 'Ok', source: 'on-device-local-bridge', routes: [localBridgeRoute] } };
+            }
+            return bbRes;
+          }
 
-        const bbRoute = bbRes.result.routes[0];
-        const bbCoords = bbRoute.geometry && bbRoute.geometry.coordinates;
-        if (!Array.isArray(bbCoords) || bbCoords.length < 2) return bbRes;
+          const bbStart = bbCoords[0];
+          const bbEnd = bbCoords[bbCoords.length - 1];
+          let firstMileSeg = null;
+          let lastMileSeg = null;
 
-        const bbStart = bbCoords[0];
-        const bbEnd = bbCoords[bbCoords.length - 1];
-        let firstMileSeg = null;
-        let lastMileSeg = null;
-
-        if (approxMetersBetween(startCoord, bbStart) > 120) {
-          const sCity = findCityForCoord(startCoord[0], startCoord[1]);
-          if (sCity && (await downloadCityPack(sCity, startCoord))) {
-            if (pointInBbox(bbStart[0], bbStart[1], sCity.bbox)) {
-              const fmRes = await runSingleGraphRoute(sCity.id, startCoord, bbStart, profile);
-              if (fmRes && !fmRes.fallbackRequired && fmRes.result && fmRes.result.routes && fmRes.result.routes[0]) {
-                firstMileSeg = fmRes.result.routes[0];
+          if (approxMetersBetween(startCoord, bbStart) > 120) {
+            const sCity = findCityForCoord(startCoord[0], startCoord[1]);
+            if (sCity && (await downloadCityPack(sCity, startCoord))) {
+              if (pointInBbox(bbStart[0], bbStart[1], sCity.bbox)) {
+                const fmRes = await runSingleGraphRoute(sCity.id, startCoord, bbStart, profile);
+                if (fmRes && !fmRes.fallbackRequired && fmRes.result && fmRes.result.routes && fmRes.result.routes[0]) {
+                  firstMileSeg = fmRes.result.routes[0];
+                }
               }
             }
           }
-        }
 
-        if (approxMetersBetween(bbEnd, destCoord) > 120) {
-          const dCity = findCityForCoord(destCoord[0], destCoord[1]);
-          if (dCity && (await downloadCityPack(dCity, destCoord))) {
-            if (pointInBbox(bbEnd[0], bbEnd[1], dCity.bbox)) {
-              const lmRes = await runSingleGraphRoute(dCity.id, bbEnd, destCoord, profile);
-              if (lmRes && !lmRes.fallbackRequired && lmRes.result && lmRes.result.routes && lmRes.result.routes[0]) {
-                lastMileSeg = lmRes.result.routes[0];
+          if (approxMetersBetween(bbEnd, destCoord) > 120) {
+            const dCity = findCityForCoord(destCoord[0], destCoord[1]);
+            if (dCity && (await downloadCityPack(dCity, destCoord))) {
+              if (pointInBbox(bbEnd[0], bbEnd[1], dCity.bbox)) {
+                const lmRes = await runSingleGraphRoute(dCity.id, bbEnd, destCoord, profile);
+                if (lmRes && !lmRes.fallbackRequired && lmRes.result && lmRes.result.routes && lmRes.result.routes[0]) {
+                  lastMileSeg = lmRes.result.routes[0];
+                }
               }
             }
           }
-        }
 
-        const stitchedMain = stitchRouteSegments([firstMileSeg, bbRoute, lastMileSeg].filter(Boolean), startCoord, destCoord);
-        const outRoutes = [stitchedMain];
-        if (bbRes.result.routes[1]) {
-          outRoutes.push(stitchRouteSegments([firstMileSeg, bbRes.result.routes[1], lastMileSeg].filter(Boolean), startCoord, destCoord));
-        }
-
-        return {
-          ...bbRes,
-          result: {
-            ...bbRes.result,
-            source: (firstMileSeg || lastMileSeg) ? 'on-device-stitched-corridor' : bbRes.result.source,
-            routes: outRoutes
+          const stitchedMain = stitchRouteSegments([firstMileSeg, bbRoute, lastMileSeg].filter(Boolean), startCoord, destCoord);
+          const candidateRoutes = [stitchedMain];
+          if (bbRes.result.routes[1]) {
+            candidateRoutes.push(stitchRouteSegments([firstMileSeg, bbRes.result.routes[1], lastMileSeg].filter(Boolean), startCoord, destCoord));
           }
-        };
+          if (localBridgeRoute) {
+            candidateRoutes.push(localBridgeRoute);
+          }
+
+          // Always show the shortest & easiest route first
+          candidateRoutes.sort((a, b) => (a.distance - b.distance) || (a.duration - b.duration));
+          const uniqueRoutes = [];
+          for (const r of candidateRoutes) {
+            if (!uniqueRoutes.some(u => Math.abs(u.distance - r.distance) < 150 && u.summary === r.summary)) {
+              uniqueRoutes.push(r);
+            }
+            if (uniqueRoutes.length >= 3) break;
+          }
+
+          return {
+            ...bbRes,
+            result: {
+              ...bbRes.result,
+              source: localBridgeRoute && uniqueRoutes[0] === localBridgeRoute
+                ? 'on-device-local-bridge'
+                : ((firstMileSeg || lastMileSeg) ? 'on-device-stitched-corridor' : bbRes.result.source),
+              routes: uniqueRoutes
+            }
+          };
+        }
       }
+    }
+
+    if (localBridgeRoute) {
+      return {
+        fallbackRequired: false,
+        result: { code: 'Ok', source: 'on-device-local-bridge', avoidedHazardsCount: 0, routes: [localBridgeRoute] }
+      };
     }
 
     return { fallbackRequired: true, reason: 'cross_boundary' };
