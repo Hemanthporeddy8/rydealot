@@ -32,10 +32,11 @@
 body.daylight-theme {
   --bg-primary: #f1f5f9;
   --bg-surface: #ffffff;
-  --bg-surface-glass: rgba(255, 255, 255, 0.94);
-  --border-color: rgba(0, 0, 0, 0.12);
+  --bg-surface-glass: rgba(255, 255, 255, 0.96);
+  --border-color: rgba(15, 23, 42, 0.14);
+  --border-gold: rgba(217, 119, 6, 0.45);
   --text-main: #0f172a;
-  --text-muted: #64748b;
+  --text-muted: #475569;
   --road-tar: #0f172a;
   --road-cement: #64748b;
   --road-mud: #92400e;
@@ -1784,6 +1785,7 @@ body.daylight-theme #map-viewport {
   letter-spacing: 0.7px; padding: 2px 7px; border-radius: 99px;
 }
 .default-badge  { background: rgba(245,158,11,0.15); color: #f59e0b; border: 1px solid rgba(245,158,11,0.4); }
+.auto-badge     { background: rgba(6,182,212,0.15);  color: #06b6d4; border: 1px solid rgba(6,182,212,0.4); }
 .rider-badge    { background: rgba(251,191,36,0.15); color: #fbbf24; border: 1px solid rgba(251,191,36,0.4); }
 .festival-badge { background: rgba(168,85,247,0.15); color: #c084fc; border: 1px solid rgba(168,85,247,0.4); }
 .warm-badge     { background: rgba(194,68,14,0.15);  color: #f97316; border: 1px solid rgba(194,68,14,0.4); }
@@ -2000,6 +2002,29 @@ body.daylight-theme #map-viewport {
   letter-spacing: 0.3px;
 }
 
+@media (prefers-color-scheme: light) {
+  .splash-loader {
+    background: radial-gradient(circle at 50% 40%, #ffffff 0%, #eef2f6 100%);
+  }
+  .splash-title {
+    color: #0f172a;
+  }
+  .splash-subtitle,
+  .splash-status {
+    color: #475569;
+  }
+}
+body.daylight-theme .splash-loader {
+  background: radial-gradient(circle at 50% 40%, #ffffff 0%, #eef2f6 100%);
+}
+body.daylight-theme .splash-title {
+  color: #0f172a;
+}
+body.daylight-theme .splash-subtitle,
+body.daylight-theme .splash-status {
+  color: #475569;
+}
+
 /* =========================================================================
    SHARE LOCATION & DOORSTEP PHOTO (100% IN-LINK ZERO-CLOUD)
    ========================================================================= */
@@ -2008,42 +2033,6 @@ body.daylight-theme #map-viewport {
 }
 .dock-btn.share-btn:hover {
   border-color: var(--accent-cyan);
-}
-
-.dock-btn.power-btn {
-  color: #f59e0b;
-}
-.dock-btn.power-btn.active {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #000;
-  border-color: #f59e0b;
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.6);
-}
-
-.dock-btn.data-btn {
-  color: #06b6d4;
-}
-.dock-btn.data-btn.active {
-  background: linear-gradient(135deg, #06b6d4, #0891b2);
-  color: #000;
-  border-color: #06b6d4;
-  box-shadow: 0 0 14px rgba(6, 182, 212, 0.6);
-}
-
-/* POWER SAVER TRUE AMOLED BLACK THEME */
-body.power-saver-active {
-  --bg-primary: #000000;
-  --bg-surface: #040507;
-  --bg-surface-glass: rgba(0, 0, 0, 0.96);
-  --border-color: rgba(255, 255, 255, 0.08);
-}
-body.power-saver-active #map-viewport {
-  background: #000000 !important;
-}
-body.power-saver-active .golden-pin-pulse,
-body.power-saver-active .pulse-indicator {
-  animation: none !important;
-  opacity: 0.3;
 }
 
 /* Share Modal Container */
@@ -2704,10 +2693,10 @@ body.power-saver-active .pulse-indicator {
   background: rgba(220, 38, 38, 0.28);
   color: #fca5a5;
 }
-.theme-light .dock-btn.hazard-btn {
+body.daylight-theme .dock-btn.hazard-btn {
   color: #b91c1c;
   border-color: rgba(185, 28, 28, 0.35);
-  background: rgba(254, 226, 226, 0.92);
+  background: rgba(254, 226, 226, 0.95);
 }
 
 .hazard-type-grid {
@@ -2741,7 +2730,7 @@ body.power-saver-active .pulse-indicator {
   color: #fef3c7;
   box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
 }
-.theme-light .hazard-type-btn.active {
+body.daylight-theme .hazard-type-btn.active {
   color: #78350f;
   background: rgba(245, 158, 11, 0.2);
 }
@@ -2779,7 +2768,7 @@ body.power-saver-active .pulse-indicator {
   border-color: var(--accent-cyan);
   color: #67e8f9;
 }
-.theme-light .hazard-loc-btn.active {
+body.daylight-theme .hazard-loc-btn.active {
   color: #0e7490;
   background: rgba(6, 182, 212, 0.14);
 }
@@ -2793,7 +2782,7 @@ body.power-saver-active .pulse-indicator {
   border: 1px solid var(--border-color);
   font-family: var(--font-mono);
 }
-.theme-light .hazard-coords-pill {
+body.daylight-theme .hazard-coords-pill {
   background: rgba(15, 23, 42, 0.06);
 }
 
@@ -2849,4 +2838,331 @@ body.power-saver-active .pulse-indicator {
   border-top: 1px solid #e2e8f0;
   word-break: break-word;
 }
+
+/* =========================================================================
+   COMPLETE LIGHT MODE (body.daylight-theme) OVERRIDES
+   Matches daylight map surfaces with crisp shadows & high-contrast ink
+   ========================================================================= */
+body.daylight-theme .search-bar-card {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+body.daylight-theme .search-bar-card:focus-within {
+  border-color: #d97706;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16), 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+body.daylight-theme .search-input {
+  color: #0f172a;
+}
+body.daylight-theme .search-input::placeholder {
+  color: #64748b;
+}
+body.daylight-theme .search-bar-divider {
+  background: rgba(15, 23, 42, 0.12);
+}
+body.daylight-theme .search-dir-btn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(217, 119, 6, 0.35);
+  color: #b45309;
+}
+body.daylight-theme .search-dir-btn:hover {
+  background: #f59e0b;
+  color: #0f172a;
+}
+
+body.daylight-theme .chip-btn {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+}
+body.daylight-theme .chip-btn.active,
+body.daylight-theme .chip-btn:hover {
+  background: #f59e0b;
+  border-color: #d97706;
+  color: #0f172a;
+}
+
+body.daylight-theme .search-dropdown {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+}
+body.daylight-theme .search-item {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+body.daylight-theme .search-item:hover,
+body.daylight-theme .search-item.active {
+  background: rgba(245, 158, 11, 0.12);
+}
+body.daylight-theme .search-item-icon {
+  background: #f1f5f9;
+  color: #475569;
+}
+body.daylight-theme .search-item-badge {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+body.daylight-theme .surface-legend-bar {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+}
+body.daylight-theme .dot-tar {
+  background: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+}
+body.daylight-theme .dot-cement {
+  background: #64748b;
+}
+
+body.daylight-theme .dock-btn {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .dock-btn:hover {
+  background: #ffffff;
+  border-color: #d97706;
+}
+body.daylight-theme .dock-btn.share-btn {
+  color: #0284c7;
+}
+body.daylight-theme .dock-btn.gold-btn {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0f172a;
+  border: none;
+}
+
+body.daylight-theme #location-permission-banner {
+  background: rgba(255, 255, 255, 0.97) !important;
+  color: #0f172a !important;
+  border-color: rgba(217, 119, 6, 0.45) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18) !important;
+}
+body.daylight-theme #location-permission-banner .loc-banner-manual-btn {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+body.daylight-theme .directions-card {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(217, 119, 6, 0.45);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+}
+body.daylight-theme .dir-close-btn,
+body.daylight-theme .close-panel-btn,
+body.daylight-theme .icon-clear-sm,
+body.daylight-theme .modal-close-btn,
+body.daylight-theme .profile-close-btn,
+body.daylight-theme .theme-picker-close,
+body.daylight-theme .btn-floating-cancel {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .icon-clear-sm:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+body.daylight-theme .vehicle-switcher {
+  background: #f1f5f9;
+}
+body.daylight-theme .dir-inputs-box {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .swap-dir-btn {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+body.daylight-theme .alt-route-pill {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .alt-route-pill:hover {
+  background: #f1f5f9;
+}
+body.daylight-theme .alt-route-pill.active .alt-route-name {
+  color: #0f172a;
+}
+body.daylight-theme .route-main-time,
+body.daylight-theme .floating-route-time {
+  color: #0284c7;
+}
+
+body.daylight-theme .bottom-panel {
+  background: rgba(255, 255, 255, 0.97);
+  border-top-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .panel-drag-handle {
+  background: rgba(15, 23, 42, 0.2);
+}
+body.daylight-theme .btn-nav-secondary {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+body.daylight-theme .floating-route-bar {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: #d97706;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(245, 158, 11, 0.15);
+}
+body.daylight-theme .nav-hud-card {
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+}
+body.daylight-theme .nav-distance-text {
+  color: #0f172a;
+}
+body.daylight-theme .nav-shortcut-card {
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .nav-flyover-card {
+  background: linear-gradient(135deg, #fef3c7, #fffbeb);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .flyover-instruction {
+  color: #92400e;
+}
+body.daylight-theme .flyover-sub {
+  color: #475569;
+}
+body.daylight-theme .tap-select-banner,
+body.daylight-theme .map-pin-dropper-bar {
+  background: rgba(255, 255, 255, 0.97);
+  color: #0f172a;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+body.daylight-theme .map-pin-dropper-text {
+  color: #0f172a;
+}
+body.daylight-theme .tap-select-banner button {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+body.daylight-theme .doorstep-arrival-card {
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.2);
+}
+body.daylight-theme .doorstep-title {
+  color: #0f172a;
+}
+body.daylight-theme .doorstep-close-btn {
+  background: #f1f5f9;
+  color: #334155;
+}
+body.daylight-theme .supermaps-toast {
+  background: rgba(255, 255, 255, 0.98);
+  color: #0f172a;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+body.daylight-theme .modal-overlay {
+  background: rgba(15, 23, 42, 0.45);
+}
+body.daylight-theme .modal-container {
+  background: #ffffff;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+}
+body.daylight-theme .profile-hero {
+  background: linear-gradient(160deg, #fffbeb 0%, #f8fafc 60%, #ffffff 100%);
+}
+body.daylight-theme .profile-modal-container .profile-stats-row,
+body.daylight-theme .profile-stat-box,
+body.daylight-theme .profile-biz-empty,
+body.daylight-theme .profile-avatar-block {
+  background: #f8fafc;
+}
+body.daylight-theme .form-input,
+body.daylight-theme .form-select,
+body.daylight-theme .feedback-comment-textarea {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+body.daylight-theme .form-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+body.daylight-theme .pin-picker-box,
+body.daylight-theme .plan-card,
+body.daylight-theme .biz-modal-tabs,
+body.daylight-theme .photo-preview-wrap,
+body.daylight-theme .feedback-chip,
+body.daylight-theme .hazard-type-btn,
+body.daylight-theme .hazard-loc-btn {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .hazard-type-btn {
+  color: #0f172a;
+}
+body.daylight-theme .theme-picker-sheet {
+  background: #ffffff;
+  box-shadow: 0 -14px 40px rgba(15, 23, 42, 0.2);
+}
+body.daylight-theme .theme-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+body.daylight-theme .theme-preview-strip {
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .source-chip {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #475569;
+}
+body.daylight-theme .source-chip.active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: #d97706;
+  color: #78350f;
+}
+body.daylight-theme .btn-share-copy,
+body.daylight-theme .btn-skip-feedback {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+body.daylight-theme .btn-quick-share-secondary {
+  background: #f8fafc;
+  color: #475569;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+body.daylight-theme .btn-quick-share-secondary:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+body.daylight-theme .feedback-star {
+  color: rgba(15, 23, 42, 0.18);
+}
+body.daylight-theme #manual-loc-panel {
+  background: #ffffff !important;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2) !important;
+}
+body.daylight-theme #manual-loc-input {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+body.daylight-theme .safety-buffer-pill {
+  background: rgba(254, 226, 226, 0.96);
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.4);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
 
