@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -189,6 +190,13 @@ public class MainActivity extends AppCompatActivity {
 
                 // Internal Rydealot domains stay inside the native WebView
                 return false;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                // Prevent a stale keep-screen-on flag when navigating to a different page
+                setNativeKeepScreenOn(false);
             }
 
             @Override
@@ -410,6 +418,22 @@ public class MainActivity extends AppCompatActivity {
                     });
             });
         }
+
+        @JavascriptInterface
+        public void setKeepScreenOn(boolean keepOn) {
+            setNativeKeepScreenOn(keepOn);
+        }
+    }
+
+    private void setNativeKeepScreenOn(boolean keepOn) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (keepOn) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
     }
 
     @Override
@@ -426,6 +450,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (webView != null) {
             webView.destroy();
             webView = null;

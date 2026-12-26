@@ -2306,6 +2306,48 @@
   }
 
   var truckGpsWatchId = null;
+  var truckScreenWakeLock = null;
+  function setAlongWithAndroidKeepScreenOn(keepOn) {
+    try {
+      if (window.RydealotAndroid && typeof window.RydealotAndroid.setKeepScreenOn === 'function') {
+        window.RydealotAndroid.setKeepScreenOn(!!keepOn);
+      }
+    } catch (e) {}
+  }
+  function acquireAlongWithWakeLock() {
+    setAlongWithAndroidKeepScreenOn(true);
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        if (truckScreenWakeLock && !truckScreenWakeLock.released) return;
+        navigator.wakeLock.request('screen').then(function(lock) {
+          if (truckGpsWatchId === null) {
+            try { lock.release(); } catch (e) {}
+            setAlongWithAndroidKeepScreenOn(false);
+            return;
+          }
+          truckScreenWakeLock = lock;
+          lock.addEventListener('release', function() {
+            if (truckScreenWakeLock === lock) truckScreenWakeLock = null;
+          });
+        }).catch(function() {});
+      }
+    } catch (e) {}
+  }
+  function releaseAlongWithWakeLock() {
+    setAlongWithAndroidKeepScreenOn(false);
+    if (truckScreenWakeLock) {
+      var lock = truckScreenWakeLock;
+      truckScreenWakeLock = null;
+      try { lock.release(); } catch (e) {}
+    }
+  }
+  document.addEventListener('visibilitychange', function() {
+    if (truckGpsWatchId !== null && document.visibilityState === 'visible') {
+      acquireAlongWithWakeLock();
+    }
+  });
+  window.addEventListener('pagehide', releaseAlongWithWakeLock);
+
   function startTruckGpsBroadcasting(phone) {
     if (!navigator.geolocation) return;
     if (truckGpsWatchId !== null) return; // already running
@@ -2321,6 +2363,7 @@
         updated_at: new Date().toISOString()
       }).catch(function(){});
     }, function(err){}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 12000 });
+    acquireAlongWithWakeLock();
   }
 
   function loadMyDriverTrips() {

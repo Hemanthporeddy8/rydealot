@@ -44,8 +44,47 @@
     heartbeatTimer: null,
     wsClient: null,
     unloadHookAttached: false,
-    locationCallbacks: []
+    locationCallbacks: [],
+    screenWakeLock: null
   };
+
+  // ==================== 0. SCREEN WAKE LOCK (ANDROID APK + WEB) ====================
+  function setAndroidKeepScreenOn(keepOn) {
+    try {
+      if (window.RydealotAndroid && typeof window.RydealotAndroid.setKeepScreenOn === 'function') {
+        window.RydealotAndroid.setKeepScreenOn(!!keepOn);
+      }
+    } catch (e) {}
+  }
+
+  function acquireScreenWakeLock() {
+    setAndroidKeepScreenOn(true);
+    try {
+      if (typeof navigator !== 'undefined' && 'wakeLock' in navigator && navigator.wakeLock.request) {
+        if (state.screenWakeLock && !state.screenWakeLock.released) return;
+        navigator.wakeLock.request('screen').then(function(lock) {
+          if (!state.isOnline) {
+            try { lock.release(); } catch (e) {}
+            setAndroidKeepScreenOn(false);
+            return;
+          }
+          state.screenWakeLock = lock;
+          lock.addEventListener('release', function() {
+            if (state.screenWakeLock === lock) state.screenWakeLock = null;
+          });
+        }).catch(function() {});
+      }
+    } catch (e) {}
+  }
+
+  function releaseScreenWakeLock() {
+    setAndroidKeepScreenOn(false);
+    if (state.screenWakeLock) {
+      var lock = state.screenWakeLock;
+      state.screenWakeLock = null;
+      try { lock.release(); } catch (e) {}
+    }
+  }
 
   // ==================== 1. MATHEMATICAL GEODESY HELPERS ====================
 
@@ -126,8 +165,17 @@
       } catch(e){}
     };
 
-    window.addEventListener('pagehide', sendOfflineBeacon);
-    window.addEventListener('beforeunload', sendOfflineBeacon);
+    var onUnload = function() {
+      releaseScreenWakeLock();
+      sendOfflineBeacon();
+    };
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
+    document.addEventListener('visibilitychange', function() {
+      if (state.isOnline && document.visibilityState === 'visible') {
+        acquireScreenWakeLock();
+      }
+    });
   }
 
   // ==================== 3. CLOUDFLARE EDGE WEBSOCKET ENGINE ====================
@@ -411,6 +459,7 @@
       }
 
       setupEdgeUnloadBeacon();
+      acquireScreenWakeLock();
 
       if (navigator.geolocation) {
         if (state.watchId) navigator.geolocation.clearWatch(state.watchId);
@@ -449,6 +498,7 @@
 
     stop: function() {
       state.isOnline = false;
+      releaseScreenWakeLock();
 
       if (state.watchId) {
         navigator.geolocation.clearWatch(state.watchId);

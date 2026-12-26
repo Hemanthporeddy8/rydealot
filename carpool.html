@@ -1328,7 +1328,7 @@
   function ensurePackEngineLoaded() {
     if (window.SupermapsPackEngine) return Promise.resolve(true);
     if (_packEngineLoadPromise) return _packEngineLoadPromise;
-    _packEngineLoadPromise = loadScriptOnce('supermaps/city-pack-engine.js?v=1.5')
+    _packEngineLoadPromise = loadScriptOnce('supermaps/city-pack-engine.js?v=1.6')
       .then(function() { return !!window.SupermapsPackEngine; })
       .catch(function() {
         _packEngineLoadPromise = null;

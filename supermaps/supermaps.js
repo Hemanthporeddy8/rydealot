@@ -95,11 +95,13 @@ let _communityShortcuts = [];
 let _activeNavShortcutId = null;
 let _completedShortcutRidesLogged = {};
 
-// In-Link Zero-Cloud Doorstep Sharing & Eco Mode State
+// In-Link Zero-Cloud Doorstep Sharing State
 let _compressedDoorstepPhotoDataUrl = null;
 let _shareSourceMode = 'gps'; // 'gps' or 'pin'
-let isPowerSaverActive = localStorage.getItem('rydealot_power_saver') === 'true';
-let isDataSaverActive = localStorage.getItem('rydealot_data_saver') === 'true';
+try {
+  localStorage.removeItem('rydealot_power_saver');
+  localStorage.removeItem('rydealot_data_saver');
+} catch (e) {}
 let _hasShownArrivalDoorstep = false;
 let _hasArrivedDestination = false;
 let _selectedFeedbackRating = 5;
@@ -226,16 +228,52 @@ const THEMES = {
   }
 };
 
-// Normalize legacy theme keys saved in localStorage (gold/autonight/neon -> dark, chai/heritage -> light)
-function resolveThemeKey(rawKey) {
-  if (rawKey === 'light' || rawKey === 'chai' || rawKey === 'heritage') return 'light';
-  return 'dark';
+// Detect device/mobile theme preference (Dark vs Light)
+const _deviceThemeMedia = (typeof window !== 'undefined' && typeof window.matchMedia === 'function')
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+function getDeviceThemeKey() {
+  return (_deviceThemeMedia && _deviceThemeMedia.matches) ? 'dark' : 'light';
 }
 
-// Active theme — load from localStorage or default to Dark
-let activeThemeKey = resolveThemeKey(localStorage.getItem('rydealot_map_theme'));
-try { localStorage.setItem('rydealot_map_theme', activeThemeKey); } catch (e) {}
+// Normalize theme mode ('system' | 'dark' | 'light')
+function resolveThemeMode(rawMode) {
+  if (rawMode === 'light' || rawMode === 'chai' || rawMode === 'heritage') return 'light';
+  if (rawMode === 'dark' || rawMode === 'gold' || rawMode === 'autonight' || rawMode === 'neon') return 'dark';
+  return 'system';
+}
+
+function resolveThemeKey(rawKey) {
+  const mode = resolveThemeMode(rawKey);
+  return mode === 'system' ? getDeviceThemeKey() : mode;
+}
+
+// Active theme mode defaults to 'system' so maps automatically adopt the mobile theme
+let activeThemeMode = resolveThemeMode(localStorage.getItem('rydealot_map_theme_mode'));
+let activeThemeKey = resolveThemeKey(activeThemeMode);
 function getActiveTheme() { return THEMES[activeThemeKey] || THEMES.dark; }
+
+// Live-sync when user toggles their phone's Dark/Light mode while Supermaps is open
+if (_deviceThemeMedia) {
+  const handleDeviceThemeChange = () => {
+    if (activeThemeMode !== 'system') return;
+    const nextKey = getDeviceThemeKey();
+    if (nextKey === activeThemeKey) return;
+    activeThemeKey = nextKey;
+    applyThemeOverrides();
+    _styleReloadPending = true;
+    if (map && typeof map.setStyle === 'function') {
+      map.setStyle(buildVectorStyle(), { diff: false });
+    }
+    updateThemePickerSelection();
+  };
+  if (typeof _deviceThemeMedia.addEventListener === 'function') {
+    _deviceThemeMedia.addEventListener('change', handleDeviceThemeChange);
+  } else if (typeof _deviceThemeMedia.addListener === 'function') {
+    _deviceThemeMedia.addListener(handleDeviceThemeChange);
+  }
+}
 
 // Track map layer click listeners so theme reloads never register duplicate handlers
 const _boundClickLayers = new Set();
@@ -249,7 +287,110 @@ function buildVectorStyle() {
   let vectorLayers = [];
   if (typeof basemaps !== 'undefined' && basemaps.layers && typeof theme.flavor === 'function') {
     const customFlavor = theme.flavor(basemaps);
-    vectorLayers = basemaps.layers('protomaps', customFlavor, { lang: 'en' });
+    vectorLayers = basemaps.layers('protomaps', customFlavor, { lang: 'en' }).map((layer) => {
+      if (!layer || !layer.layout) return layer;
+      const layout = Object.assign({}, layer.layout);
+      const paint = Object.assign({}, layer.paint || {});
+      const englishNameExpr = ['coalesce', ['get', 'name:en'], ['get', 'name']];
+
+      if (layer.id === 'places_subplace') {
+        return Object.assign({}, layer, {
+          minzoom: 10,
+          filter: ['in', ['get', 'kind'], ['literal', ['neighbourhood', 'macrohood', 'suburb', 'quarter', 'microhood', 'city_block']]],
+          layout: Object.assign(layout, {
+            'text-field': englishNameExpr,
+            'text-font': ['Noto Sans Medium'],
+            'text-max-width': 8,
+            'text-letter-spacing': 0.06,
+            'text-padding': ['interpolate', ['linear'], ['zoom'], 10, 4, 12, 8, 15, 10],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 12, 12, 14, 13.5, 16, 15.5],
+            'text-transform': 'uppercase'
+          }),
+          paint: Object.assign(paint, {
+            'text-halo-width': 1.5
+          })
+        });
+      }
+
+      if (layer.id === 'places_locality') {
+        return Object.assign({}, layer, {
+          layout: Object.assign(layout, {
+            'text-field': englishNameExpr,
+            'text-padding': ['interpolate', ['linear'], ['zoom'], 5, 3, 8, 5, 12, 7]
+          }),
+          paint: Object.assign(paint, {
+            'text-halo-width': 1.5
+          })
+        });
+      }
+
+      if (layer.id === 'places_region') {
+        return Object.assign({}, layer, {
+          layout: Object.assign(layout, {
+            'text-field': ['step', ['zoom'], ['coalesce', ['get', 'ref:en'], ['get', 'ref'], ['get', 'name:en'], ['get', 'name']], 6, englishNameExpr]
+          })
+        });
+      }
+
+      if (layer.id === 'roads_labels_major') {
+        return Object.assign({}, layer, {
+          layout: Object.assign(layout, {
+            'text-field': englishNameExpr,
+            'text-font': ['Noto Sans Regular']
+          })
+        });
+      }
+
+      if (layer.id === 'roads_labels_minor') {
+        return Object.assign({}, layer, {
+          minzoom: 14,
+          layout: Object.assign(layout, {
+            'text-field': englishNameExpr,
+            'text-font': ['Noto Sans Regular']
+          })
+        });
+      }
+
+      if (layer.id === 'water_waterway_label' || layer.id === 'water_label_ocean' || layer.id === 'water_label_lakes' || layer.id === 'earth_label_islands') {
+        return Object.assign({}, layer, {
+          layout: Object.assign(layout, {
+            'text-field': englishNameExpr,
+            'text-font': ['Noto Sans Italic']
+          })
+        });
+      }
+
+      if (layer.id === 'pois') {
+        const poiKinds = [
+          'hospital', 'pharmacy', 'fuel', 'bank', 'atm', 'police', 'hotel', 'mall', 'place_of_worship', 'parking',
+          'supermarket', 'convenience', 'restaurant', 'cafe', 'fast_food', 'bar', 'clothes', 'electronics',
+          'post_office', 'attraction', 'museum', 'theatre', 'books', 'beauty',
+          'beach', 'forest', 'marina', 'park', 'peak', 'zoo', 'garden', 'bench',
+          'aerodrome', 'station', 'bus_stop', 'bus_station', 'ferry_terminal',
+          'stadium', 'university', 'college', 'library', 'school', 'animal', 'toilets', 'drinking_water'
+        ];
+        return Object.assign({}, layer, {
+          filter: ['all',
+            ['in', ['get', 'kind'], ['literal', poiKinds]],
+            ['>=', ['zoom'], ['+', ['coalesce', ['get', 'min_zoom'], 14], 0]]
+          ],
+          layout: Object.assign(layout, {
+            'icon-image': ['match', ['get', 'kind'],
+              'station', 'train_station',
+              'bus_station', 'bus_stop',
+              'college', 'university',
+              ['get', 'kind']
+            ],
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.72, 16, 0.9, 18, 1.05],
+            'text-field': englishNameExpr,
+            'text-font': ['Noto Sans Regular'],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 14, 10, 16, 12, 18, 15]
+          })
+        });
+      }
+
+      return layer;
+    });
   }
 
   return {
@@ -269,10 +410,58 @@ function buildVectorStyle() {
   };
 }
 
+// Register crisp retina POI badge icons for kinds missing from the base Protomaps v4 sprite sheet
+function registerCustomPoiIcons(targetMap, isDark) {
+  if (!targetMap || typeof targetMap.addImage !== 'function' || typeof document === 'undefined') return;
+  const specs = [
+    { id: 'hospital', bg: '#dc2626', draw: (ctx) => { ctx.fillRect(13.5, 8.5, 5, 15); ctx.fillRect(8.5, 13.5, 15, 5); } },
+    { id: 'pharmacy', bg: '#059669', draw: (ctx) => { ctx.fillRect(14, 9.5, 4, 13); ctx.fillRect(9.5, 14, 13, 4); ctx.strokeRect(8.5, 8.5, 15, 15); } },
+    { id: 'fuel', bg: '#d97706', draw: (ctx) => { ctx.fillRect(9.5, 9, 9.5, 14); ctx.strokeRect(19, 11.5, 3, 7); ctx.fillStyle = '#d97706'; ctx.fillRect(11.5, 11, 5.5, 4.5); } },
+    { id: 'bank', bg: '#4f46e5', draw: (ctx) => { ctx.beginPath(); ctx.moveTo(16, 8); ctx.lineTo(24, 12.5); ctx.lineTo(8, 12.5); ctx.closePath(); ctx.fill(); ctx.fillRect(9.5, 14, 2.5, 7); ctx.fillRect(14.75, 14, 2.5, 7); ctx.fillRect(20, 14, 2.5, 7); ctx.fillRect(8, 22, 16, 2); } },
+    { id: 'atm', bg: '#0d9488', draw: (ctx) => { ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ATM', 16, 16.5); } },
+    { id: 'police', bg: '#1d4ed8', draw: (ctx) => { ctx.beginPath(); ctx.moveTo(16, 7.5); ctx.lineTo(23, 10.5); ctx.lineTo(22, 18.5); ctx.lineTo(16, 24); ctx.lineTo(10, 18.5); ctx.lineTo(9, 10.5); ctx.closePath(); ctx.fill(); } },
+    { id: 'hotel', bg: '#7c3aed', draw: (ctx) => { ctx.fillRect(8, 16, 16, 3.5); ctx.fillRect(8, 11, 2.5, 11.5); ctx.fillRect(21.5, 14, 2.5, 8.5); ctx.beginPath(); ctx.arc(13, 13.5, 2.2, 0, Math.PI * 2); ctx.fill(); } },
+    { id: 'mall', bg: '#ea580c', draw: (ctx) => { ctx.fillRect(9.5, 12.5, 13, 11); ctx.beginPath(); ctx.arc(16, 12.5, 3.8, Math.PI, 0); ctx.stroke(); } },
+    { id: 'place_of_worship', bg: '#c2410c', draw: (ctx) => { ctx.beginPath(); ctx.moveTo(16, 7.5); ctx.lineTo(22.5, 15.5); ctx.lineTo(9.5, 15.5); ctx.closePath(); ctx.fill(); ctx.fillRect(10.5, 15.5, 11, 7.5); ctx.fillStyle = '#c2410c'; ctx.fillRect(14, 18, 4, 5); } },
+    { id: 'parking', bg: '#475569', draw: (ctx) => { ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('P', 16, 16.8); } }
+  ];
+
+  const ringColor = isDark ? 'rgba(255,255,255,0.85)' : '#ffffff';
+  for (const s of specs) {
+    if (targetMap.hasImage && targetMap.hasImage(s.id)) continue;
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.beginPath();
+    ctx.arc(16, 16, 14, 0, Math.PI * 2);
+    ctx.fillStyle = s.bg;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ringColor;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    s.draw(ctx);
+
+    const imgData = ctx.getImageData(0, 0, 32, 32);
+    targetMap.addImage(s.id, { width: 32, height: 32, data: imgData.data }, { pixelRatio: 2 });
+  }
+}
+
 // Fast UI theme class update
 function applyThemeOverrides() {
   const theme = getActiveTheme();
   document.body.classList.toggle('daylight-theme', !theme.isDark);
+  document.body.classList.toggle('theme-light', !theme.isDark);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', theme.isDark ? '#0a0b0e' : '#f4f5f7');
   if (window.Rydo3DMascot) {
     window.Rydo3DMascot.setTheme(theme.isDark);
   }
@@ -287,7 +476,7 @@ function syncRydo3DMascot(lngLat = userLngLat, bearingDeg = null, opts = {}) {
   }
   mascot.setMode(activeVehicleMode);
   mascot.setTheme(getActiveTheme().isDark);
-  mascot.setNavigationState(isNavigating, isPowerSaverActive);
+  mascot.setNavigationState(isNavigating, false);
   if (lngLat && Array.isArray(lngLat)) {
     const isLastSeenFlag = typeof opts.isLastSeen === 'boolean' ? opts.isLastSeen : !hasRealGpsLock;
     mascot.setPose(lngLat, bearingDeg, { isLastSeen: isLastSeenFlag });
@@ -308,12 +497,19 @@ window.addEventListener('rydo3dmascot:ready', () => {
   syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock });
 });
 
-// Set a new theme — saves to localStorage, reloads map style
-function setMapTheme(themeKey) {
-  const resolved = resolveThemeKey(themeKey);
+// Set a new theme mode ('system' | 'dark' | 'light') — saves preference & reloads map style
+function setMapTheme(themeMode) {
+  const mode = resolveThemeMode(themeMode);
+  const resolved = resolveThemeKey(mode);
   if (!THEMES[resolved]) return;
+  activeThemeMode = mode;
   activeThemeKey = resolved;
-  localStorage.setItem('rydealot_map_theme', resolved);
+  try {
+    localStorage.setItem('rydealot_map_theme_mode', mode);
+    if (mode === 'system') localStorage.removeItem('rydealot_map_theme');
+    else localStorage.setItem('rydealot_map_theme', resolved);
+  } catch (e) {}
+  applyThemeOverrides();
   _styleReloadPending = true;
   if (map) map.setStyle(buildVectorStyle(), { diff: false });
   updateThemePickerSelection();
@@ -332,7 +528,7 @@ function closeThemePicker() {
 }
 function updateThemePickerSelection() {
   document.querySelectorAll('.theme-card').forEach(card => {
-    card.classList.toggle('selected', card.dataset.theme === activeThemeKey);
+    card.classList.toggle('selected', card.dataset.theme === activeThemeMode);
   });
 }
 
@@ -342,7 +538,7 @@ function toggleMapTheme() { openThemePicker(); }
 
 // 1. INITIALIZE MAPLIBRE WITH PMTILES PROTOCOL
 window.addEventListener('DOMContentLoaded', () => {
-  initEcoPowerSaver();
+  applyThemeOverrides();
   initMapEngine();
   registerServiceWorker();
   initNetworkListeners();
@@ -429,7 +625,7 @@ function initMapEngine() {
   }
 
   // Apply saved theme class to body immediately (before map loads)
-  document.body.classList.toggle('daylight-theme', !getActiveTheme().isDark);
+  applyThemeOverrides();
 
   const isWithinIndiaBounds = (lng, lat) => (
     typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat) &&
@@ -548,9 +744,10 @@ function initMapEngine() {
     }
   });
 
-  // Initial load — apply theme overrides + 3D mascot + GIS overlays + flyovers + shortcuts + check deep-link URL params
+  // Initial load — apply theme overrides + custom POI icons + 3D mascot + GIS overlays + flyovers + shortcuts + check deep-link URL params
   map.on('load', () => {
     applyThemeOverrides();
+    registerCustomPoiIcons(map, getActiveTheme().isDark);
     syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: !hasRealGpsLock });
     renderAdminGisOverlays();
     renderFlyoverOverlays();
@@ -559,9 +756,10 @@ function initMapEngine() {
     checkUrlLaunchParameters();
   });
 
-  // Re-apply everything after setStyle() (theme change wipes all layers)
+  // Re-apply everything after setStyle() (theme change wipes all layers & images)
   map.on('style.load', () => {
     applyThemeOverrides();
+    registerCustomPoiIcons(map, getActiveTheme().isDark);
     renderAdminGisOverlays();
     renderFlyoverOverlays();
     loadCommunityShortcuts();
@@ -970,7 +1168,7 @@ function showLocationPermissionBanner(mode = 'none', cityLabel = '') {
       <button type="button" id="btn-allow-gps-loc" onclick="requestUserLocationPermission()" style="flex:1.15; background:linear-gradient(135deg,#f59e0b,#d97706); color:#000; border:none; padding:9px 12px; border-radius:11px; font-weight:800; font-size:0.8rem; cursor:pointer; font-family:inherit; box-shadow:0 4px 12px rgba(245,158,11,0.3);">
         📍 Allow Location
       </button>
-      <button type="button" onclick="dismissLocationPermissionBanner(); openManualLocationSetter()" style="flex:1; background:rgba(255,255,255,0.08); color:var(--text-main); border:1px solid var(--border-color); padding:9px 12px; border-radius:11px; font-weight:700; font-size:0.8rem; cursor:pointer; font-family:inherit;">
+      <button type="button" class="loc-banner-manual-btn" onclick="dismissLocationPermissionBanner(); openManualLocationSetter()" style="flex:1; background:rgba(255,255,255,0.08); color:var(--text-main); border:1px solid var(--border-color); padding:9px 12px; border-radius:11px; font-weight:700; font-size:0.8rem; cursor:pointer; font-family:inherit;">
         🔍 Set Manually
       </button>
     </div>
@@ -1043,13 +1241,40 @@ function searchManualLocation(query) {
       if (!window.SupermapsPackEngine.hasTownsIndex()) {
         await window.SupermapsPackEngine.ensureTownsIndex().catch(() => false);
       }
-      const localPackHits = window.SupermapsPackEngine.searchLocalCityPlaces(query.trim(), bias, 6);
+      const localPackHits = window.SupermapsPackEngine.searchLocalCityPlaces(query.trim(), bias, 8);
       items = localPackHits.map(p => ({
         title: String(p.display_name || '').split(',')[0].trim(),
         subtitle: String(p.display_name || '').split(',').slice(1).map(s => s.trim()).join(', '),
         lng: p.lon,
         lat: p.lat
       }));
+    }
+    if (items.length < 3) {
+      try {
+        const params = new URLSearchParams({ q: query.trim(), limit: '8' });
+        if (bias) { params.set('lat', String(bias[1])); params.set('lon', String(bias[0])); }
+        const res = await fetch(`/api/geo/search?${params.toString()}`);
+        if (res.ok) {
+          const rows = await res.json();
+          if (Array.isArray(rows)) {
+            const seen = new Set(items.map(it => `${it.title.toLowerCase()}|${Number(it.lat).toFixed(3)}|${Number(it.lng).toFixed(3)}`));
+            rows.forEach(p => {
+              const title = String(p.display_name || '').split(',')[0].trim();
+              const lng = Number(p.lon);
+              const lat = Number(p.lat);
+              const k = `${title.toLowerCase()}|${lat.toFixed(3)}|${lng.toFixed(3)}`;
+              if (!title || !Number.isFinite(lat) || !Number.isFinite(lng) || seen.has(k)) return;
+              seen.add(k);
+              items.push({
+                title,
+                subtitle: String(p.display_name || '').split(',').slice(1).map(s => s.trim()).join(', '),
+                lng,
+                lat
+              });
+            });
+          }
+        }
+      } catch (e) {}
     }
 
     el.innerHTML = '';
@@ -1459,7 +1684,7 @@ async function fetchPlaceSuggestions(query, targetType, opts = {}) {
     await window.SupermapsPackEngine.ensureTownsIndex().catch(() => false);
   }
   const packMatches = window.SupermapsPackEngine
-    ? window.SupermapsPackEngine.searchLocalCityPlaces(query, bias, 10)
+    ? window.SupermapsPackEngine.searchLocalCityPlaces(query, bias, 20)
     : [];
   const localMatches = [...findMatchingLocalPlaces(query), ...packMatches];
   const searchCacheKey = `q:${query.toLowerCase().trim()}:${bias ? `${bias[1].toFixed(2)},${bias[0].toFixed(2)}` : 'in'}`;
@@ -1472,13 +1697,38 @@ async function fetchPlaceSuggestions(query, targetType, opts = {}) {
     }
   }
 
+  // Self-hosted server search fallback if on-device towns index is missing or returned few matches
+  if (localMatches.length < 6 && !controller.signal.aborted) {
+    try {
+      const params = new URLSearchParams({ q: query.trim(), limit: '10' });
+      if (bias && Array.isArray(bias)) {
+        params.set('lat', String(bias[1]));
+        params.set('lon', String(bias[0]));
+      }
+      const res = await fetch(`/api/geo/search?${params.toString()}`, { signal: controller.signal });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          remoteResults = [...remoteResults, ...rows];
+          if (window.SupermapsPackEngine) {
+            window.SupermapsPackEngine.vaultSet('search', searchCacheKey, rows).catch(() => {});
+          }
+        }
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+
   if (controller.signal.aborted) return;
 
-  // Merge local verified spots + city pack places + remote results cleanly without duplicates
+  // Merge local verified spots + city pack places + server results cleanly without collapsing same-latitude towns
   const combined = [];
   const seenRemote = new Set();
   for (const r of [...localMatches, ...remoteResults]) {
-    const key = `${String(r.display_name || '').split(',')[0].trim().toLowerCase()}|${Number(r.lat).toFixed(2)}`;
+    const latNum = Number(r.lat);
+    const lonNum = Number(r.lon);
+    const key = `${String(r.display_name || '').split(',')[0].trim().toLowerCase()}|${latNum.toFixed(3)}|${lonNum.toFixed(3)}`;
     if (!seenRemote.has(key)) {
       seenRemote.add(key);
       combined.push(r);
@@ -2217,14 +2467,34 @@ let navWatchId = null;
 let navSimInterval = null;
 let _activeNavRoute = null;
 
-// Screen WakeLock: Keeps mobile display alive throughout navigation
+// Screen WakeLock: Keeps mobile display alive throughout navigation (Android APK bridge + Web Wake Lock API)
 let screenWakeLock = null;
 
+function setAndroidKeepScreenOn(keepOn) {
+  try {
+    if (window.RydealotAndroid && typeof window.RydealotAndroid.setKeepScreenOn === 'function') {
+      window.RydealotAndroid.setKeepScreenOn(!!keepOn);
+    }
+  } catch (e) {}
+}
+
 async function requestScreenWakeLock() {
+  // 1. Native Android WebView bridge (reliable even where navigator.wakeLock is blocked)
+  setAndroidKeepScreenOn(true);
+
+  // 2. Standard Web Screen Wake Lock API for Chrome / PWA / mobile browsers
   try {
     if ('wakeLock' in navigator && navigator.wakeLock.request) {
-      screenWakeLock = await navigator.wakeLock.request('screen');
+      if (screenWakeLock && !screenWakeLock.released) return;
+      const lock = await navigator.wakeLock.request('screen');
+      if (!isNavigating) {
+        try { await lock.release(); } catch (e) {}
+        setAndroidKeepScreenOn(false);
+        return;
+      }
+      screenWakeLock = lock;
       screenWakeLock.addEventListener('release', () => {
+        if (screenWakeLock === lock) screenWakeLock = null;
         console.log('[Supermaps] Screen WakeLock released');
       });
       console.log('[Supermaps] Screen WakeLock ACTIVE — Display kept awake for navigation');
@@ -2235,11 +2505,13 @@ async function requestScreenWakeLock() {
 }
 
 async function releaseScreenWakeLock() {
+  setAndroidKeepScreenOn(false);
   if (screenWakeLock !== null) {
-    try {
-      await screenWakeLock.release();
-    } catch (e) {}
+    const lock = screenWakeLock;
     screenWakeLock = null;
+    try {
+      await lock.release();
+    } catch (e) {}
   }
 }
 
@@ -2250,9 +2522,15 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 
+// Cleanly release wake lock when leaving or closing the page
+window.addEventListener('pagehide', () => {
+  if (screenWakeLock !== null || isNavigating) {
+    releaseScreenWakeLock();
+  }
+});
+
 // Compute Google Maps-style driving POV padding (places arrow in lower third looking ahead)
 function getNavigationCameraPadding() {
-  if (isPowerSaverActive) return { top: 0, bottom: 0, left: 0, right: 0 };
   const h = window.innerHeight || 720;
   return { top: Math.round(h * 0.38), bottom: 0, left: 0, right: 0 };
 }
@@ -2341,8 +2619,8 @@ function startNavigation(destLng, destLat, destName, routeGeom, routeObj = null)
     iconEl.style.transform = 'rotate(0deg)';
   }
 
-  // Smooth Google Maps-style 3D Navigation POV (falls back to flat 2D only when Power Saver is ON)
-  const navPitch = isPowerSaverActive ? 0 : 58;
+  // Smooth Google Maps-style 3D Navigation POV
+  const navPitch = 58;
   map.easeTo({
     center: startCoord,
     zoom: 17.5,
@@ -2378,7 +2656,7 @@ function startNavigation(destLng, destLat, destName, routeGeom, routeObj = null)
         createUserMarker(userLngLat, false);
         syncRydo3DMascot(userLngLat, currentHeading, { isLastSeen: false });
 
-        const activePitch = isPowerSaverActive ? 0 : 58;
+        const activePitch = 58;
         if (!userInteractedWithMap) {
           const navArrow = document.getElementById('nav-arrow-icon');
           if (navArrow) navArrow.style.transform = 'rotate(0deg)';
@@ -2462,7 +2740,7 @@ function toggleSimulation() {
     map.easeTo({
       center: userLngLat,
       zoom: 17.5,
-      pitch: isPowerSaverActive ? 0 : 58,
+      pitch: 58,
       bearing: bearing,
       padding: getNavigationCameraPadding(),
       duration: 380
@@ -3227,7 +3505,7 @@ function recenterGps() {
       map.easeTo({
         center: coords,
         zoom: 17.5,
-        pitch: isPowerSaverActive ? 0 : 58,
+        pitch: 58,
         bearing: currentHeading || 0,
         padding: getNavigationCameraPadding(),
         duration: 700
@@ -4611,59 +4889,7 @@ function closeDoorstepLightbox() {
 }
 
 // =========================================================================
-// 9. POWER SAVER (AMOLED COOL MODE) & DATA SAVER ENGINE
-// =========================================================================
-
-function initEcoPowerSaver() {
-  if (isPowerSaverActive) {
-    document.body.classList.add('power-saver-active');
-    const pBtn = document.getElementById('dock-btn-power');
-    if (pBtn) pBtn.classList.add('active');
-  }
-  if (isDataSaverActive) {
-    const dBtn = document.getElementById('dock-btn-data');
-    if (dBtn) dBtn.classList.add('active');
-  }
-}
-
-function togglePowerSaver() {
-  isPowerSaverActive = !isPowerSaverActive;
-  localStorage.setItem('rydealot_power_saver', isPowerSaverActive ? 'true' : 'false');
-  document.body.classList.toggle('power-saver-active', isPowerSaverActive);
-  const pBtn = document.getElementById('dock-btn-power');
-  if (pBtn) pBtn.classList.toggle('active', isPowerSaverActive);
-
-  if (isPowerSaverActive) {
-    if (map) map.easeTo({ pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 400 });
-    showSupermapsToast('⚡ Power Saver ON: AMOLED Black active', '⚡', 'success');
-  } else {
-    if (map && isNavigating) {
-      map.easeTo({ pitch: 58, padding: getNavigationCameraPadding(), duration: 500 });
-    }
-    showSupermapsToast('Standard Display restored', '☀️', 'info');
-  }
-}
-
-function toggleDataSaver() {
-  isDataSaverActive = !isDataSaverActive;
-  localStorage.setItem('rydealot_data_saver', isDataSaverActive ? 'true' : 'false');
-  const dBtn = document.getElementById('dock-btn-data');
-  if (dBtn) dBtn.classList.toggle('active', isDataSaverActive);
-
-  if (isDataSaverActive) {
-    showSupermapsToast('📶 Data Saver ON: Low bandwidth routing', '📶', 'success');
-  } else {
-    showSupermapsToast('Standard Data Mode restored', '🌐', 'info');
-  }
-}
-
-// Legacy alias
-function toggleEcoMode() {
-  togglePowerSaver();
-}
-
-// =========================================================================
-// 10. IN-APP NATIVE FLOATING TOAST NOTIFICATION ENGINE (ZERO BROWSER ALERTS)
+// 9. IN-APP NATIVE FLOATING TOAST NOTIFICATION ENGINE (ZERO BROWSER ALERTS)
 // =========================================================================
 let _toastTimer = null;
 function showSupermapsToast(msg, icon = '✓', type = 'info') {
