@@ -24,9 +24,55 @@
   var SUPERMAPS_PMTILES_URL = SUPERMAPS_R2_BASE
     ? (SUPERMAPS_R2_BASE + '/india.pmtiles')
     : (SUPERMAPS_API_BASE + '/api/v1/pmtiles/india.pmtiles');
-  var SUPERMAPS_VECTOR_TILES_URL = SUPERMAPS_USE_PROXY
-    ? 'supermaps://vector/{z}/{x}/{y}.pbf'
-    : '';
+  var SUPERMAPS_VECTOR_TILES_URL = 'supermaps://vector/{z}/{x}/{y}.pbf';
+
+  // Auto-load On-Device City Pack Engine (4 Cloudflare Pages shards + overview + OPFS/IDB cache)
+  var _packEngineBooted = false;
+  var _packEngineReadyPromise = null;
+  function ensurePackEngineReady(initCenter) {
+    if (window.SupermapsPackEngine) {
+      if (!_packEngineBooted) {
+        _packEngineBooted = true;
+        try { window.SupermapsPackEngine.init(initCenter); } catch (e) {}
+      }
+      return Promise.resolve(window.SupermapsPackEngine);
+    }
+    if (_packEngineReadyPromise) return _packEngineReadyPromise;
+    _packEngineReadyPromise = new Promise(function(resolve) {
+      if (typeof document === 'undefined') return resolve(null);
+      var existing = document.querySelector('script[src*="city-pack-engine.js"]');
+      var finish = function() {
+        if (window.SupermapsPackEngine && !_packEngineBooted) {
+          _packEngineBooted = true;
+          try { window.SupermapsPackEngine.init(initCenter); } catch (e) {}
+        }
+        resolve(window.SupermapsPackEngine || null);
+      };
+      if (existing) {
+        existing.addEventListener('load', finish);
+        setTimeout(finish, 1200);
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = (window.location && window.location.pathname.indexOf('/supermaps') !== -1)
+        ? './city-pack-engine.js?v=1.6'
+        : '/supermaps/city-pack-engine.js?v=1.6';
+      s.async = true;
+      s.onload = finish;
+      s.onerror = function() { resolve(null); };
+      document.head.appendChild(s);
+    });
+    return _packEngineReadyPromise;
+  }
+
+  function ensureCityPackForLngLat(lng, lat) {
+    if (isNaN(lng) || isNaN(lat)) return;
+    ensurePackEngineReady([lng, lat]).then(function(eng) {
+      if (eng && typeof eng.ensureCityForLocation === 'function') {
+        eng.ensureCityForLocation(lng, lat);
+      }
+    });
+  }
 
   // 1. Initialize Supermaps Main-Thread & PMTiles Protocols once
   var _protocolInitialized = false;
@@ -36,6 +82,16 @@
       try {
         maplibregl.addProtocol('supermaps', async function(params, abortController) {
           var relPath = params.url.replace(/^supermaps:\/\//, '');
+          var m = relPath.match(/^vector\/(\d+)\/(\d+)\/(\d+)\.pbf/);
+          if (m) {
+            var eng = window.SupermapsPackEngine || await ensurePackEngineReady();
+            if (eng && typeof eng.getLocalVectorTile === 'function') {
+              var localData = await eng.getLocalVectorTile(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+              if (localData && localData.byteLength > 0) {
+                return { data: localData };
+              }
+            }
+          }
           var tileUrl = SUPERMAPS_API_BASE + '/' + relPath;
           var res = await fetch(tileUrl, {
             credentials: 'same-origin',
@@ -114,18 +170,13 @@
       glyphs: assetOrigin + '/supermaps/vendor/fonts/{fontstack}/{range}.pbf',
       sprite: assetOrigin + '/supermaps/vendor/sprites/v4/' + (isDark ? 'dark' : 'light'),
       sources: {
-        protomaps: SUPERMAPS_USE_PROXY
-          ? {
-              type: 'vector',
-              tiles: [SUPERMAPS_VECTOR_TILES_URL],
-              minzoom: 0,
-              maxzoom: 14,
-              bounds: [68.1, 7.9, 97.4, 35.5]
-            }
-          : {
-              type: 'vector',
-              url: 'pmtiles://' + SUPERMAPS_PMTILES_URL
-            }
+        protomaps: {
+          type: 'vector',
+          tiles: [SUPERMAPS_VECTOR_TILES_URL],
+          minzoom: 0,
+          maxzoom: 14,
+          bounds: [68.1, 7.9, 97.4, 35.5]
+        }
       },
       layers: layers
     };
@@ -148,6 +199,7 @@
       var cLng = Array.isArray(options.center) ? options.center[1] : options.center.lng;
       if (!isNaN(cLat) && !isNaN(cLng)) initCenter = [cLng, cLat];
     }
+    ensurePackEngineReady(initCenter);
 
     // Default theme is ALWAYS 'light' unless explicitly saved or requested
     this.currentTheme = options.theme || getStoredTheme();
@@ -284,6 +336,7 @@
     var lat = Array.isArray(center) ? center[0] : center.lat;
     var lng = Array.isArray(center) ? center[1] : center.lng;
     var z = zoom !== undefined ? zoom : this._map.getZoom();
+    ensureCityPackForLngLat(lng, lat);
     this._map.jumpTo({ center: [lng, lat], zoom: z, pitch: 0 });
     return this;
   };
@@ -291,6 +344,7 @@
   SupermapsMapAdapter.prototype.panTo = function(center) {
     var lat = Array.isArray(center) ? center[0] : center.lat;
     var lng = Array.isArray(center) ? center[1] : center.lng;
+    ensureCityPackForLngLat(lng, lat);
     this._map.panTo([lng, lat], { pitch: 0 });
     return this;
   };
@@ -299,6 +353,7 @@
     var lat = Array.isArray(center) ? center[0] : center.lat;
     var lng = Array.isArray(center) ? center[1] : center.lng;
     var z = zoom !== undefined ? zoom : this._map.getZoom();
+    ensureCityPackForLngLat(lng, lat);
     this._map.flyTo({ center: [lng, lat], zoom: z, pitch: 0 });
     return this;
   };
