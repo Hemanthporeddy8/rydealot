@@ -315,18 +315,15 @@
       <h1 style="margin:0;">RYDEALOT <span>ADMIN</span></h1>
       <span id="titan-role-badge" class="badge" style="background:rgba(245,158,11,0.18); border:1.5px solid #f59e0b; color:#fbbf24; font-weight:900; font-size:0.72rem; padding:4px 10px; letter-spacing:0.5px;">👑 FOUNDING TITAN</span>
     </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <button class="btn btn-amber" style="font-size:0.78rem;" onclick="showPanel('sage', document.querySelector('.tab[onclick*=\'sage\']'))">📦 Sage Parcels</button>
-      <button class="btn" style="font-size:0.78rem; background:#38bdf8; color:#0b0c0f; font-weight:800;" onclick="showPanel('alongwith', document.querySelector('.tab[onclick*=\'alongwith\']'))">🚚 AlongWith Cargo</button>
-      <button class="btn" style="font-size:0.78rem; background:#06b6d4; color:#0b0c0f; font-weight:800;" onclick="showPanel('escort', document.querySelector('.tab[onclick*=\'escort\']'))">🛡️ Night Escort</button>
-      <button class="btn" style="font-size:0.78rem; background:#10b981; color:#0b0c0f; font-weight:800;" onclick="showPanel('apprelease', document.querySelector('.tab[onclick*=\'apprelease\']'))">📱 Native APK &amp; AAB</button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <button type="button" class="btn btn-amber" style="font-size:0.78rem;" onclick="toggleBroadcastBar()">📢 Broadcast</button>
       <button class="btn btn-green" style="font-size:0.78rem;" onclick="exportDataAsCSV()">📊 Export CSV</button>
       <button class="btn btn-mute" style="font-size:0.78rem;" onclick="openTotpSetupModal()">🔐 2FA Setup</button>
       <button class="btn btn-mute" style="font-size:0.78rem;" onclick="openChangePassModal()">🔑 Password</button>
       <button class="btn btn-mute" style="font-size:0.78rem;" onclick="adminLogout()">🔒 Lock Admin</button>
     </div>
   </div>
-  <p class="subtitle">Enterprise Fleet & Operations Control Tower for Rydealot</p>
+  <p class="subtitle" style="margin-bottom:16px;">Enterprise Fleet &amp; Operations Control Tower — Each feature manages its own settings inside its tab.</p>
 
   <!-- Live Emergency / SOS Alert Banner -->
   <div id="admin-sos-banner" style="display:none; background:linear-gradient(135deg,#7f1d1d,#991b1b); border:2px solid #ef4444; border-radius:14px; padding:14px 18px; margin-bottom:16px; box-shadow:0 8px 30px rgba(239,68,68,0.35);">
@@ -345,8 +342,8 @@
     </div>
   </div>
 
-  <!-- Live Broadcast to Drivers Bar -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:14px; padding:12px 18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+  <!-- Live Broadcast to Drivers Bar (Collapsible from Header) -->
+  <div id="admin-broadcast-bar" style="display:none; background:var(--card); border:1.5px solid rgba(255,176,32,0.4); border-radius:14px; padding:12px 18px; margin-bottom:18px; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
     <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:280px;">
       <span style="font-size:22px;">📢</span>
       <div style="flex:1;">
@@ -357,6 +354,7 @@
     <div style="display:flex; gap:8px;">
       <button type="button" class="btn btn-amber" onclick="postAdminBroadcast()">📢 Broadcast Now</button>
       <button type="button" class="btn btn-mute" onclick="clearAdminBroadcast()">Clear</button>
+      <button type="button" class="btn btn-mute" onclick="toggleBroadcastBar(false)">✕</button>
     </div>
   </div>
 
@@ -367,48 +365,260 @@
     <button class="tab" onclick="showPanel('alongwith', this)">🚚 AlongWith Cargo</button>
     <button class="tab" onclick="showPanel('carpool', this)">🚗 Carpooling</button>
     <button class="tab" onclick="showPanel('escort', this)">🛡️ Night Escort</button>
-    <button class="tab" onclick="showPanel('amorelot', this)">🛒 Amorelot (Q-Commerce)</button>
+    <button class="tab" onclick="showPanel('amorelot', this)">🛒 Amorelot</button>
     <button class="tab" onclick="showPanel('verification', this)">🛡️ Biometric KYC &amp; Docs</button>
     <button class="tab" onclick="showPanel('map', this)">🗺️ Fleet God View</button>
-    <button class="tab" onclick="showPanel('fares', this)">💰 Wallets &amp; Fares</button>
+    <button class="tab" onclick="showPanel('fares', this)">⚙️ Global &amp; Promos</button>
     <button class="tab" onclick="showPanel('users', this)">👥 Users</button>
     <button class="tab" onclick="showPanel('ratings', this)">⭐ Ratings</button>
     <button class="tab" onclick="showPanel('stats', this)">📊 Stats</button>
     <button class="tab" onclick="showPanel('security2fa', this)">🔐 Titans &amp; Security</button>
-    <button class="tab" onclick="showPanel('apprelease', this)">📦 App Builds &amp; Play Store</button>
+    <button class="tab" onclick="showPanel('apprelease', this)">📱 App Builds &amp; Play</button>
   </div>
 
 <!-- ===== DRIVERS PANEL ===== -->
 <div class="panel active" id="panel-drivers">
-  <div class="stats-row">
-    <div class="stat-card"><div class="stat-num" id="stat-total-drivers">-</div><div class="stat-label">Total Drivers</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-online-drivers">-</div><div class="stat-label">Online Now</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-busy-drivers">-</div><div class="stat-label">On a Trip</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-offline-drivers">-</div><div class="stat-label">Offline</div></div>
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-amber" id="drivers-tab-btn-roster" onclick="switchPanelSubtab('drivers', 'roster')">🏍️ Fleet Roster</button>
+      <button type="button" class="btn btn-mute" id="drivers-tab-btn-settings" onclick="switchPanelSubtab('drivers', 'settings')">⚙️ Driver Settings (Passes, Bonuses, SaaS &amp; UPI)</button>
+    </div>
   </div>
-  <div class="toolbar">
-    <button class="btn btn-amber" onclick="loadDrivers()">↺ Refresh</button>
-    <button class="btn btn-red" onclick="setAllOffline()">⏻ Set All Offline</button>
-    <button class="btn btn-mute" onclick="deleteStaleDrivers()">🗑 Delete Stale (no location)</button>
-    <input class="search-input" type="text" id="driver-search" placeholder="Search by name..." oninput="filterDrivers()">
+
+  <div id="drivers-sub-roster">
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num" id="stat-total-drivers">-</div><div class="stat-label">Fleet Drivers</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-online-drivers">-</div><div class="stat-label">Online Now</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-busy-drivers">-</div><div class="stat-label">On a Trip</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-offline-drivers">-</div><div class="stat-label">Offline</div></div>
+    </div>
+    <div id="drivers-empty-notice" style="display:none; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.35); border-radius:12px; padding:12px 16px; margin-bottom:14px; font-size:0.82rem; color:#fde68a; line-height:1.5;"></div>
+    <div class="toolbar">
+      <button class="btn btn-amber" onclick="loadDrivers()">↺ Refresh</button>
+      <button class="btn btn-red" onclick="setAllOffline()">⏻ Set All Offline</button>
+      <button class="btn btn-mute" onclick="deleteEmptyDrivers()">🧹 Delete Empty (? rows)</button>
+      <button class="btn btn-mute" onclick="deleteStaleDrivers()">🗑 Delete Stale (no location)</button>
+      <select id="driver-kind-filter" onchange="filterDrivers()" style="padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:#fff; font-size:0.85rem;">
+        <option value="all">All Rows (Unpacked)</option>
+        <option value="drivers">🏍️ Fleet Drivers Only</option>
+        <option value="empty">⚠️ Empty / Test Profiles Only</option>
+        <option value="customers">👤 Customer Accounts Only</option>
+      </select>
+      <input class="search-input" type="text" id="driver-search" placeholder="Search name, phone, plate..." oninput="filterDrivers()">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Vehicle</th>
+            <th>Plate</th>
+            <th>Status</th>
+            <th>Location</th>
+            <th>Last Seen</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="drivers-tbody">
+          <tr><td colspan="7" class="loading">Loading drivers...</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Vehicle</th>
-          <th>Plate</th>
-          <th>Status</th>
-          <th>Location</th>
-          <th>Last Seen</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody id="drivers-tbody">
-        <tr><td colspan="7" class="loading">Loading drivers...</td></tr>
-      </tbody>
-    </table>
+
+  <div id="drivers-sub-settings" style="display:none;">
+    <!-- DRIVER SERVICES & RENTALS -->
+    <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:20px; max-width:900px; margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h3 style="font-size:1.05rem; font-weight:900; margin:0; color:var(--amber);">⚙️ Driver Add-On Services</h3>
+          <p style="font-size:0.8rem; color:var(--mute); margin:3px 0 0;">Control Rentals, Luggage Drops, Driver Bonuses, and Commission Mode.</p>
+        </div>
+        <button type="button" class="btn btn-amber" onclick="savePlatformServices()">💾 Save Driver Settings</button>
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.88rem; font-weight:800; color:var(--text);">🛵 Scooty Rentals &amp; Luggage</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;" id="svc-rentals-desc">Tourist bike rentals &amp; hotel bag drops</div>
+          </div>
+          <select id="svc-toggle-rentals" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false" selected>🔴 PAUSED</option>
+          </select>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.88rem; font-weight:800; color:var(--text);">🎁 Driver Bonuses &amp; Offers</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;">Daily ride sprints &amp; incentive cards</div>
+          </div>
+          <select id="svc-toggle-bonuses" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="syncBonusesToggleFromServiceSwitch()">
+            <option value="true">🟢 ON</option>
+            <option value="false" selected>🔴 OFF</option>
+          </select>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.88rem; font-weight:800; color:var(--text);">⚖️ Business Mode</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;" id="svc-commission-desc">Pure SaaS: 0% Commission</div>
+          </div>
+          <select id="svc-toggle-commission" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="syncCommissionToggleFromServiceSwitch()">
+            <option value="false" selected>🟢 PURE SAAS</option>
+            <option value="true">🟠 NON-PURE SAAS</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- DRIVER SUBSCRIPTION SETTINGS SECTION -->
+    <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px; margin-bottom:20px;">
+      <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">⚡ Driver Subscription &amp; Pass Pricing Controls</h3>
+      <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Configure daily and weekly driver subscription pass pricing for drivers</p>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">DAILY PASS PRICE (₹/DAY)</label>
+          <input type="number" id="sub-daily-price" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;">
+          <span style="font-size:0.75rem; color:var(--mute);">Unlimited trips for 24 hours</span>
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">WEEKLY PASS PRICE (₹/WEEK)</label>
+          <input type="number" id="sub-weekly-price" value="150" class="auth-input" style="text-align:left; font-size:0.9rem;">
+          <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">7 Days Access (1 Day FREE!)</span>
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">LAUNCH PROMO MODE</label>
+          <select id="sub-launch-promo" class="auth-input" style="text-align:left; font-size:0.85rem;">
+            <option value="active">🎉 Active (First 3 Months ₹0 Free)</option>
+            <option value="disabled">🔒 Disabled (Mandatory Paid Pass)</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveSubscriptionSettings()">💾 Save Subscription Rates</button>
+      </div>
+    </div>
+
+    <!-- DRIVER BONUS & DAILY INCENTIVE SCHEMES SECTION -->
+    <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px; margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+        <h3 style="font-size:1.1rem; font-weight:900; margin:0; color:var(--amber);">🎁 Driver Bonus &amp; Daily Incentive Schemes Manager</h3>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:0.75rem; font-weight:800; color:var(--mute);">OFFERS &amp; BONUSES:</span>
+          <select id="admin-bonuses-master-toggle" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="toggleAdminBonusesMaster(this.value)">
+            <option value="true">🟢 ON (Visible to Drivers)</option>
+            <option value="false" selected>🔴 OFF (Hidden)</option>
+          </select>
+        </div>
+      </div>
+      <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Turn driver offers &amp; daily bonus schemes ON or OFF anytime. When OFF, the bonuses card is hidden in the Driver app.</p>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-bottom:20px;">
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">SCHEME TITLE</label>
+          <input type="text" id="admin-bonus-title" placeholder="e.g. 5 Rides Daily Sprint" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">TARGET RIDES REQD</label>
+          <input type="number" id="admin-bonus-rides" placeholder="e.g. 5" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">REWARD BONUS (₹)</label>
+          <input type="number" id="admin-bonus-reward" placeholder="e.g. 15 or 20" class="auth-input" style="text-align:left; font-size:0.9rem;">
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">APPLICABLE PHASE</label>
+          <select id="admin-bonus-phase" class="auth-input" style="text-align:left; font-size:0.85rem;">
+            <option value="commission">🔒 Paid Commission Phase Only</option>
+            <option value="all">🎉 All Phases (Immediate Launch)</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-bottom:24px;">
+        <button class="btn btn-amber" style="padding:10px 24px;" onclick="publishAdminBonusScheme()">+ Add New Bonus Scheme</button>
+      </div>
+      <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Active Driver Incentive Schemes</h4>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Scheme Title</th>
+              <th>Rides Required</th>
+              <th>Reward Bonus</th>
+              <th>Phase Rule</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="bonuses-main-tbody">
+            <tr><td colspan="6" class="loading">Loading bonus schemes...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- COMMISSION ENGINE & REAL MONEY UPI PAYMENTS SECTION -->
+    <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+        <div>
+          <h3 style="font-size:1.1rem; font-weight:900; margin:0 0 4px; color:var(--amber); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>💳 Ride Commission &amp; Business Mode Controls</span>
+            <span id="admin-business-mode-badge" style="font-size:0.7rem; background:#10b981; color:#fff; padding:3px 9px; border-radius:99px; font-weight:800;">PURE SAAS • 0% COMMISSION</span>
+          </h3>
+          <p style="font-size:0.83rem; color:var(--mute); margin:0;">Switch between <strong>Pure SaaS</strong> (zero per-ride commission, flat passes only) and <strong>Non-Pure SaaS</strong> (per-ride commission settings ON).</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-mode-pure-saas" onclick="setAdminBusinessMode(false)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:2px solid #10b981; background:#10b981; color:#fff;">🟢 Pure SaaS (No Commission)</button>
+          <button type="button" id="btn-mode-non-pure-saas" onclick="setAdminBusinessMode(true)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:1.5px solid var(--border); background:var(--bg); color:var(--text);">🟠 Non-Pure SaaS (Commission ON)</button>
+        </div>
+      </div>
+      <div id="admin-business-mode-explainer" style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.35); border-radius:12px; padding:12px 14px; margin-bottom:18px; font-size:0.8rem; line-height:1.5; color:var(--text);">
+        <strong>🟢 Pure SaaS Active (0% Commission):</strong> Rydealot operates strictly as a software-pass platform (Daily ₹25 / Weekly ₹150). Per-ride commission is <strong>OFF</strong>, hidden from Driver Wallet, and customers pay drivers directly via Cash/UPI.
+      </div>
+      <div id="comm-settings-locked-banner" style="background:rgba(100,116,139,0.1); border:1px dashed var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; font-size:0.78rem; color:var(--mute); font-weight:700;">
+        🔒 Per-Ride Commission fields are locked because Pure SaaS Mode is active. Switch to <strong>Non-Pure SaaS (Commission ON)</strong> above to configure per-trip commission rates.
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">RAZORPAY API KEY ID (LIVE / TEST)</label>
+          <input type="text" id="admin-rzp-key" value="rzp_test_TP8cQcN108C2KZ" class="auth-input" style="text-align:left; font-size:0.85rem; font-family:var(--mono);">
+          <span style="font-size:0.75rem; color:var(--green); font-weight:700;">Instant 2-Sec Driver Pass Recharge PG Key</span>
+        </div>
+        <div id="comm-per-trip-wrap" style="opacity:0.45; transition:opacity 0.2s;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">PER-RIDE COMMISSION (₹/TRIP)</label>
+          <input type="number" id="comm-per-trip" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
+          <span style="font-size:0.75rem; color:var(--mute);">Active only in Non-Pure SaaS Mode</span>
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">ADMIN UPI ID FOR REAL MONEY RECHARGE</label>
+          <input type="text" id="admin-upi-id" value="rydealot@upi" class="auth-input" style="text-align:left; font-size:0.9rem;">
+          <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">Receives real driver pass payments via GPay/PhonePe</span>
+        </div>
+        <div id="min-wallet-online-wrap" style="opacity:0.45; transition:opacity 0.2s;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">MINIMUM WALLET BALANCE TO GO ONLINE (₹)</label>
+          <input type="number" id="min-wallet-online" value="50" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-bottom:20px;">
+        <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveCommissionEngineSettings()">💾 Save Commission &amp; UPI Rules</button>
+      </div>
+      <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Driver Real Money Wallet Recharge Requests</h4>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Driver Name / Phone</th>
+              <th>Amount Paid (₹)</th>
+              <th>UPI Transaction / UTR ID</th>
+              <th>Time</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="upi-recharge-tbody">
+            <tr><td colspan="6" class="loading">Loading payment requests...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -525,36 +735,169 @@
 
 <!-- ===== BOOKINGS PANEL ===== -->
 <div class="panel" id="panel-bookings">
-  <div class="stats-row">
-    <div class="stat-card"><div class="stat-num" id="stat-total-bookings">-</div><div class="stat-label">Total Bookings</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-active-bookings">-</div><div class="stat-label">Active Now</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-completed-bookings">-</div><div class="stat-label">Completed</div></div>
-    <div class="stat-card"><div class="stat-num" id="stat-cancelled-bookings">-</div><div class="stat-label">Cancelled</div></div>
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-amber" id="bookings-tab-btn-list" onclick="switchPanelSubtab('bookings', 'list')">📋 Live Taxi Bookings</button>
+      <button type="button" class="btn btn-mute" id="bookings-tab-btn-settings" onclick="switchPanelSubtab('bookings', 'settings')">⚙️ Taxi Rides Settings (Vehicle Switches, Fares &amp; Geofence)</button>
+    </div>
   </div>
-  <div class="toolbar">
-    <button class="btn btn-amber" onclick="loadBookings()">↺ Refresh</button>
-    <button class="btn btn-red" onclick="cancelActiveBookings()">✕ Cancel All Active</button>
-    <button class="btn btn-mute" onclick="deleteOldBookings()">🗑 Delete Completed/Cancelled</button>
-    <input class="search-input" type="text" id="booking-search" placeholder="Search by user..." oninput="filterBookings()">
+
+  <div id="bookings-sub-list">
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num" id="stat-total-bookings">-</div><div class="stat-label">Total Bookings</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-active-bookings">-</div><div class="stat-label">Active Now</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-completed-bookings">-</div><div class="stat-label">Completed</div></div>
+      <div class="stat-card"><div class="stat-num" id="stat-cancelled-bookings">-</div><div class="stat-label">Cancelled</div></div>
+    </div>
+    <div class="toolbar">
+      <button class="btn btn-amber" onclick="loadBookings()">↺ Refresh</button>
+      <button class="btn btn-red" onclick="cancelActiveBookings()">✕ Cancel All Active</button>
+      <button class="btn btn-mute" onclick="deleteOldBookings()">🗑 Delete Completed/Cancelled</button>
+      <input class="search-input" type="text" id="booking-search" placeholder="Search by user..." oninput="filterBookings()">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Pickup</th>
+            <th>Drop</th>
+            <th>Vehicle</th>
+            <th>Fare</th>
+            <th>Status</th>
+            <th>Created</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="bookings-tbody">
+          <tr><td colspan="8" class="loading">Loading bookings...</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>User</th>
-          <th>Pickup</th>
-          <th>Drop</th>
-          <th>Vehicle</th>
-          <th>Fare</th>
-          <th>Status</th>
-          <th>Created</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody id="bookings-tbody">
-        <tr><td colspan="8" class="loading">Loading bookings...</td></tr>
-      </tbody>
-    </table>
+
+  <div id="bookings-sub-settings" style="display:none;">
+    <!-- TAXI VEHICLE SWITCHES & RIDES GEOFENCE -->
+    <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:20px; max-width:900px; margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h3 style="font-size:1.05rem; font-weight:900; margin:0; color:var(--amber);">⚙️ Taxi Rides Availability &amp; Geofence</h3>
+          <p style="font-size:0.8rem; color:var(--mute); margin:3px 0 0;">Turn Bike, Auto, and Car rides ON/OFF and set max passenger trip radius.</p>
+        </div>
+        <button type="button" class="btn btn-amber" onclick="savePlatformServices(); saveGeofenceSettings();">💾 Save Rides Config</button>
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:14px;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛵 Bike Taxi</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;" id="svc-bike-desc">Rapid single-rider trips</div>
+          </div>
+          <select id="svc-toggle-bike" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">🔴 PAUSED</option>
+          </select>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛺 Auto Rickshaw</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;">3-Wheeler budget rides</div>
+          </div>
+          <select id="svc-toggle-auto" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">🔴 PAUSED</option>
+          </select>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🚗 Car / Cab Taxi</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;">AC hatchbacks &amp; sedans</div>
+          </div>
+          <select id="svc-toggle-car" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">🔴 PAUSED</option>
+          </select>
+        </div>
+      </div>
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛵 Passenger Rides Max Distance Radius</div>
+          <select id="geofence-toggle-rides" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">⚪ OFF (Test)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input type="range" id="geofence-rides-slider" min="5" max="50" step="1" value="25" style="flex:1;" oninput="document.getElementById('geofence-rides-val').textContent = this.value + ' km'">
+          <span id="geofence-rides-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">25 km</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fares & Surge Controls -->
+    <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:24px; max-width:900px;">
+      <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:14px; color:var(--amber);">💰 Taxi Base Fares &amp; Dynamic Surge</h3>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:14px; margin-bottom:20px;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
+          <div style="font-weight:800; margin-bottom:12px; color:var(--amber);">🏍️ Bike Taxi</div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
+          <input type="number" id="fare-bike-base" value="25" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
+          <input type="number" id="fare-bike-km" value="7" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
+          <div style="font-weight:800; margin-bottom:12px; color:var(--amber);">🛺 Auto (Direct)</div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
+          <input type="number" id="fare-auto-base" value="35" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
+          <input type="number" id="fare-auto-km" value="12" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
+          <div style="font-weight:800; margin-bottom:12px; color:var(--green);">👥 Auto Share</div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
+          <input type="number" id="fare-auto_share-base" value="20" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
+          <input type="number" id="fare-auto_share-km" value="6" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
+          <div style="font-weight:800; margin-bottom:12px; color:var(--blue);">🚗 Cab / EV</div>
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
+          <input type="number" id="fare-car-base" value="60" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
+          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
+          <input type="number" id="fare-car-km" value="16" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
+        </div>
+      </div>
+
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:18px;">
+        <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">⚡ Dynamic Surge &amp; Night Shift</h4>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px;">
+          <div>
+            <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Surge Mode</label>
+            <select id="fare-surge-mode" class="auth-input" style="text-align:left; font-size:0.85rem;" onchange="toggleSurgeModeInputs()">
+              <option value="auto">⚡ Automatic (Demand Scarcity)</option>
+              <option value="manual">🎛️ Manual Fixed Override</option>
+            </select>
+          </div>
+          <div id="manual-surge-wrap" style="display:none;">
+            <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Manual Multiplier</label>
+            <select id="fare-manual-surge" class="auth-input" style="text-align:left; font-size:0.85rem;">
+              <option value="1.0">1.0x (Normal Price)</option>
+              <option value="1.25">1.25x (Mild Rush)</option>
+              <option value="1.5">1.5x (High Demand)</option>
+              <option value="2.0">2.0x (Peak Hour Surge)</option>
+              <option value="2.5">2.5x (Extreme Storm)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Night Shift Surge (10 PM - 6 AM)</label>
+            <input type="number" step="0.1" id="fare-night-surge" value="1.2" class="auth-input" style="text-align:left; font-size:0.85rem;">
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <button class="btn btn-amber" style="padding:10px 24px; font-size:0.88rem;" onclick="saveFareSettings()">💾 Save &amp; Apply Fare Rules</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -574,292 +917,46 @@
 </div>
 
 <!-- ===== FARE SETTINGS PANEL ===== -->
+<!-- ===== GLOBAL SETTINGS, GEO HUB & PROMOS PANEL ===== -->
 <div class="panel" id="panel-fares">
-    <!-- PLATFORM SERVICE MASTER SWITCHES (EMERGENCY KILL SWITCH) -->
-    <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:14px; padding:18px; margin-bottom:24px; box-shadow:0 4px 16px rgba(0,0,0,0.04);">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <!-- QUICK FEATURE HEALTH OVERVIEW (LINKS TO EACH FEATURE'S OWN TAB) -->
+    <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:14px; padding:18px; margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <div>
           <h3 style="font-size:1rem; font-weight:800; margin:0; color:var(--text); display:flex; align-items:center; gap:8px;">
-            <span>🎛️ Platform Service Master Switches</span>
+            <span>🎛️ Platform Overview &amp; Per-Feature Settings</span>
             <span style="font-size:0.7rem; background:#10b981; color:#fff; padding:2px 8px; border-radius:99px; font-weight:800;" id="admin-services-status-badge">ALL ACTIVE</span>
           </h3>
-          <p style="font-size:0.8rem; color:var(--mute); margin:4px 0 0;">Instantly pause or resume individual services across Rider &amp; Driver apps without downtime.</p>
+          <p style="font-size:0.8rem; color:var(--mute); margin:4px 0 0;">Each feature now manages its own ON/OFF toggle, geofence, and pricing inside its own tab. Click any shortcut below to jump there:</p>
         </div>
-        <button type="button" class="btn btn-amber" style="padding:6px 14px; font-size:0.8rem;" onclick="savePlatformServices()">💾 Save Switches</button>
       </div>
-
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:14px;">
-        <!-- 1. Bike Taxi -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛵 Bike Taxi</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-bike-desc">Rapid single-rider trips</div>
-          </div>
-          <select id="svc-toggle-bike" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 2. Auto Rickshaw -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛺 Auto Rickshaw</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">3-Wheeler budget rides</div>
-          </div>
-          <select id="svc-toggle-auto" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 3. Car / Cab Taxi -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🚗 Car / Cab Taxi</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">AC hatchbacks &amp; sedans</div>
-          </div>
-          <select id="svc-toggle-car" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 4. Sage Parcels -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>📦 Sage Parcels</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Hyperlocal courier &amp; packages</div>
-          </div>
-          <select id="svc-toggle-parcels" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 5. AlongWith Trucks & Cargo -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🚚 AlongWith Freight</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Mini-trucks &amp; heavy cargo</div>
-          </div>
-          <select id="svc-toggle-trucks" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 6. AlongWith Bus / Goodz Relay -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🚌 AlongWith Bus Relay</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-goodz-desc">Inter-district parcel relay pilot</div>
-          </div>
-          <select id="svc-toggle-goodz" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">🔴 PAUSED / GATED</option>
-          </select>
-        </div>
-
-        <!-- 7. Night Escort Plan 1 (AI Ride Observer ₹29) -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛡️ Escort Plan 1 (₹29)</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-escort-p1-desc">AI Corridor &amp; Native Audio Watch</div>
-          </div>
-          <select id="svc-toggle-escort-plan1" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false" selected>🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 8. Night Escort Plan 2 (Standby Intercept ₹49) -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🏍️ Escort Plan 2 (₹49)</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-escort-p2-desc">Standby Rapid Captain Intercept</div>
-          </div>
-          <select id="svc-toggle-escort-plan2" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false" selected>🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 9. Amorelot Quick Commerce -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛒 Amorelot Q-Commerce</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">10-min Dark Store delivery pipeline</div>
-          </div>
-          <select id="svc-toggle-amorelot" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false" selected>🔴 PAUSED</option>
-          </select>
-        </div>
-
-        <!-- 10. Scooty Rentals & Hands-Free Luggage -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛵 Scooty Rentals &amp; Luggage</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-rentals-desc">Tourist bike rentals &amp; Hands-Free hotel bag drops</div>
-          </div>
-          <select id="svc-toggle-rentals" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateServiceBadge()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false" selected>🔴 PAUSED / HIDDEN</option>
-          </select>
-        </div>
-
-        <!-- 11. Driver Bonuses & Offers -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🎁 Driver Bonuses &amp; Offers</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;">Daily ride sprints &amp; driver incentive cards</div>
-          </div>
-          <select id="svc-toggle-bonuses" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncBonusesToggleFromServiceSwitch()">
-            <option value="true">🟢 ON</option>
-            <option value="false" selected>🔴 OFF / HIDDEN</option>
-          </select>
-        </div>
-
-        <!-- 12. Business Mode: Pure SaaS vs Non-Pure SaaS (Commission) -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>⚖️ Business Mode (SaaS / Commission)</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-commission-desc">Pure SaaS: 0% Commission • Flat Passes Only</div>
-          </div>
-          <select id="svc-toggle-commission" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncCommissionToggleFromServiceSwitch()">
-            <option value="false" selected>🟢 PURE SAAS (0% Comm)</option>
-            <option value="true">🟠 NON-PURE SAAS (Comm ON)</option>
-          </select>
-        </div>
-
-        <!-- 13. Carpooling (Shared Commute & Intercity) -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🚗 Carpooling (Cost-Sharing)</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-carpool-desc">Open to all riders &amp; families • Fuel-share cap enforced</div>
-          </div>
-          <select id="svc-toggle-carpool" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncCarpoolToggleFromServiceSwitch()">
-            <option value="true" selected>🟢 ACTIVE</option>
-            <option value="false">🔴 OFF / HIDDEN</option>
-          </select>
-        </div>
-
-        <!-- 14. Sage Repeat / Stock Order -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🔁 Sage Repeat / Stock</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-sage-repeat-desc">Live on Sage Parcel • Repeat Order, Typer &amp; Handshake</div>
-          </div>
-          <select id="svc-toggle-sage-repeat" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncSageRepeatSwitch()">
-            <option value="true" selected>🟢 LIVE (ON)</option>
-            <option value="false">🔴 OFF (Clothes)</option>
-          </select>
-        </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('bookings'); switchPanelSubtab('bookings', 'settings');">📋 Taxi Rides Settings</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('drivers'); switchPanelSubtab('drivers', 'settings');">🏍️ Drivers, Passes &amp; UPI</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('sage');">📦 Sage Parcels Settings</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('alongwith');">🚚 AlongWith Cargo Settings</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('carpool');">🚗 Carpooling Settings</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('escort');">🛡️ Night Escort Settings</button>
+        <button type="button" class="btn btn-mute" style="font-size:0.78rem;" onclick="showPanel('amorelot');">🛒 Amorelot Settings</button>
       </div>
     </div>
 
-    <!-- GEOFENCING & OPERATIONAL SERVICE RADIUS CONTROLS -->
+    <!-- GLOBAL LAUNCH CITY HUB GEOFENCING & WHITELIST -->
     <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:14px; padding:18px; margin-bottom:24px; box-shadow:0 4px 16px rgba(0,0,0,0.04);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
         <div>
           <h3 style="font-size:1rem; font-weight:800; margin:0; color:var(--text); display:flex; align-items:center; gap:8px;">
-            <span>🗺️ Geofencing &amp; Service Radius Engine</span>
+            <span>🗺️ Global Geofence Master &amp; City Boundary</span>
             <span style="font-size:0.7rem; background:#64748b; color:#fff; padding:2px 8px; border-radius:99px; font-weight:800;" id="geofence-status-badge">TESTING MODE (BYPASS)</span>
           </h3>
-          <p style="font-size:0.8rem; color:var(--mute); margin:4px 0 0;">Enforce trip distance limits and launch city boundaries. Turn OFF anytime for unrestricted simulation &amp; testing.</p>
+          <p style="font-size:0.8rem; color:var(--mute); margin:4px 0 0;">Master enforcement switch, Launch City Hub boundary, and Founder Bypass Whitelist. Individual service radius sliders live inside their own tabs.</p>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <select id="geofence-master-toggle" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="updateGeofenceUI()">
+          <select id="geofence-master-toggle" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
             <option value="false">🟡 TEST MODE (Bypass Limits)</option>
             <option value="true">🟢 ENFORCE GEOFENCING</option>
           </select>
-          <button type="button" class="btn btn-amber" style="padding:6px 14px; font-size:0.8rem;" onclick="saveGeofenceSettings()">💾 Save Geofence</button>
-        </div>
-      </div>
-
-      <!-- Service Radius Grid -->
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-bottom:14px;">
-        <!-- 1. Sage Parcels Radius -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>📦 Sage Parcels Radius</span>
-            </div>
-            <select id="geofence-toggle-sage" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800;" onchange="updateGeofenceUI()">
-              <option value="true">🟢 ACTIVE</option>
-              <option value="false">⚪ OFF (Test)</option>
-            </select>
-          </div>
-          <div style="font-size:0.75rem; color:var(--mute); margin-bottom:8px;">Max intra-city delivery distance</div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <input type="range" id="geofence-sage-slider" min="5" max="40" step="1" value="18" style="flex:1;" oninput="document.getElementById('geofence-sage-val').textContent = this.value + ' km'">
-            <span id="geofence-sage-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">18 km</span>
-          </div>
-        </div>
-
-        <!-- 2. Passenger Rides Radius -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🛵 Passenger Rides Radius</span>
-            </div>
-            <select id="geofence-toggle-rides" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800;" onchange="updateGeofenceUI()">
-              <option value="true">🟢 ACTIVE</option>
-              <option value="false">⚪ OFF (Test)</option>
-            </select>
-          </div>
-          <div style="font-size:0.75rem; color:var(--mute); margin-bottom:8px;">Max bike taxi trip distance</div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <input type="range" id="geofence-rides-slider" min="5" max="50" step="1" value="25" style="flex:1;" oninput="document.getElementById('geofence-rides-val').textContent = this.value + ' km'">
-            <span id="geofence-rides-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">25 km</span>
-          </div>
-        </div>
-
-        <!-- 3. Along With Cargo / Freight Radius -->
-        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>🚚 Along With Cargo Radius</span>
-            </div>
-            <select id="geofence-toggle-cargo" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800;" onchange="updateGeofenceUI()">
-              <option value="true">🟢 ACTIVE</option>
-              <option value="false">⚪ OFF (Test)</option>
-            </select>
-          </div>
-          <div style="font-size:0.75rem; color:var(--mute); margin-bottom:8px;">Max commercial return-trip distance</div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <input type="range" id="geofence-cargo-slider" min="20" max="500" step="10" value="250" style="flex:1;" oninput="document.getElementById('geofence-cargo-val').textContent = this.value + ' km'">
-            <span id="geofence-cargo-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">250 km</span>
-          </div>
+          <button type="button" class="btn btn-amber" style="padding:6px 14px; font-size:0.8rem;" onclick="saveGeofenceSettings()">💾 Save Global Geo</button>
         </div>
       </div>
 
@@ -867,22 +964,20 @@
       <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
-            <div style="font-size:0.88rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>📍 Launch City Operating Boundary</span>
-            </div>
+            <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Launch City Operating Boundary</div>
             <div style="font-size:0.75rem; color:var(--mute);">Restrict pickup origins to city boundaries (Default: Hyderabad &amp; Cyberabad)</div>
           </div>
-          <select id="geofence-toggle-hub" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800;" onchange="updateGeofenceUI()">
+          <select id="geofence-toggle-hub" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
             <option value="false">⚪ OFF (Anywhere / Testing)</option>
             <option value="true">🟢 ENFORCE CITY BOUNDARY</option>
           </select>
         </div>
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; align-items:center;">
-          <input type="text" id="geofence-hub-name" class="auth-input" placeholder="Hub Name" value="Hyderabad Metropolitan Area" style="font-size:0.8rem; padding:6px 10px;">
-          <input type="number" id="geofence-hub-lat" class="auth-input" placeholder="Lat" value="17.3850" step="0.0001" style="font-size:0.8rem; padding:6px 10px;">
-          <input type="number" id="geofence-hub-lng" class="auth-input" placeholder="Lng" value="78.4867" step="0.0001" style="font-size:0.8rem; padding:6px 10px;">
+          <input type="text" id="geofence-hub-name" class="auth-input" placeholder="Hub Name" value="Hyderabad Metropolitan Area" style="font-size:0.8rem; padding:6px 10px; margin-bottom:0;">
+          <input type="number" id="geofence-hub-lat" class="auth-input" placeholder="Lat" value="17.3850" step="0.0001" style="font-size:0.8rem; padding:6px 10px; margin-bottom:0;">
+          <input type="number" id="geofence-hub-lng" class="auth-input" placeholder="Lng" value="78.4867" step="0.0001" style="font-size:0.8rem; padding:6px 10px; margin-bottom:0;">
           <div style="display:flex; align-items:center; gap:6px;">
-            <input type="number" id="geofence-hub-radius" class="auth-input" placeholder="Radius (km)" value="40" style="font-size:0.8rem; padding:6px 10px; width:70px;">
+            <input type="number" id="geofence-hub-radius" class="auth-input" placeholder="Radius (km)" value="40" style="font-size:0.8rem; padding:6px 10px; width:70px; margin-bottom:0;">
             <span style="font-size:0.75rem; color:var(--mute);">km radius</span>
           </div>
         </div>
@@ -898,88 +993,15 @@
           <span style="font-size:0.75rem; color:var(--mute);">Wellness testing account</span>
         </div>
         <div style="font-size:0.75rem; color:var(--mute); margin-bottom:8px;">
-          Enter mobile numbers separated by commas. These accounts can book rides and parcels anywhere in India even when geofencing is strictly ENFORCED for everyone else.
+          Enter mobile numbers separated by commas. These accounts can book rides and parcels anywhere in India even when geofencing is ENFORCED.
         </div>
-        <input type="text" id="geofence-whitelist-phones" class="auth-input" placeholder="e.g. 9876543210, 9123456789" value="9876543210" style="font-size:0.85rem; padding:8px 12px; width:100%;">
+        <input type="text" id="geofence-whitelist-phones" class="auth-input" placeholder="e.g. 9876543210, 9123456789" value="9876543210" style="font-size:0.85rem; padding:8px 12px; width:100%; margin-bottom:0;">
       </div>
-    </div>
-
-    <!-- Fares Table Grid -->
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:14px; margin-bottom:24px;">
-      
-      <!-- Bike Taxi -->
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
-        <div style="font-weight:800; margin-bottom:12px; color:var(--amber); display:flex; align-items:center; gap:6px;">🏍️ Bike Taxi</div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
-        <input type="number" id="fare-bike-base" value="25" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
-        <input type="number" id="fare-bike-km" value="7" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
-      </div>
-
-      <!-- Auto Direct -->
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
-        <div style="font-weight:800; margin-bottom:12px; color:var(--amber); display:flex; align-items:center; gap:6px;">🛺 Auto (Direct)</div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
-        <input type="number" id="fare-auto-base" value="35" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
-        <input type="number" id="fare-auto-km" value="12" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
-      </div>
-
-      <!-- Auto Share -->
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
-        <div style="font-weight:800; margin-bottom:12px; color:var(--green); display:flex; align-items:center; gap:6px;">👥 Auto Share</div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
-        <input type="number" id="fare-auto_share-base" value="20" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
-        <input type="number" id="fare-auto_share-km" value="6" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
-      </div>
-
-      <!-- Car / Cab -->
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px;">
-        <div style="font-weight:800; margin-bottom:12px; color:var(--blue); display:flex; align-items:center; gap:6px;">🚗 Cab / EV</div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Base Fare (₹)</label>
-        <input type="number" id="fare-car-base" value="60" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:10px;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Per-KM Rate (₹/KM)</label>
-        <input type="number" id="fare-car-km" value="16" class="auth-input" style="text-align:left; letter-spacing:0; font-size:0.9rem; margin-bottom:0;">
-      </div>
-
-    </div>
-
-    <!-- Surge Control -->
-    <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:24px;">
-      <h3 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">⚡ Dynamic Surge & Night Shift</h3>
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px;">
-        <div>
-          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Surge Mode</label>
-          <select id="fare-surge-mode" class="auth-input" style="text-align:left; font-size:0.85rem;" onchange="toggleSurgeModeInputs()">
-            <option value="auto">⚡ Automatic (Demand Scarcity)</option>
-            <option value="manual">🎛️ Manual Fixed Override</option>
-          </select>
-        </div>
-        <div id="manual-surge-wrap" style="display:none;">
-          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Manual Multiplier</label>
-          <select id="fare-manual-surge" class="auth-input" style="text-align:left; font-size:0.85rem;">
-            <option value="1.0">1.0x (Normal Price)</option>
-            <option value="1.25">1.25x (Mild Rush)</option>
-            <option value="1.5">1.5x (High Demand)</option>
-            <option value="2.0">2.0x (Peak Hour Surge)</option>
-            <option value="2.5">2.5x (Extreme Storm)</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Night Shift Surge (10 PM - 6 AM)</label>
-          <input type="number" step="0.1" id="fare-night-surge" value="1.2" class="auth-input" style="text-align:left; font-size:0.85rem;">
-        </div>
-      </div>
-    </div>
-
-    <div style="display:flex; justify-content:flex-end;">
-      <button class="btn btn-amber" style="padding:12px 28px; font-size:0.9rem;" onclick="saveFareSettings()">💾 Save & Apply Fare Rules</button>
     </div>
 
   <!-- ===== CUSTOMER PROMO COUPONS SECTION ===== -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🎟️ Customer Coupon & Promo Manager</h3>
+  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px; margin-top:20px;">
+    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🎟️ Customer Coupon &amp; Promo Manager</h3>
     <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Create and publish valid promo codes that work live in the Rydealot app</p>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-bottom:20px;">
@@ -1005,7 +1027,7 @@
     </div>
 
     <div style="display:flex; justify-content:flex-end; margin-bottom:24px;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="publishAdminCouponMain()">+ Create & Publish Coupon</button>
+      <button class="btn btn-amber" style="padding:10px 24px;" onclick="publishAdminCouponMain()">+ Create &amp; Publish Coupon</button>
     </div>
 
     <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Active Published Coupons</h4>
@@ -1028,40 +1050,10 @@
     </div>
   </div>
 
-  <!-- ===== DRIVER SUBSCRIPTION SETTINGS SECTION ===== -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">⚡ Driver Subscription & Pass Pricing Controls</h3>
-    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Configure daily and weekly driver subscription pass pricing for drivers</p>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">DAILY PASS PRICE (₹/DAY)</label>
-        <input type="number" id="sub-daily-price" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;">
-        <span style="font-size:0.75rem; color:var(--mute);">Unlimited trips for 24 hours</span>
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">WEEKLY PASS PRICE (₹/WEEK)</label>
-        <input type="number" id="sub-weekly-price" value="150" class="auth-input" style="text-align:left; font-size:0.9rem;">
-        <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">7 Days Access (1 Day FREE!)</span>
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">LAUNCH PROMO MODE</label>
-        <select id="sub-launch-promo" class="auth-input" style="text-align:left; font-size:0.85rem;">
-          <option value="active">🎉 Active (First 3 Months ₹0 Free)</option>
-          <option value="disabled">🔒 Disabled (Mandatory Paid Pass)</option>
-        </select>
-      </div>
-    </div>
-
-    <div style="display:flex; justify-content:flex-end;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveSubscriptionSettings()">💾 Save Subscription Rates</button>
-    </div>
-  </div>
-
   <!-- ===== REFER & EARN ENGINE SECTION ===== -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🤝 Refer & Earn a Ride Engine Controls</h3>
-    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Coupons are locked by default and ONLY unlock when a user successfully invites a friend who signs up & enters their referral code!</p>
+  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px; margin-top:20px;">
+    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🤝 Refer &amp; Earn a Ride Engine Controls</h3>
+    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Coupons are locked by default and ONLY unlock when a user successfully invites a friend who signs up &amp; enters their referral code!</p>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
       <div>
@@ -1084,10 +1076,10 @@
     </div>
 
     <div style="display:flex; justify-content:flex-end; margin-bottom:20px;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveReferralSettings()">💾 Save Refer & Earn Rules</button>
+      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveReferralSettings()">💾 Save Refer &amp; Earn Rules</button>
     </div>
 
-    <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Live Referrals & Unlocked Coupons Activity</h4>
+    <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Live Referrals &amp; Unlocked Coupons Activity</h4>
     <div class="table-wrap">
       <table>
         <thead>
@@ -1105,140 +1097,61 @@
       </table>
     </div>
   </div>
-
-  <!-- ===== DRIVER BONUS & DAILY INCENTIVE SCHEMES SECTION ===== -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
-      <h3 style="font-size:1.1rem; font-weight:900; margin:0; color:var(--amber);">🎁 Driver Bonus &amp; Daily Incentive Schemes Manager</h3>
-      <div style="display:flex; align-items:center; gap:8px;">
-        <span style="font-size:0.75rem; font-weight:800; color:var(--mute);">OFFERS &amp; BONUSES:</span>
-        <select id="admin-bonuses-master-toggle" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="toggleAdminBonusesMaster(this.value)">
-          <option value="true">🟢 ON (Visible to Drivers)</option>
-          <option value="false" selected>🔴 OFF (Hidden)</option>
-        </select>
-      </div>
-    </div>
-    <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Turn driver offers &amp; daily bonus schemes ON or OFF anytime. When OFF, the bonuses card is completely hidden in the Driver app.</p>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-bottom:20px;">
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">SCHEME TITLE</label>
-        <input type="text" id="admin-bonus-title" placeholder="e.g. 5 Rides Daily Sprint" class="auth-input" style="text-align:left; font-size:0.9rem;">
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">TARGET RIDES REQD</label>
-        <input type="number" id="admin-bonus-rides" placeholder="e.g. 5" class="auth-input" style="text-align:left; font-size:0.9rem;">
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">REWARD BONUS (₹)</label>
-        <input type="number" id="admin-bonus-reward" placeholder="e.g. 15 or 20" class="auth-input" style="text-align:left; font-size:0.9rem;">
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">APPLICABLE PHASE</label>
-        <select id="admin-bonus-phase" class="auth-input" style="text-align:left; font-size:0.85rem;">
-          <option value="commission">🔒 Paid Commission Phase Only</option>
-          <option value="all">🎉 All Phases (Immediate Launch)</option>
-        </select>
-      </div>
-    </div>
-
-    <div style="display:flex; justify-content:flex-end; margin-bottom:24px;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="publishAdminBonusScheme()">+ Add New Bonus Scheme</button>
-    </div>
-
-    <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Active Driver Incentive Schemes</h4>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Scheme Title</th>
-            <th>Rides Required</th>
-            <th>Reward Bonus</th>
-            <th>Phase Rule</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody id="bonuses-main-tbody">
-          <tr><td colspan="6" class="loading">Loading bonus schemes...</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <!-- ===== COMMISSION ENGINE & REAL MONEY UPI PAYMENTS SECTION ===== -->
-  <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:850px; margin-top:24px;">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
-      <div>
-        <h3 style="font-size:1.1rem; font-weight:900; margin:0 0 4px; color:var(--amber); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span>💳 Ride Commission &amp; Business Mode Controls</span>
-          <span id="admin-business-mode-badge" style="font-size:0.7rem; background:#10b981; color:#fff; padding:3px 9px; border-radius:99px; font-weight:800;">PURE SAAS • 0% COMMISSION</span>
-        </h3>
-        <p style="font-size:0.83rem; color:var(--mute); margin:0;">Switch between <strong>Pure SaaS</strong> (zero per-ride commission, flat passes only) and <strong>Non-Pure SaaS</strong> (per-ride commission settings ON).</p>
-      </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" id="btn-mode-pure-saas" onclick="setAdminBusinessMode(false)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:2px solid #10b981; background:#10b981; color:#fff;">🟢 Pure SaaS (No Commission)</button>
-        <button type="button" id="btn-mode-non-pure-saas" onclick="setAdminBusinessMode(true)" style="padding:9px 14px; border-radius:10px; font-size:0.8rem; font-weight:800; cursor:pointer; border:1.5px solid var(--border); background:var(--bg); color:var(--text);">🟠 Non-Pure SaaS (Commission ON)</button>
-      </div>
-    </div>
-
-    <div id="admin-business-mode-explainer" style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.35); border-radius:12px; padding:12px 14px; margin-bottom:18px; font-size:0.8rem; line-height:1.5; color:var(--text);">
-      <strong>🟢 Pure SaaS Active (0% Commission):</strong> Rydealot operates strictly as a software-pass platform (Daily ₹25 / Weekly ₹150). Per-ride commission is <strong>OFF</strong>, hidden from Driver Wallet, and customers pay drivers directly via Cash/UPI.
-    </div>
-
-    <div id="comm-settings-locked-banner" style="background:rgba(100,116,139,0.1); border:1px dashed var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; font-size:0.78rem; color:var(--mute); font-weight:700;">
-      🔒 Per-Ride Commission fields are locked because Pure SaaS Mode is active. Switch to <strong>Non-Pure SaaS (Commission ON)</strong> above to configure per-trip commission rates.
-    </div>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">RAZORPAY API KEY ID (LIVE / TEST)</label>
-        <input type="text" id="admin-rzp-key" value="rzp_test_TP8cQcN108C2KZ" class="auth-input" style="text-align:left; font-size:0.85rem; font-family:var(--mono);">
-        <span style="font-size:0.75rem; color:var(--green); font-weight:700;">Instant 2-Sec Driver Pass Recharge PG Key</span>
-      </div>
-      <div id="comm-per-trip-wrap" style="opacity:0.45; transition:opacity 0.2s;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">PER-RIDE COMMISSION (₹/TRIP)</label>
-        <input type="number" id="comm-per-trip" value="25" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
-        <span style="font-size:0.75rem; color:var(--mute);">Active only in Non-Pure SaaS Mode</span>
-      </div>
-      <div>
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">ADMIN UPI ID FOR REAL MONEY RECHARGE</label>
-        <input type="text" id="admin-upi-id" value="rydealot@upi" class="auth-input" style="text-align:left; font-size:0.9rem;">
-        <span style="font-size:0.75rem; color:var(--amber); font-weight:700;">Receives real driver pass payments via GPay/PhonePe</span>
-      </div>
-      <div id="min-wallet-online-wrap" style="opacity:0.45; transition:opacity 0.2s;">
-        <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">MINIMUM WALLET BALANCE TO GO ONLINE (₹)</label>
-        <input type="number" id="min-wallet-online" value="50" class="auth-input" style="text-align:left; font-size:0.9rem;" disabled>
-      </div>
-    </div>
-
-    <div style="display:flex; justify-content:flex-end; margin-bottom:20px;">
-      <button class="btn btn-amber" style="padding:10px 24px;" onclick="saveCommissionEngineSettings()">💾 Save Commission &amp; UPI Rules</button>
-    </div>
-
-    <h4 style="font-size:0.95rem; font-weight:800; margin-bottom:12px; color:var(--text);">Driver Real Money Wallet Recharge Requests</h4>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Driver Name / Phone</th>
-            <th>Amount Paid (₹)</th>
-            <th>UPI Transaction / UTR ID</th>
-            <th>Time</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody id="upi-recharge-tbody">
-          <tr><td colspan="6" class="loading">Loading payment requests...</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
 </div>
 
 <!-- ===== SAGE PARCELS DISPATCH TOWER PANEL ===== -->
 <div class="panel" id="panel-sage">
+  <!-- Dedicated Sage Settings Card -->
+  <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:16px 20px; margin-bottom:20px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <h3 style="font-size:1.05rem; font-weight:900; margin:0; color:var(--amber);">⚙️ Sage Parcels Settings</h3>
+        <p style="font-size:0.78rem; color:var(--mute); margin:2px 0 0;">Control Sage Parcel live toggle, Repeat / Stock Order UI, and delivery radius.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-mute" style="font-size:0.8rem;" onclick="toggleFeatureSettings('sage-settings-body', this)">⚙️ Show Settings</button>
+        <button type="button" class="btn btn-amber" style="font-size:0.8rem;" onclick="savePlatformServices(); saveGeofenceSettings();">💾 Save Sage Settings</button>
+      </div>
+    </div>
+    <div id="sage-settings-body" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📦 Sage Parcels Service</div>
+          <div style="font-size:0.73rem; color:var(--mute); margin-top:2px;">Hyperlocal courier &amp; packages</div>
+        </div>
+        <select id="svc-toggle-parcels" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+          <option value="true">🟢 ACTIVE</option>
+          <option value="false">🔴 PAUSED</option>
+        </select>
+      </div>
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">🔁 Sage Repeat / Stock</div>
+          <div style="font-size:0.73rem; color:var(--mute); margin-top:2px;" id="svc-sage-repeat-desc">Live on Sage Parcel • Repeat Order &amp; Handshake</div>
+        </div>
+        <select id="svc-toggle-sage-repeat" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="syncSageRepeatSwitch()">
+          <option value="true" selected>🟢 LIVE (ON)</option>
+          <option value="false">🔴 OFF (Clothes)</option>
+        </select>
+      </div>
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Sage Delivery Radius</div>
+          <select id="geofence-toggle-sage" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">⚪ OFF (Test)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input type="range" id="geofence-sage-slider" min="5" max="40" step="1" value="18" style="flex:1;" oninput="document.getElementById('geofence-sage-val').textContent = this.value + ' km'">
+          <span id="geofence-sage-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">18 km</span>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+
   <div class="stats-row">
     <div class="stat-card"><div class="stat-num" id="sage-stat-total">0</div><div class="stat-label">Total Parcels</div></div>
     <div class="stat-card"><div class="stat-num" id="sage-stat-pending" style="color:var(--amber);">0</div><div class="stat-label">Pending Dispatch</div></div>
@@ -1298,11 +1211,47 @@
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
       <div>
         <h3 style="font-size:1.1rem; font-weight:900; margin:0;">🚚 AlongWith / Goodz Highway Freight Settings</h3>
-        <p style="font-size:0.8rem; color:var(--mute); margin:2px 0 0;">Manage intercity trunk cargo, bus relays, platform commissions &amp; pilot daily quota.</p>
+        <p style="font-size:0.8rem; color:var(--mute); margin:2px 0 0;">Manage Freight &amp; Bus Relay switches, geofence radius, intercity pricing &amp; pilot quota.</p>
       </div>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-green" onclick="saveGoodzPricing()">💾 Save Freight Pricing</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-green" onclick="saveGoodzPricing(); savePlatformServices(); saveGeofenceSettings();">💾 Save Cargo &amp; Settings</button>
         <button class="btn btn-mute" onclick="exportFreightCSV()">📊 Export Freight CSV</button>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:12px; margin-bottom:16px;">
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">🚚 AlongWith Freight</div>
+          <div style="font-size:0.73rem; color:var(--mute);">Mini-trucks &amp; heavy cargo</div>
+        </div>
+        <select id="svc-toggle-trucks" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+          <option value="true">🟢 ACTIVE</option>
+          <option value="false">🔴 PAUSED</option>
+        </select>
+      </div>
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">🚌 AlongWith Bus Relay</div>
+          <div style="font-size:0.73rem; color:var(--mute);" id="svc-goodz-desc">Inter-district parcel relay pilot</div>
+        </div>
+        <select id="svc-toggle-goodz" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+          <option value="true">🟢 ACTIVE</option>
+          <option value="false">🔴 PAUSED / GATED</option>
+        </select>
+      </div>
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px 14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Cargo Distance Limit</div>
+          <select id="geofence-toggle-cargo" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
+            <option value="true">🟢 ACTIVE</option>
+            <option value="false">⚪ OFF (Test)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input type="range" id="geofence-cargo-slider" min="20" max="500" step="10" value="250" style="flex:1;" oninput="document.getElementById('geofence-cargo-val').textContent = this.value + ' km'">
+          <span id="geofence-cargo-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">250 km</span>
+        </div>
       </div>
     </div>
 
@@ -1863,6 +1812,19 @@
 
 <!-- ===== AMORELOT QUICK COMMERCE PANEL ===== -->
 <div class="panel" id="panel-amorelot">
+  <div style="background:var(--card); border:1.5px solid var(--border); border-radius:16px; padding:16px 20px; max-width:850px; margin:0 auto 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h3 style="font-size:1.05rem; font-weight:900; margin:0; color:var(--amber);">⚙️ Amorelot Quick Commerce Settings</h3>
+      <p style="font-size:0.78rem; color:var(--mute); margin:2px 0 0;">Enable or pause the 10-minute Dark Store delivery integration across driver apps.</p>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <select id="svc-toggle-amorelot" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
+        <option value="true">🟢 ACTIVE</option>
+        <option value="false" selected>🔴 PAUSED</option>
+      </select>
+      <button type="button" class="btn btn-amber" onclick="savePlatformServices()">💾 Save Amorelot Switch</button>
+    </div>
+  </div>
   <div style="background:var(--card); border:1.5px solid var(--border); border-radius:18px; padding:28px 24px; text-align:center; max-width:850px; margin:0 auto 24px;">
     <div style="font-size:3rem; margin-bottom:12px;">🛒⚡</div>
     <h2 style="font-size:1.6rem; font-weight:900; margin-bottom:8px;">Amorelot Quick Commerce Dispatch Tower</h2>
@@ -2350,6 +2312,22 @@
   var allDrivers = [];
   var allBookings = [];
 
+  /** Unpacks D1 json_data blobs into flat row fields while stripping sensitive auth hashes. */
+  function unpackD1Row(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    if (!item.json_data) return item;
+    try {
+      var parsed = typeof item.json_data === 'string' ? JSON.parse(item.json_data) : item.json_data;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        var merged = Object.assign({}, parsed, item);
+        delete merged.password_hash;
+        delete merged.pin_hash;
+        return merged;
+      }
+    } catch (e) {}
+    return item;
+  }
+
   async function sb(path, opts) {
     opts = opts || {};
     var headers = { 'Content-Type': 'application/json' };
@@ -2367,7 +2345,13 @@
       });
       if (res.status === 404) return null;
       var text = await res.text();
-      try { return text ? JSON.parse(text) : null; } catch(e) { return text; }
+      if (!text) return null;
+      try {
+        var data = JSON.parse(text);
+        if (Array.isArray(data)) return data.map(unpackD1Row);
+        if (data && typeof data === 'object') return unpackD1Row(data);
+        return data;
+      } catch (e) { return text; }
     } catch(err) {
       console.error('[Admin Cloudflare D1 Error]:', err);
       return null;
@@ -2380,6 +2364,44 @@
     t.classList.add('show');
     clearTimeout(t._t);
     t._t = setTimeout(function(){ t.classList.remove('show'); }, 2800);
+  }
+
+  /** Toggles the collapsible Live Driver Broadcast bar in the header. */
+  function toggleBroadcastBar(forceState) {
+    var bar = document.getElementById('admin-broadcast-bar');
+    if (!bar) return;
+    var show = typeof forceState === 'boolean' ? forceState : (bar.style.display === 'none' || !bar.style.display);
+    bar.style.display = show ? 'flex' : 'none';
+    if (show) {
+      var inp = document.getElementById('admin-broadcast-input');
+      if (inp) inp.focus();
+    }
+  }
+
+  /** Toggles collapsible per-feature settings bodies (e.g. Sage Settings). */
+  function toggleFeatureSettings(bodyId, btnEl) {
+    var body = document.getElementById(bodyId);
+    if (!body) return;
+    var isHidden = body.style.display === 'none' || !body.style.display;
+    body.style.display = isHidden ? 'block' : 'none';
+    if (btnEl) btnEl.textContent = isHidden ? '⚙️ Hide Settings' : '⚙️ Show Settings';
+  }
+
+  /** Switches inner sub-views (e.g. Roster vs Settings) inside a feature tab. */
+  function switchPanelSubtab(prefix, activeKey) {
+    var subIds = prefix === 'drivers' ? ['roster', 'settings'] : ['list', 'settings'];
+    subIds.forEach(function(key) {
+      var subEl = document.getElementById(prefix + '-sub-' + key);
+      var btnEl = document.getElementById(prefix + '-tab-btn-' + key);
+      var isActive = key === activeKey;
+      if (subEl) subEl.style.display = isActive ? 'block' : 'none';
+      if (btnEl) {
+        btnEl.className = isActive ? 'btn btn-amber' : 'btn btn-mute';
+      }
+    });
+    if (activeKey === 'settings') {
+      loadFareSettings();
+    }
   }
 
   function showPanel(name, el) {
@@ -2406,18 +2428,19 @@
     } catch(e) {}
 
     try {
-      if(name === 'drivers') loadDrivers();
+      if(name === 'drivers') { loadDrivers(); loadPlatformServices(); loadSubscriptionSettings(); loadMainBonuses(); loadCommissionEngineSettings(); }
       if(name === 'users') loadUsers();
       if(name === 'map') loadGodViewMap();
       if(name === 'ratings') loadRatingsAndFeedback();
       if(name === 'verification') loadVerificationData();
-      if(name === 'bookings') loadBookings();
+      if(name === 'bookings') { loadBookings(); loadFareSettings(); }
       if(name === 'stats') loadStats();
       if(name === 'fares') loadFareSettings();
-      if(name === 'sage') loadSageParcels();
-      if(name === 'alongwith') loadAlongWithDashboard();
+      if(name === 'sage') { loadSageParcels(); loadPlatformServices(); loadGeofenceSettings(); }
+      if(name === 'alongwith') { loadAlongWithDashboard(); loadPlatformServices(); loadGeofenceSettings(); }
       if(name === 'carpool') loadAdminCarpoolPanel();
       if(name === 'escort') loadEscortPanel();
+      if(name === 'amorelot') loadPlatformServices();
       if(name === 'security2fa') { renderTitansRoster(); updateEmergencyPasscodeUI(); }
     } catch(err) {
       console.log('Panel load note:', err);
@@ -2938,8 +2961,8 @@
     var parcelsEl = document.getElementById('svc-toggle-parcels');
     var trucksEl = document.getElementById('svc-toggle-trucks');
     var goodzEl = document.getElementById('svc-toggle-goodz');
-    var escortP1El = document.getElementById('svc-toggle-escort-plan1');
-    var escortP2El = document.getElementById('svc-toggle-escort-plan2');
+    var escortP1El = document.getElementById('svc-toggle-escort-plan1') || document.getElementById('escort-panel-toggle-plan1');
+    var escortP2El = document.getElementById('svc-toggle-escort-plan2') || document.getElementById('escort-panel-toggle-plan2');
     var amorelotEl = document.getElementById('svc-toggle-amorelot');
 
     var bike = bikeEl ? bikeEl.value === 'true' : true;
@@ -2952,16 +2975,9 @@
     var escortP2 = escortP2El ? escortP2El.value === 'true' : false;
     var amorelot = amorelotEl ? amorelotEl.value === 'true' : false;
 
-    // Keep panel-escort toggles in sync with fares toggles
-    var panelP1 = document.getElementById('escort-panel-toggle-plan1');
-    if (panelP1 && escortP1El && panelP1.value !== escortP1El.value) {
-      panelP1.value = escortP1El.value;
+    if (typeof updateEscortMasterBadge === 'function') {
+      updateEscortMasterBadge(escortP1, escortP2);
     }
-    var panelP2 = document.getElementById('escort-panel-toggle-plan2');
-    if (panelP2 && escortP2El && panelP2.value !== escortP2El.value) {
-      panelP2.value = escortP2El.value;
-    }
-    updateEscortMasterBadge(escortP1, escortP2);
 
     var badge = document.getElementById('admin-services-status-badge');
     var bikeDesc = document.getElementById('svc-bike-desc');
@@ -3076,11 +3092,11 @@
         if (document.getElementById('svc-toggle-goodz')) {
           document.getElementById('svc-toggle-goodz').value = def.goodz ? 'true' : 'false';
         }
-        if (document.getElementById('svc-toggle-escort-plan1')) {
-          document.getElementById('svc-toggle-escort-plan1').value = def.escort_plan1 ? 'true' : 'false';
+        if (document.getElementById('escort-panel-toggle-plan1')) {
+          document.getElementById('escort-panel-toggle-plan1').value = def.escort_plan1 ? 'true' : 'false';
         }
-        if (document.getElementById('svc-toggle-escort-plan2')) {
-          document.getElementById('svc-toggle-escort-plan2').value = def.escort_plan2 ? 'true' : 'false';
+        if (document.getElementById('escort-panel-toggle-plan2')) {
+          document.getElementById('escort-panel-toggle-plan2').value = def.escort_plan2 ? 'true' : 'false';
         }
         if (document.getElementById('svc-toggle-amorelot')) {
           document.getElementById('svc-toggle-amorelot').value = def.amorelot ? 'true' : 'false';
@@ -3649,13 +3665,16 @@
     var parcelsVal = document.getElementById('svc-toggle-parcels') ? document.getElementById('svc-toggle-parcels').value === 'true' : true;
     var trucksVal = document.getElementById('svc-toggle-trucks') ? document.getElementById('svc-toggle-trucks').value === 'true' : true;
     var goodzVal = document.getElementById('svc-toggle-goodz') ? document.getElementById('svc-toggle-goodz').value === 'true' : true;
-    var escortP1Val = document.getElementById('svc-toggle-escort-plan1') ? document.getElementById('svc-toggle-escort-plan1').value === 'true' : false;
-    var escortP2Val = document.getElementById('svc-toggle-escort-plan2') ? document.getElementById('svc-toggle-escort-plan2').value === 'true' : false;
+    var escortP1El = document.getElementById('svc-toggle-escort-plan1') || document.getElementById('escort-panel-toggle-plan1');
+    var escortP2El = document.getElementById('svc-toggle-escort-plan2') || document.getElementById('escort-panel-toggle-plan2');
+    var escortP1Val = escortP1El ? escortP1El.value === 'true' : false;
+    var escortP2Val = escortP2El ? escortP2El.value === 'true' : false;
     var amorelotVal = document.getElementById('svc-toggle-amorelot') ? document.getElementById('svc-toggle-amorelot').value === 'true' : false;
     var rentalsVal = document.getElementById('svc-toggle-rentals') ? document.getElementById('svc-toggle-rentals').value === 'true' : false;
     var bonusesVal = document.getElementById('svc-toggle-bonuses') ? document.getElementById('svc-toggle-bonuses').value === 'true' : false;
     var commissionVal = document.getElementById('svc-toggle-commission') ? document.getElementById('svc-toggle-commission').value === 'true' : false;
-    var carpoolVal = document.getElementById('svc-toggle-carpool') ? document.getElementById('svc-toggle-carpool').value === 'true' : true;
+    var carpoolEl = document.getElementById('svc-toggle-carpool') || document.getElementById('admin-carpool-master-toggle');
+    var carpoolVal = carpoolEl ? carpoolEl.value === 'true' : true;
     var sageRepeatVal = document.getElementById('svc-toggle-sage-repeat') ? document.getElementById('svc-toggle-sage-repeat').value === 'true' : true;
 
     var cfg = {
@@ -4683,18 +4702,48 @@
       }
     });
 
-    renderDrivers(allDrivers);
-    document.getElementById('stat-total-drivers').textContent = allDrivers.length;
-    document.getElementById('stat-online-drivers').textContent = allDrivers.filter(function(r){ return r.status === 'available'; }).length;
-    document.getElementById('stat-busy-drivers').textContent = allDrivers.filter(function(r){ return r.status === 'busy'; }).length;
-    document.getElementById('stat-offline-drivers').textContent = allDrivers.filter(function(r){ return !r.status || r.status === 'offline'; }).length;
+    updateDriversSummaryAndNotice(allDrivers);
+    filterDrivers();
+  }
+
+  function classifyRiderRow(r) {
+    if (!r) return 'empty';
+    var plate = String(r.plate || '').trim();
+    var vlabel = String(r.vehicle_label || r.vehicle_name || '').trim();
+    var isCustomer = /^CUST[-_]/i.test(plate) || /^User:/i.test(vlabel) || /^Customer/i.test(vlabel);
+    if (isCustomer) return 'customer';
+    var hasIdentity = !!(String(r.name || '').trim() || String(r.phone || '').trim() || plate || String(r.vehicle_type || '').trim() || (r.lat && r.lng));
+    return hasIdentity ? 'driver' : 'empty';
+  }
+
+  function updateDriversSummaryAndNotice(rows) {
+    var fleetOnly = rows.filter(function(r){ return classifyRiderRow(r) === 'driver'; });
+    var emptyOnly = rows.filter(function(r){ return classifyRiderRow(r) === 'empty'; });
+    var custOnly = rows.filter(function(r){ return classifyRiderRow(r) === 'customer'; });
+
+    var countSource = fleetOnly.length > 0 ? fleetOnly : rows;
+    document.getElementById('stat-total-drivers').textContent = fleetOnly.length + (custOnly.length || emptyOnly.length ? (' / ' + rows.length) : '');
+    document.getElementById('stat-online-drivers').textContent = countSource.filter(function(r){ return r.status === 'available'; }).length;
+    document.getElementById('stat-busy-drivers').textContent = countSource.filter(function(r){ return r.status === 'busy'; }).length;
+    document.getElementById('stat-offline-drivers').textContent = countSource.filter(function(r){ return !r.status || r.status === 'offline'; }).length;
+
+    var noticeEl = document.getElementById('drivers-empty-notice');
+    if (noticeEl) {
+      if (emptyOnly.length > 0 || custOnly.length > 0) {
+        noticeEl.style.display = 'block';
+        noticeEl.innerHTML = 'ℹ️ <strong>Why were rows showing empty?</strong> Found <strong>' + fleetOnly.length + ' fleet driver(s)</strong>, <strong>' + custOnly.length + ' customer signup account(s)</strong> (stored in the shared <code>riders</code> table), and <strong>' + emptyOnly.length + ' incomplete/empty test row(s)</strong>. Use <strong>🧹 Delete Empty (? rows)</strong> to safely wipe blank test rows, or filter above.';
+      } else {
+        noticeEl.style.display = 'none';
+      }
+    }
   }
 
   function renderDrivers(list) {
     var tbody = document.getElementById('drivers-tbody');
-    if(!list.length){ tbody.innerHTML = '<tr><td colspan="7" class="loading">No drivers found.</td></tr>'; return; }
+    if(!list.length){ tbody.innerHTML = '<tr><td colspan="7" class="loading">No drivers found for this filter.</td></tr>'; return; }
     tbody.innerHTML = list.map(function(r){
-      var locText = (r.lat && r.lng) ? r.lat.toFixed(4) + ', ' + r.lng.toFixed(4) : '<span style="color:var(--red)">No location</span>';
+      var kind = classifyRiderRow(r);
+      var locText = (r.lat && r.lng) ? Number(r.lat).toFixed(4) + ', ' + Number(r.lng).toFixed(4) : '<span style="color:var(--red)">No location</span>';
       var safeName = (r.name || 'Driver').replace(/'/g, "\\'");
       var isBanned = r.is_banned || r.status === 'banned' || r.status === 'suspended';
       
@@ -4708,12 +4757,23 @@
         statusDisplay = '<span class="badge" style="background:#7f1d1d; color:#fff; font-weight:900; padding:4px 8px;">' + actionLabel + '</span>' + untilText + reasonText + appealBadge;
       }
 
+      var nameHtml = '';
+      if (kind === 'empty') {
+        nameHtml = '<span class="badge badge-amber" style="font-size:0.72rem;">⚠️ Empty Test Row</span>' +
+          '<div class="mono" style="font-size:0.68rem; color:var(--mute); margin-top:2px;">ID: ' + String(r.id || '').slice(0, 12) + '</div>';
+      } else {
+        var subMeta = [r.phone, r.email].filter(Boolean).join(' • ');
+        var roleTag = kind === 'customer' ? ' <span class="badge badge-blue" style="font-size:0.68rem;">👤 Customer</span>' : '';
+        nameHtml = '<strong>' + (r.name || 'Unnamed') + '</strong>' + roleTag +
+          (subMeta ? '<div style="font-size:0.72rem; color:var(--mute); margin-top:2px;">' + subMeta + '</div>' : '');
+      }
+
       var banBtn = isBanned 
         ? '<button style="background:var(--green);color:#fff;font-weight:800;" onclick="unbanDriver(\'' + r.id + '\', \'' + safeName + '\')">✅ Unban</button>'
         : '<button style="background:#7f1d1d;color:#fca5a5;font-weight:800;" onclick="openBanModal(\'' + r.id + '\', \'' + safeName + '\')">🚫 Ban</button>';
 
       return '<tr>' +
-        '<td><strong>' + (r.name||'?') + '</strong></td>' +
+        '<td>' + nameHtml + '</td>' +
         '<td>' + (r.vehicle_type||'-') + ' &mdash; ' + (r.vehicle_label||r.vehicle_name||'-') + '</td>' +
         '<td class="mono">' + (r.plate||'-') + '</td>' +
         '<td>' + statusDisplay + '</td>' +
@@ -4792,8 +4852,35 @@
   };
 
   function filterDrivers() {
-    var q = document.getElementById('driver-search').value.toLowerCase();
-    renderDrivers(allDrivers.filter(function(r){ return (r.name||'').toLowerCase().includes(q); }));
+    var q = (document.getElementById('driver-search') ? document.getElementById('driver-search').value : '').toLowerCase();
+    var kindFilter = document.getElementById('driver-kind-filter') ? document.getElementById('driver-kind-filter').value : 'all';
+    renderDrivers(allDrivers.filter(function(r) {
+      var kind = classifyRiderRow(r);
+      if (kindFilter === 'drivers' && kind !== 'driver') return false;
+      if (kindFilter === 'empty' && kind !== 'empty') return false;
+      if (kindFilter === 'customers' && kind !== 'customer') return false;
+      if (!q) return true;
+      var hay = [r.name, r.phone, r.email, r.plate, r.vehicle_label, r.vehicle_type].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    }));
+  }
+
+  async function deleteEmptyDrivers() {
+    var empties = allDrivers.filter(function(r){ return classifyRiderRow(r) === 'empty'; });
+    if (!empties.length) { toast('No empty (?) test rows found'); return; }
+    if (!confirm('Delete ' + empties.length + ' empty/incomplete test row(s) with no name, phone, vehicle, or location?')) return;
+    try {
+      for (var i = 0; i < empties.length; i++) {
+        try { await sb('driver_documents?rider_id=eq.' + empties[i].id, { method: 'DELETE' }); } catch(e){}
+        try { await sb('bookings?rider_id=eq.' + empties[i].id, { method: 'DELETE' }); } catch(e){}
+        await sb('riders?id=eq.' + empties[i].id, { method: 'DELETE' });
+      }
+      toast('🧹 Deleted ' + empties.length + ' empty row(s)');
+      loadDrivers();
+      loadVerificationData();
+    } catch(err) {
+      alert('Failed to delete empty rows: ' + err.message);
+    }
   }
 
   async function setDriverStatus(id, status) {
@@ -5067,7 +5154,7 @@
       updateEmergencyPasscodeUI();
       checkUrlTabParam();
       var activeTab = new URLSearchParams(window.location.search).get('tab');
-      if (!activeTab || activeTab === 'drivers') loadDrivers();
+      if (!activeTab || activeTab === 'drivers') { loadDrivers(); loadPlatformServices(); }
     } else {
       document.getElementById('admin-auth-overlay').style.display = 'flex';
       document.getElementById('auth-step-password').style.display = 'block';
