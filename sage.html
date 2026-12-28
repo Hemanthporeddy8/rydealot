@@ -429,6 +429,69 @@
   .leaflet-control-attribution {
     display: none !important;
   }
+
+  /* Order Handshake Animation */
+  @keyframes hsExtendPulse {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    50% { transform: translateX(6px) rotate(-4deg); }
+  }
+  @keyframes hsShake {
+    0% { transform: scale(1) translateY(0) rotate(0deg); }
+    20% { transform: scale(1.18) translateY(-6px) rotate(-6deg); }
+    40% { transform: scale(1.18) translateY(5px) rotate(6deg); }
+    60% { transform: scale(1.18) translateY(-5px) rotate(-5deg); }
+    80% { transform: scale(1.15) translateY(4px) rotate(4deg); }
+    100% { transform: scale(1.08) translateY(0) rotate(0deg); }
+  }
+  .hs-stage {
+    position: relative;
+    height: 92px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #ECFDF5 100%);
+    border: 1.5px solid #BFDBFE;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    overflow: hidden;
+    margin: 12px 0;
+  }
+  .hs-hand {
+    font-size: 40px;
+    line-height: 1;
+    transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+    user-select: none;
+  }
+  .hs-hand-left.waiting {
+    animation: hsExtendPulse 1.5s ease-in-out infinite;
+  }
+  .hs-stage.shaken .hs-hand-left {
+    transform: translateX(52px);
+    opacity: 0;
+  }
+  .hs-stage.shaken .hs-hand-right {
+    transform: translateX(-52px);
+    opacity: 0;
+  }
+  .hs-clasp {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0.4);
+    font-size: 48px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .hs-stage.shaken .hs-clasp {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.1);
+    animation: hsShake 0.85s ease-in-out 0.25s 1 forwards;
+  }
+  .hs-stage.shaken {
+    background: linear-gradient(135deg, #DCFCE7 0%, #FEF3C7 100%);
+    border-color: #16A34A;
+  }
 </style>
 </head>
 <body>
@@ -493,11 +556,138 @@
         <div class="category-pill" onclick="selectCategory(this, 'medicine', 35)">
           <span>💊</span> Medicine
         </div>
-        <div class="category-pill" onclick="selectCategory(this, 'clothes', 45)">
-          <span>👕</span> Clothes
+        <div class="category-pill" id="pill-sage-repeat-slot" onclick="onRepeatSlotPillClick(this)">
+          <span>🔁</span> Repeat / Stock
         </div>
         <div class="category-pill" onclick="selectCategory(this, 'box', 50)">
           <span>📦</span> Box (&lt;10kg)
+        </div>
+      </div>
+
+      <!-- Expandable Repeat / Saved Details & Order List Panel (controlled by Admin LIVE/OFF switch) -->
+      <div id="sage-repeat-panel" style="display:none; background:#F8FAFC; border:1.5px solid #BFDBFE; border-radius:14px; padding:12px; margin-top:2px; flex-direction:column; gap:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:12px; font-weight:800; color:#1E40AF;">🔁 Saved Details &amp; Repeat Order</div>
+            <div style="font-size:10px; color:#64748B; font-weight:600;">1st time: fill below &amp; save &bull; Next time: just tick Repeat Order</div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" onclick="saveCurrentSageDetails()" style="background:#0F172A; color:#fff; border:none; border-radius:8px; padding:5px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">💾 Save Details</button>
+          </div>
+        </div>
+
+        <!-- Tick Box for Repeat Order (handles 1st Order vs Repeat Partner Route + Fresh Items) -->
+        <div id="repeat-order-tick-bar" style="background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:10px; padding:9px 11px; display:flex; flex-direction:column; gap:6px;">
+          <label id="lbl-repeat-order-tick" style="display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; user-select:none;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <input type="checkbox" id="chk-repeat-order" onchange="onRepeatOrderTickChange(this.checked)" style="width:17px; height:17px; accent-color:#2563EB; cursor:pointer;">
+              <div>
+                <div style="font-size:12px; font-weight:800; color:#0F172A;">Repeat Order <span id="repeat-tick-partner-hint" style="font-size:10.5px; color:#2563EB; font-weight:700;"></span></div>
+                <div id="repeat-tick-subhint" style="font-size:10px; color:#64748B; font-weight:600;">Fill your 1st order below &amp; tap Save Details to enable</div>
+              </div>
+            </div>
+          </label>
+          <label id="lbl-repeat-same-items" style="display:none; align-items:center; gap:7px; padding-top:5px; border-top:1px dashed #E2E8F0; font-size:10.5px; font-weight:700; color:#475569; cursor:pointer;">
+            <input type="checkbox" id="chk-repeat-same-items" onchange="onRepeatSameItemsToggle(this.checked)" style="width:14px; height:14px; accent-color:#D97706;">
+            <span>Also copy last order's items (leave unticked for new items)</span>
+          </label>
+        </div>
+
+        <div id="sage-saved-details-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+
+        <!-- Big Order List (with Indian Language Typer & Translator) -->
+        <div id="sage-order-list-card" style="background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span style="font-size:11.5px; font-weight:800; color:#0F172A;">📋 Today's Order List</span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="hs-order-count" style="font-size:10px; color:#1E40AF; background:#EFF6FF; padding:2px 7px; border-radius:99px; font-weight:800;">0 items</span>
+              <button type="button" onclick="clearOrderListBox()" style="background:#F1F5F9; border:none; color:#475569; border-radius:6px; padding:3px 7px; font-size:10px; font-weight:800; cursor:pointer;">🗑️ Clear</button>
+            </div>
+          </div>
+
+          <!-- Indian Language Phonetic Typer + Voice Mic -->
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:9px; padding:6px 8px;">
+            <label for="hs-typer-lang" style="font-size:10px; font-weight:800; color:#475569; white-space:nowrap;">⌨️ Type in:</label>
+            <select id="hs-typer-lang" onchange="onTyperLangChange()" style="flex:1; min-width:120px; padding:5px 7px; border:1px solid #CBD5E1; border-radius:7px; font-size:11px; font-weight:700; color:#0F172A; background:#FFFFFF;">
+              <option value="en">English (Normal)</option>
+              <option value="te">తెలుగు (Telugu Phonetic)</option>
+              <option value="hi">हिन्दी (Hindi Phonetic)</option>
+              <option value="ta">தமிழ் (Tamil Phonetic)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada Phonetic)</option>
+              <option value="ml">മലയാളം (Malayalam Phonetic)</option>
+              <option value="mr">मराठी (Marathi Phonetic)</option>
+              <option value="bn">বাংলা (Bengali Phonetic)</option>
+              <option value="gu">ગુજરાતી (Gujarati Phonetic)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi Phonetic)</option>
+            </select>
+            <button type="button" id="btn-order-voice" onclick="toggleOrderListVoice()" style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap;">🎙️ Speak</button>
+          </div>
+
+          <!-- Live Phonetic Suggestions Strip -->
+          <div id="hs-typer-suggestions" style="display:none; flex-wrap:wrap; gap:5px; align-items:center; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; padding:5px 7px;"></div>
+
+          <!-- Large Multi-line Order List Box -->
+          <textarea id="hs-order-items" rows="4" oninput="onOrderListInput(this)" onkeydown="onOrderListKeyDown(event)" placeholder="Type big stock/order list here (1 item per line)&#10;Example:&#10;1. Freedom Oil 1L - 5 boxes&#10;2. Sona Masoori Rice 25kg - 3 bags&#10;(Pick Telugu/Hindi above &amp; type English letters like 'biyyam' -> Space!)" style="width:100%; padding:9px 10px; border:1.5px solid #CBD5E1; border-radius:10px; font-size:12px; font-weight:600; color:#0F172A; line-height:1.45; resize:vertical; font-family:inherit; outline:none;"></textarea>
+
+          <!-- Multi-Language Translator Bar -->
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:9px; padding:6px 8px;">
+            <span style="font-size:10px; font-weight:800; color:#166534; white-space:nowrap;">🌐 Translate:</span>
+            <select id="hs-translate-target" style="flex:1; min-width:110px; padding:5px 7px; border:1px solid #86EFAC; border-radius:7px; font-size:11px; font-weight:700; color:#0F172A; background:#FFFFFF;">
+              <option value="en">English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+            </select>
+            <button type="button" id="btn-hs-translate" onclick="translateOrderListBox()" style="background:#16A34A; color:#fff; border:none; border-radius:7px; padding:5px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">Translate</button>
+            <button type="button" id="btn-hs-restore-orig" onclick="restoreOrderListOriginal()" style="display:none; background:#FFFFFF; color:#475569; border:1px solid #CBD5E1; border-radius:7px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">↩ Original</button>
+          </div>
+        </div>
+
+        <!-- Quick Packing Status Chips -->
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button type="button" onclick="appendRepeatNoteChip('Packed & ready for pickup now')" style="background:#DCFCE7; color:#166534; border:1px solid #86EFAC; border-radius:99px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">📦 Packed &amp; Ready Now</button>
+          <button type="button" onclick="appendRepeatNoteChip('Ready in ~5 mins')" style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; border-radius:99px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">⏳ Ready in 5 mins</button>
+          <button type="button" onclick="appendRepeatNoteChip('Verify carton count at counter')" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:99px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">🧾 Verify at Counter</button>
+        </div>
+
+        <!-- Order Handshake Share Box (Zero DB) -->
+        <div id="sage-handshake-box" style="background:#FFFFFF; border:1.5px solid #86EFAC; border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <div style="font-size:12px; font-weight:900; color:#065F46;">🤝 Send Order Handshake</div>
+              <div style="font-size:10px; color:#64748B; font-weight:600;">Share via any chat/SMS app 🔔 &bull; Partner taps OK &rarr; opens booking</div>
+            </div>
+            <span style="font-size:20px; display:inline-block; animation:hsExtendPulse 1.5s ease-in-out infinite;" title="Hand extended waiting for OK">🫱</span>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div>
+              <label style="font-size:9.5px; font-weight:800; color:#64748B; display:block; margin-bottom:2px;">YOUR NAME</label>
+              <input type="text" id="hs-from-name" placeholder="e.g. Ramesh Shop" style="width:100%; padding:7px 9px; border:1.5px solid #E2E8F0; border-radius:8px; font-size:11.5px; font-weight:700; color:#0F172A; outline:none;">
+            </div>
+            <div>
+              <label style="font-size:9.5px; font-weight:800; color:#64748B; display:block; margin-bottom:2px;">OTHER PERSON NAME</label>
+              <input type="text" id="hs-to-name" placeholder="e.g. Sri Lakshmi" style="width:100%; padding:7px 9px; border:1.5px solid #E2E8F0; border-radius:8px; font-size:11.5px; font-weight:700; color:#0F172A; outline:none;">
+            </div>
+          </div>
+
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" onclick="shareOrderHandshake()" style="flex:1.4; background:#16A34A; color:#fff; border:none; border-radius:9px; padding:8px 10px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+              <span>📤</span> <span>Share Handshake</span>
+            </button>
+            <button type="button" onclick="copyHandshakeLink()" style="flex:0.9; background:#F1F5F9; color:#0F172A; border:1.5px solid #CBD5E1; border-radius:9px; padding:8px 8px; font-size:11px; font-weight:800; cursor:pointer;">
+              🔗 Copy Link
+            </button>
+            <button type="button" onclick="openPartnerHandshakePreview()" style="flex:1; background:#EFF6FF; color:#1D4ED8; border:1.5px solid #BFDBFE; border-radius:9px; padding:8px 8px; font-size:11px; font-weight:800; cursor:pointer;">
+              👀 Test Partner OK
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -598,7 +788,10 @@
 
       <!-- Notes / Instructions -->
       <div class="field" style="margin-top:8px;">
-        <label class="field-label">Delivery Note for Captain (Optional)</label>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label class="field-label" style="margin-bottom:0;">Delivery Note for Captain (Optional)</label>
+          <button type="button" id="btn-save-sage-details-inline" onclick="saveCurrentSageDetails()" style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; border-radius:7px; padding:3px 8px; font-size:10.5px; font-weight:800; cursor:pointer;">💾 Save Details</button>
+        </div>
         <div class="input-wrap">
           <input type="text" id="sage-notes" placeholder="e.g. Call receiver before coming, fragile item">
         </div>
@@ -782,6 +975,71 @@
 
     </div> <!-- /#sage-step-2-pay -->
 
+  </div>
+</div>
+
+<!-- Order Handshake Partner Modal Overlay (Zero DB) -->
+<div class="search-overlay" id="handshake-modal">
+  <div class="search-box" style="text-align:left; max-width:390px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+      <span style="font-size:10.5px; font-weight:800; background:#ECFDF5; color:#065F46; border:1px solid #A7F3D0; padding:3px 9px; border-radius:99px;">🤝 RYDEALOT ORDER HANDSHAKE</span>
+      <button type="button" onclick="closeHandshakeModal()" style="background:#F1F5F9; border:none; color:#475569; border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:800; cursor:pointer;">✕</button>
+    </div>
+
+    <div id="hs-modal-headline" style="font-family:'Manrope',sans-serif; font-size:17px; font-weight:900; color:#0F172A; line-height:1.3;">
+      Order Ready to Confirm!
+    </div>
+    <div id="hs-modal-subtext" style="font-size:11.5px; color:#64748B; margin-top:3px; font-weight:600;">
+      Press OK to shake hands &amp; open the booking page with details filled.
+    </div>
+
+    <!-- Animated Two-Hands Stage -->
+    <div class="hs-stage" id="hs-modal-stage">
+      <div style="text-align:center;">
+        <div class="hs-hand hs-hand-left waiting" id="hs-hand-left">🫱</div>
+        <div id="hs-left-person" style="font-size:9.5px; font-weight:800; color:#1E40AF; margin-top:2px; max-width:95px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Sender</div>
+      </div>
+
+      <div id="hs-mid-status" style="font-size:10.5px; font-weight:800; color:#64748B; background:rgba(255,255,255,0.85); padding:4px 9px; border-radius:99px; border:1px dashed #94A3B8;">
+        Waiting OK…
+      </div>
+
+      <div style="text-align:center;">
+        <div class="hs-hand hs-hand-right" id="hs-hand-right">🫲</div>
+        <div id="hs-right-person" style="font-size:9.5px; font-weight:800; color:#065F46; margin-top:2px; max-width:95px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Partner</div>
+      </div>
+
+      <div class="hs-clasp" id="hs-clasp-icon">🤝</div>
+    </div>
+
+    <!-- Order Details Summary -->
+    <div style="background:#F8FAFC; border:1.5px solid #E2E8F0; border-radius:12px; padding:10px 12px; font-size:11.5px; display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+      <div id="hs-modal-items-wrap" style="display:none; flex-direction:column; gap:5px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+          <span style="font-size:10.5px; font-weight:800; color:#92400E;">📋 Order List</span>
+          <select id="hs-modal-translate-sel" onchange="translateIncomingOrderList(this.value)" style="padding:3px 7px; border:1px solid #FCD34D; border-radius:6px; font-size:10.5px; font-weight:700; background:#FFFBEB; color:#92400E;">
+            <option value="orig">🌐 Original Language</option>
+            <option value="en">Read in English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+            <option value="ml">മലയാളം (Malayalam)</option>
+            <option value="mr">मराठी (Marathi)</option>
+            <option value="bn">বাংলা (Bengali)</option>
+            <option value="gu">ગુજરાતી (Gujarati)</option>
+            <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+          </select>
+        </div>
+        <div id="hs-modal-items-row" style="background:#FFFBEB; border:1px solid #FDE68A; border-radius:8px; padding:8px 10px; color:#92400E; font-weight:700; font-size:11.5px; line-height:1.45; white-space:pre-wrap; max-height:135px; overflow-y:auto;"></div>
+      </div>
+      <div style="color:#334155;">🟢 <strong>Pickup:</strong> <span id="hs-modal-pickup">--</span></div>
+      <div style="color:#334155;">🔴 <strong>Drop:</strong> <span id="hs-modal-drop">--</span></div>
+    </div>
+
+    <button type="button" id="btn-hs-confirm-ok" onclick="confirmHandshakeDeal()" style="width:100%; padding:13px; border:none; border-radius:12px; background:linear-gradient(135deg,#16A34A,#15803D); color:#fff; font-size:13.5px; font-weight:900; cursor:pointer; box-shadow:0 6px 18px rgba(22,163,74,0.28);">
+      🤝 OK — Shake Hands &amp; Open Booking
+    </button>
   </div>
 </div>
 
@@ -1090,12 +1348,826 @@
     }
   }
 
+  var sageRepeatEnabled = true;
+
+  function onRepeatSlotPillClick(el) {
+    if (sageRepeatEnabled) {
+      selectCategory(el, 'repeat', 45);
+    } else {
+      selectCategory(el, 'clothes', 45);
+    }
+  }
+
+  function applySageRepeatModeUI() {
+    var pill = document.getElementById('pill-sage-repeat-slot');
+    var panel = document.getElementById('sage-repeat-panel');
+    var inlineSave = document.getElementById('btn-save-sage-details-inline');
+    if (pill) {
+      pill.innerHTML = sageRepeatEnabled ? '<span>🔁</span> Repeat / Stock' : '<span>👕</span> Clothes';
+    }
+    if (inlineSave) {
+      inlineSave.style.display = sageRepeatEnabled ? 'inline-block' : 'none';
+    }
+    if (!sageRepeatEnabled) {
+      if (panel) panel.style.display = 'none';
+      if (selectedCategory === 'repeat') {
+        selectedCategory = 'clothes';
+        recalculateFare();
+      }
+    } else if (panel && selectedCategory === 'repeat') {
+      panel.style.display = 'flex';
+      renderSavedSageDetails();
+    }
+  }
+
   function selectCategory(el, cat, base) {
     document.querySelectorAll('.category-pill').forEach(function(p) { p.classList.remove('selected'); });
     el.classList.add('selected');
     selectedCategory = cat;
     categoryBasePrice = base;
+    var repeatPanel = document.getElementById('sage-repeat-panel');
+    if (repeatPanel) {
+      repeatPanel.style.display = (cat === 'repeat' && sageRepeatEnabled) ? 'flex' : 'none';
+      if (cat === 'repeat' && sageRepeatEnabled) renderSavedSageDetails();
+    }
     recalculateFare();
+  }
+
+  var SAVED_DETAILS_KEY = 'rydealot_sage_saved_details';
+
+  function escHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function(ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
+
+  function getSavedSageDetails() {
+    try {
+      var list = JSON.parse(localStorage.getItem(SAVED_DETAILS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function setSavedSageDetails(list) {
+    try {
+      localStorage.setItem(SAVED_DETAILS_KEY, JSON.stringify((list || []).slice(0, 10)));
+    } catch (e) {}
+  }
+
+  function applySageEndpointCoords(type, lat, lng) {
+    if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) return;
+    var tag = document.getElementById(type === 'pickup' ? 'pickup-coords-tag' : 'drop-coords-tag');
+    if (tag) tag.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
+    if (type === 'pickup') {
+      pickupCoords = { lat: lat, lng: lng };
+      if (sageMap && typeof L !== 'undefined') {
+        if (!pickupMarker) {
+          pickupMarker = L.marker([lat, lng], {
+            icon: L.divIcon({
+              className: 'sage-custom-pin-pickup',
+              html: '<div style="background:#16A34A; width:18px; height:18px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 8px rgba(0,0,0,0.4); transform:translate(-9px,-9px);"></div>',
+              iconSize: [18, 18],
+              iconAnchor: [0, 0]
+            }),
+            draggable: true
+          }).addTo(sageMap);
+        } else {
+          pickupMarker.setLatLng([lat, lng]);
+        }
+      }
+    } else {
+      dropCoords = { lat: lat, lng: lng };
+      if (sageMap && typeof L !== 'undefined') {
+        if (!dropMarker) {
+          dropMarker = L.marker([lat, lng], {
+            icon: L.divIcon({
+              className: 'sage-custom-pin-drop',
+              html: '<div style="background:#EF4444; width:18px; height:18px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 8px rgba(0,0,0,0.4); transform:translate(-9px,-9px);"></div>',
+              iconSize: [18, 18],
+              iconAnchor: [0, 0]
+            }),
+            draggable: true
+          }).addTo(sageMap);
+        } else {
+          dropMarker.setLatLng([lat, lng]);
+        }
+      }
+    }
+  }
+
+  function renderSavedSageDetails() {
+    var box = document.getElementById('sage-saved-details-list');
+    var chk = document.getElementById('chk-repeat-order');
+    var hintEl = document.getElementById('repeat-tick-partner-hint');
+    var subEl = document.getElementById('repeat-tick-subhint');
+    var sameItemsLbl = document.getElementById('lbl-repeat-same-items');
+    var items = getSavedSageDetails();
+
+    if (chk && subEl && hintEl) {
+      if (items.length === 0) {
+        chk.checked = false;
+        chk.disabled = true;
+        hintEl.textContent = '(1st Order)';
+        subEl.textContent = 'First order? Enter addresses below & tap 💾 Save Details — next time tick Repeat Order!';
+        if (sameItemsLbl) sameItemsLbl.style.display = 'none';
+      } else {
+        chk.disabled = false;
+        hintEl.textContent = '(' + items[0].label + ')';
+        subEl.textContent = chk.checked
+          ? 'Route, names & phones auto-filled! Type today\'s new items below.'
+          : 'Tick to auto-fill Pickup, Drop & Partner details — keep items fresh';
+        if (sameItemsLbl) sameItemsLbl.style.display = chk.checked ? 'flex' : 'none';
+      }
+    }
+
+    if (!box) return;
+    if (items.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = items.map(function(item, idx) {
+      var namesLine = (item.senderName || item.recvName)
+        ? ('<div style="font-size:10px; color:#1D4ED8; font-weight:700; margin-top:2px;">👤 ' + escHtml(item.senderName || 'Sender') + ' &harr; ' + escHtml(item.recvName || 'Receiver') + '</div>')
+        : '';
+      var farePill = item.fare ? ('<span style="font-size:10.5px; font-weight:900; color:#065F46; background:#ECFDF5; border:1px solid #A7F3D0; padding:2px 7px; border-radius:99px; flex-shrink:0;">₹' + escHtml(item.fare) + '</span>') : '';
+      return (
+        '<div style="background:#FFFFFF; border:1.5px solid #E2E8F0; border-radius:12px; padding:9px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">' +
+          '<div onclick="selectRepeatPartner(' + idx + ')" style="flex:1; min-width:0; cursor:pointer;">' +
+            '<div style="font-size:11.5px; font-weight:900; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escHtml(item.label) + '</div>' +
+            namesLine +
+            '<div style="font-size:10px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px;">🟢 ' + escHtml(item.pickup) + ' &rarr; 🔴 ' + escHtml(item.drop) + '</div>' +
+          '</div>' +
+          '<div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">' +
+            farePill +
+            '<button type="button" title="Swap Pickup & Drop" onclick="applySavedSageDetail(' + idx + ', true)" style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; border-radius:7px; padding:5px 7px; font-size:10.5px; font-weight:800; cursor:pointer;">⇄</button>' +
+            '<button type="button" title="Delete" onclick="deleteSavedSageDetail(' + idx + ')" style="background:#FEE2E2; color:#DC2626; border:none; border-radius:7px; padding:5px 7px; font-size:10.5px; font-weight:800; cursor:pointer;">✕</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function onRepeatOrderTickChange(isChecked) {
+    var items = getSavedSageDetails();
+    var sameItemsLbl = document.getElementById('lbl-repeat-same-items');
+    var sameItemsChk = document.getElementById('chk-repeat-same-items');
+    if (isChecked) {
+      if (items.length === 0) return;
+      if (sameItemsLbl) sameItemsLbl.style.display = 'flex';
+      var copyItems = !!(sameItemsChk && sameItemsChk.checked);
+      applySavedSageDetail(0, false, false, copyItems);
+      if (!copyItems) {
+        var orderBox = document.getElementById('hs-order-items');
+        if (orderBox) {
+          orderBox.value = '';
+          updateOrderListMeta();
+        }
+      }
+    } else {
+      if (sameItemsLbl) sameItemsLbl.style.display = 'none';
+      if (sameItemsChk) sameItemsChk.checked = false;
+      showToast('🆕 Repeat Order unticked — enter fresh addresses below');
+    }
+    renderSavedSageDetails();
+  }
+
+  function onRepeatSameItemsToggle(copyItems) {
+    var items = getSavedSageDetails();
+    var orderBox = document.getElementById('hs-order-items');
+    if (!orderBox) return;
+    if (copyItems && items[0] && items[0].orderItems) {
+      orderBox.value = items[0].orderItems;
+      showToast('📋 Copied last order items');
+    } else {
+      orderBox.value = '';
+      showToast('✏️ Ready for today\'s fresh items');
+    }
+    updateOrderListMeta();
+  }
+
+  function selectRepeatPartner(idx) {
+    var chk = document.getElementById('chk-repeat-order');
+    var sameItemsChk = document.getElementById('chk-repeat-same-items');
+    if (chk) chk.checked = true;
+    var copyItems = !!(sameItemsChk && sameItemsChk.checked);
+    applySavedSageDetail(idx, false, false, copyItems);
+    if (!copyItems) {
+      var orderBox = document.getElementById('hs-order-items');
+      if (orderBox) {
+        orderBox.value = '';
+        updateOrderListMeta();
+      }
+    }
+    renderSavedSageDetails();
+  }
+
+  function saveCurrentSageDetails(silent) {
+    var pickup = (document.getElementById('sage-pickup').value || '').trim();
+    var drop = (document.getElementById('sage-drop').value || '').trim();
+    var senderName = (document.getElementById('sage-sender-name').value || '').trim();
+    var senderPhone = (document.getElementById('sage-sender-phone').value || '').trim();
+    var recvName = (document.getElementById('sage-recv-name').value || '').trim();
+    var recvPhone = (document.getElementById('sage-recv-phone').value || '').trim();
+    var orderItems = (document.getElementById('hs-order-items') ? document.getElementById('hs-order-items').value : '').trim();
+
+    if (!pickup || !drop) {
+      if (!silent) showToast('📍 Fill both Pickup and Drop before saving details');
+      return;
+    }
+
+    var defaultLabel = (senderName || pickup.split(',')[0]) + ' → ' + (recvName || drop.split(',')[0]);
+    var items = getSavedSageDetails().filter(function(x) {
+      return !(x.pickup === pickup && x.drop === drop);
+    });
+    items.unshift({
+      label: defaultLabel,
+      pickup: pickup,
+      pickupCoords: pickupCoords || null,
+      senderName: senderName,
+      senderPhone: senderPhone,
+      drop: drop,
+      dropCoords: dropCoords || null,
+      recvName: recvName,
+      recvPhone: recvPhone,
+      orderItems: orderItems,
+      fare: calculatedFare > 0 ? calculatedFare : 0
+    });
+    setSavedSageDetails(items);
+    var chk = document.getElementById('chk-repeat-order');
+    if (chk && !silent) chk.checked = true;
+    renderSavedSageDetails();
+    if (!silent) showToast('💾 Saved! Next time just tick Repeat Order.');
+  }
+
+  function applySavedSageDetail(idx, swap, skipFetch, copyItems) {
+    var items = getSavedSageDetails();
+    var item = items[idx];
+    if (!item) return;
+
+    var pAddr = swap ? item.drop : item.pickup;
+    var pCoords = swap ? item.dropCoords : item.pickupCoords;
+    var pName = swap ? item.recvName : item.senderName;
+    var pPhone = swap ? item.recvPhone : item.senderPhone;
+
+    var dAddr = swap ? item.pickup : item.drop;
+    var dCoords = swap ? item.pickupCoords : item.dropCoords;
+    var dName = swap ? item.senderName : item.recvName;
+    var dPhone = swap ? item.senderPhone : item.recvPhone;
+
+    document.getElementById('sage-pickup').value = pAddr || '';
+    document.getElementById('sage-sender-name').value = pName || '';
+    document.getElementById('sage-sender-phone').value = pPhone || '';
+    document.getElementById('sage-drop').value = dAddr || '';
+    document.getElementById('sage-recv-name').value = dName || '';
+    document.getElementById('sage-recv-phone').value = dPhone || '';
+
+    var orderBox = document.getElementById('hs-order-items');
+    if (orderBox && copyItems && item.orderItems) {
+      orderBox.value = item.orderItems;
+      updateOrderListMeta();
+    }
+    var hsFromEl = document.getElementById('hs-from-name');
+    var hsToEl = document.getElementById('hs-to-name');
+    if (hsFromEl) hsFromEl.value = dName || '';
+    if (hsToEl) hsToEl.value = pName || '';
+
+    if (pCoords) applySageEndpointCoords('pickup', pCoords.lat, pCoords.lng);
+    if (dCoords) applySageEndpointCoords('drop', dCoords.lat, dCoords.lng);
+    if (!skipFetch && pCoords && dCoords) fetchRoute();
+    if (!skipFetch) showToast(swap ? '⇄ Swapped & filled saved details!' : '☑️ Repeat details filled — enter today\'s items!');
+  }
+
+  function deleteSavedSageDetail(idx) {
+    var items = getSavedSageDetails();
+    items.splice(idx, 1);
+    setSavedSageDetails(items);
+    renderSavedSageDetails();
+  }
+
+  function appendRepeatNoteChip(text) {
+    var noteEl = document.getElementById('sage-notes');
+    if (!noteEl) return;
+    var cur = (noteEl.value || '').trim();
+    if (cur.indexOf(text) !== -1) return;
+    noteEl.value = cur ? (cur + ' • ' + text) : text;
+    showToast('📝 Note added');
+  }
+
+  var activeIncomingHandshake = null;
+
+  function encodeHandshakePayload(obj) {
+    var json = JSON.stringify(obj);
+    var bytes = new TextEncoder().encode(json);
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeHandshakePayload(token) {
+    try {
+      var b64 = String(token || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function collectHandshakeDraft() {
+    var pickup = (document.getElementById('sage-pickup').value || '').trim();
+    var drop = (document.getElementById('sage-drop').value || '').trim();
+    var sName = (document.getElementById('sage-sender-name').value || '').trim();
+    var sPhone = (document.getElementById('sage-sender-phone').value || '').trim();
+    var rName = (document.getElementById('sage-recv-name').value || '').trim();
+    var rPhone = (document.getElementById('sage-recv-phone').value || '').trim();
+    var fromName = (document.getElementById('hs-from-name').value || '').trim() || rName || 'Sender';
+    var toName = (document.getElementById('hs-to-name').value || '').trim() || sName || 'Partner';
+    var itemsText = (document.getElementById('hs-order-items') ? document.getElementById('hs-order-items').value : '').trim();
+    return {
+      fn: fromName,
+      tn: toName,
+      it: itemsText,
+      p: pickup || '',
+      pc: pickupCoords || null,
+      sn: sName || toName,
+      sp: sPhone || '',
+      d: drop || '',
+      dc: dropCoords || null,
+      rn: rName || fromName,
+      rp: rPhone || ''
+    };
+  }
+
+  function buildHandshakeShareData() {
+    var payload = collectHandshakeDraft();
+    var token = encodeHandshakePayload(payload);
+    var shareUrl = window.location.origin + window.location.pathname + '?hs=' + encodeURIComponent(token);
+    var msg = 'Hi ' + payload.tn + ', ' + payload.fn + ' sent an order handshake 🤝' +
+      (payload.it ? ('\nOrder:\n' + payload.it) : '') +
+      '\nTap OK to shake hands & confirm pickup/booking:\n' + shareUrl;
+    return { payload: payload, shareUrl: shareUrl, msg: msg };
+  }
+
+  async function shareOrderHandshake() {
+    var data = buildHandshakeShareData();
+    if (!data.payload.p || !data.payload.d) {
+      showToast('📍 Enter Pickup & Drop first before sharing Handshake');
+      return;
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Rydealot Order Handshake',
+          text: data.msg,
+          url: data.shareUrl
+        });
+        showToast('📤 Handshake shared!');
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    copyHandshakeLink(data);
+  }
+
+  async function copyHandshakeLink(prebuilt) {
+    var data = prebuilt || buildHandshakeShareData();
+    if (!data.payload.p || !data.payload.d) {
+      showToast('📍 Enter Pickup & Drop first before copying Handshake link');
+      return;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(data.msg);
+      } else {
+        var tmp = document.createElement('textarea');
+        tmp.value = data.msg;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        document.body.removeChild(tmp);
+      }
+      showToast('🔗 Handshake link copied — paste in any messaging/SMS app!');
+    } catch (e) {
+      showToast('🔗 Ready to share');
+    }
+  }
+
+  function openPartnerHandshakePreview() {
+    var payload = collectHandshakeDraft();
+    if (!payload.p || !payload.d) {
+      showToast('📍 Fill Pickup & Drop first to preview Partner Handshake');
+      return;
+    }
+    openHandshakeModalWithData(payload);
+  }
+
+  function openHandshakeModalWithData(payload) {
+    if (!payload || !sageRepeatEnabled) return;
+    activeIncomingHandshake = payload;
+    var stage = document.getElementById('hs-modal-stage');
+    var mid = document.getElementById('hs-mid-status');
+    var leftHand = document.getElementById('hs-hand-left');
+    var btnOk = document.getElementById('btn-hs-confirm-ok');
+    if (stage) stage.classList.remove('shaken');
+    if (leftHand) leftHand.classList.add('waiting');
+    if (mid) {
+      mid.textContent = 'Waiting OK…';
+      mid.style.color = '#64748B';
+    }
+    if (btnOk) {
+      btnOk.disabled = false;
+      btnOk.textContent = '🤝 OK — Shake Hands & Open Booking';
+    }
+
+    document.getElementById('hs-modal-headline').textContent = (payload.fn || 'Partner') + ' extended a Handshake!';
+    document.getElementById('hs-modal-subtext').textContent = 'Hi ' + (payload.tn || 'Partner') + ', tap OK to shake hands & confirm this order to booking page.';
+    document.getElementById('hs-left-person').textContent = payload.fn || 'Sender';
+    document.getElementById('hs-right-person').textContent = payload.tn || 'Partner';
+    document.getElementById('hs-modal-pickup').textContent = payload.p || '--';
+    document.getElementById('hs-modal-drop').textContent = payload.d || '--';
+
+    var itemsWrap = document.getElementById('hs-modal-items-wrap');
+    var itemsRow = document.getElementById('hs-modal-items-row');
+    var modalTransSel = document.getElementById('hs-modal-translate-sel');
+    if (modalTransSel) modalTransSel.value = 'orig';
+    if (itemsWrap && itemsRow) {
+      if (payload.it) {
+        itemsRow.textContent = payload.it;
+        itemsWrap.style.display = 'flex';
+      } else {
+        itemsWrap.style.display = 'none';
+      }
+    }
+
+    var modal = document.getElementById('handshake-modal');
+    if (modal) modal.classList.add('active');
+  }
+
+  function closeHandshakeModal() {
+    var modal = document.getElementById('handshake-modal');
+    if (modal) modal.classList.remove('active');
+  }
+
+  function confirmHandshakeDeal() {
+    var payload = activeIncomingHandshake;
+    if (!payload) return;
+    var stage = document.getElementById('hs-modal-stage');
+    var mid = document.getElementById('hs-mid-status');
+    var leftHand = document.getElementById('hs-hand-left');
+    var btnOk = document.getElementById('btn-hs-confirm-ok');
+
+    if (leftHand) leftHand.classList.remove('waiting');
+    if (stage) stage.classList.add('shaken');
+    if (mid) {
+      mid.textContent = '✅ Shaken!';
+      mid.style.color = '#166534';
+    }
+    if (btnOk) {
+      btnOk.disabled = true;
+      btnOk.textContent = '🤝 Handshake Confirmed! Opening Booking Page…';
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate([80, 50, 120]); } catch (e) {}
+    }
+
+    setTimeout(function() {
+      document.getElementById('sage-pickup').value = payload.p || '';
+      document.getElementById('sage-sender-name').value = payload.sn || '';
+      document.getElementById('sage-sender-phone').value = payload.sp || '';
+      document.getElementById('sage-drop').value = payload.d || '';
+      document.getElementById('sage-recv-name').value = payload.rn || '';
+      document.getElementById('sage-recv-phone').value = payload.rp || '';
+      if (payload.it) {
+        document.getElementById('sage-notes').value = 'Handshake Confirmed (' + payload.fn + ' 🤝 ' + payload.tn + '): ' + String(payload.it).replace(/\s*\n\s*/g, ', ');
+        var ob = document.getElementById('hs-order-items');
+        if (ob) {
+          ob.value = payload.it;
+          updateOrderListMeta();
+        }
+      } else {
+        document.getElementById('sage-notes').value = 'Handshake Confirmed (' + payload.fn + ' 🤝 ' + payload.tn + ')';
+      }
+      if (payload.pc) applySageEndpointCoords('pickup', payload.pc.lat, payload.pc.lng);
+      if (payload.dc) applySageEndpointCoords('drop', payload.dc.lat, payload.dc.lng);
+      if (payload.pc && payload.dc) fetchRoute();
+
+      closeHandshakeModal();
+      var payBtn = document.getElementById('btn-sage-continue-pay');
+      if (payBtn && payBtn.scrollIntoView) {
+        payBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      showToast('🤝 Handshake Done! Order confirmed on booking page.');
+    }, 1350);
+  }
+
+  function checkIncomingHandshakeUrl() {
+    if (!sageRepeatEnabled) return;
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var token = params.get('hs');
+      if (!token) return;
+      var payload = decodeHandshakePayload(token);
+      if (payload && (payload.p || payload.fn)) {
+        openHandshakeModalWithData(payload);
+      }
+    } catch (e) {}
+  }
+
+  // ── INDIAN LANGUAGE PHONETIC TYPER, VOICE MIC & MULTI-LANGUAGE TRANSLATOR ──
+  var ORDER_DRAFT_KEY = 'rydealot_sage_order_list_draft';
+  var _typerTimer = null;
+  var _lastTyperWord = '';
+  var _lastTyperCandidates = [];
+  var _originalOrderBeforeTranslate = '';
+  var _orderVoiceRec = null;
+
+  var SPEECH_LOCALE_MAP = {
+    en: 'en-IN',
+    te: 'te-IN',
+    hi: 'hi-IN',
+    ta: 'ta-IN',
+    kn: 'kn-IN',
+    ml: 'ml-IN',
+    mr: 'mr-IN',
+    bn: 'bn-IN',
+    gu: 'gu-IN',
+    pa: 'pa-IN'
+  };
+
+  function updateOrderListMeta() {
+    var ta = document.getElementById('hs-order-items');
+    var countEl = document.getElementById('hs-order-count');
+    if (!ta) return;
+    var val = ta.value || '';
+    try { localStorage.setItem(ORDER_DRAFT_KEY, val); } catch (e) {}
+    if (countEl) {
+      var lines = val.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+      countEl.textContent = lines.length + (lines.length === 1 ? ' item' : ' items');
+    }
+  }
+
+  function restoreOrderListDraft() {
+    var ta = document.getElementById('hs-order-items');
+    if (!ta) return;
+    try {
+      var saved = localStorage.getItem(ORDER_DRAFT_KEY);
+      if (saved && !ta.value) ta.value = saved;
+    } catch (e) {}
+    updateOrderListMeta();
+  }
+
+  function clearOrderListBox() {
+    var ta = document.getElementById('hs-order-items');
+    if (!ta) return;
+    ta.value = '';
+    _originalOrderBeforeTranslate = '';
+    var restoreBtn = document.getElementById('btn-hs-restore-orig');
+    if (restoreBtn) restoreBtn.style.display = 'none';
+    hideTyperSuggestions();
+    updateOrderListMeta();
+  }
+
+  function onTyperLangChange() {
+    var sel = document.getElementById('hs-typer-lang');
+    var lang = sel ? sel.value : 'en';
+    if (lang === 'en') {
+      hideTyperSuggestions();
+    } else {
+      showToast('⌨️ Type English letters & press Space for ' + sel.options[sel.selectedIndex].text.split(' ')[0]);
+    }
+  }
+
+  function hideTyperSuggestions() {
+    _lastTyperWord = '';
+    _lastTyperCandidates = [];
+    var bar = document.getElementById('hs-typer-suggestions');
+    if (bar) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+    }
+  }
+
+  function getActiveRomanWord(ta) {
+    var pos = ta.selectionStart || 0;
+    var before = ta.value.slice(0, pos);
+    var m = before.match(/([A-Za-z]+)$/);
+    if (!m) return null;
+    return { word: m[1], start: pos - m[1].length, end: pos };
+  }
+
+  async function fetchIndicTranslit(word, lang) {
+    var url = 'https://inputtools.google.com/request?text=' + encodeURIComponent(word) + '&itc=' + encodeURIComponent(lang + '-t-i0-und') + '&num=5&cp=0&cs=1&ie=utf-8&oe=utf-8';
+    var res = await fetch(url);
+    if (!res.ok) return [];
+    var data = await res.json();
+    if (data && data[0] === 'SUCCESS' && data[1] && data[1][0] && Array.isArray(data[1][0][1])) {
+      return data[1][0][1];
+    }
+    return [];
+  }
+
+  function renderTyperSuggestions(candidates) {
+    var bar = document.getElementById('hs-typer-suggestions');
+    if (!bar) return;
+    if (!candidates || candidates.length === 0) {
+      hideTyperSuggestions();
+      return;
+    }
+    bar.style.display = 'flex';
+    bar.innerHTML = '<span style="font-size:9.5px; font-weight:800; color:#1E40AF;">Tap word:</span>' +
+      candidates.slice(0, 5).map(function(cand, i) {
+        return '<button type="button" onmousedown="event.preventDefault(); applyTyperCandidate(' + i + ')" style="background:' + (i === 0 ? '#2563EB' : '#FFFFFF') + '; color:' + (i === 0 ? '#FFFFFF' : '#0F172A') + '; border:1px solid #93C5FD; border-radius:7px; padding:3px 9px; font-size:12px; font-weight:700; cursor:pointer;">' + escHtml(cand) + '</button>';
+      }).join('');
+  }
+
+  function applyTyperCandidate(idx, appendSpace) {
+    var ta = document.getElementById('hs-order-items');
+    if (!ta) return;
+    var chosen = _lastTyperCandidates[idx];
+    var info = getActiveRomanWord(ta);
+    if (!chosen || !info) return;
+    var suffix = appendSpace ? ' ' : '';
+    var newVal = ta.value.slice(0, info.start) + chosen + suffix + ta.value.slice(info.end);
+    var newCursor = info.start + chosen.length + suffix.length;
+    ta.value = newVal;
+    ta.setSelectionRange(newCursor, newCursor);
+    ta.focus();
+    hideTyperSuggestions();
+    updateOrderListMeta();
+  }
+
+  function onOrderListInput(ta) {
+    updateOrderListMeta();
+    var sel = document.getElementById('hs-typer-lang');
+    var lang = sel ? sel.value : 'en';
+    if (lang === 'en') {
+      hideTyperSuggestions();
+      return;
+    }
+    var info = getActiveRomanWord(ta);
+    if (!info || info.word.length < 2) {
+      hideTyperSuggestions();
+      return;
+    }
+    if (_typerTimer) clearTimeout(_typerTimer);
+    _typerTimer = setTimeout(async function() {
+      try {
+        var cands = await fetchIndicTranslit(info.word, lang);
+        _lastTyperWord = info.word;
+        _lastTyperCandidates = cands;
+        renderTyperSuggestions(cands);
+      } catch (e) {}
+    }, 140);
+  }
+
+  async function onOrderListKeyDown(e) {
+    var sel = document.getElementById('hs-typer-lang');
+    var lang = sel ? sel.value : 'en';
+    if (lang === 'en') return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      var ta = e.target;
+      var info = getActiveRomanWord(ta);
+      if (!info) return;
+      e.preventDefault();
+      var chosen = (_lastTyperWord === info.word && _lastTyperCandidates[0]) ? _lastTyperCandidates[0] : null;
+      if (!chosen) {
+        try {
+          var cands = await fetchIndicTranslit(info.word, lang);
+          if (cands && cands[0]) {
+            _lastTyperWord = info.word;
+            _lastTyperCandidates = cands;
+            chosen = cands[0];
+          }
+        } catch (err) {}
+      }
+      var sep = (e.key === 'Enter') ? '\n' : ' ';
+      if (chosen) {
+        var newVal = ta.value.slice(0, info.start) + chosen + sep + ta.value.slice(info.end);
+        var cur = info.start + chosen.length + 1;
+        ta.value = newVal;
+        ta.setSelectionRange(cur, cur);
+      } else {
+        var pos = ta.selectionStart || 0;
+        ta.value = ta.value.slice(0, pos) + sep + ta.value.slice(pos);
+        ta.setSelectionRange(pos + 1, pos + 1);
+      }
+      hideTyperSuggestions();
+      updateOrderListMeta();
+    }
+  }
+
+  function toggleOrderListVoice() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showToast('⚠️ Voice typing is not supported in this browser — type or use phone mic');
+      return;
+    }
+    var btn = document.getElementById('btn-order-voice');
+    if (_orderVoiceRec) {
+      try { _orderVoiceRec.stop(); } catch (e) {}
+      _orderVoiceRec = null;
+      if (btn) btn.textContent = '🎙️ Speak';
+      return;
+    }
+    var sel = document.getElementById('hs-typer-lang');
+    var langCode = (sel && SPEECH_LOCALE_MAP[sel.value]) || 'en-IN';
+    var rec = new SR();
+    rec.lang = langCode;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    _orderVoiceRec = rec;
+    if (btn) btn.textContent = '🔴 Listening…';
+    rec.onresult = function(ev) {
+      var transcript = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
+      var ta = document.getElementById('hs-order-items');
+      if (ta && transcript) {
+        ta.value = ta.value.trim() ? (ta.value.trim() + '\n' + transcript.trim()) : transcript.trim();
+        updateOrderListMeta();
+      }
+    };
+    rec.onerror = function() {
+      showToast('⚠️ Could not capture voice — check mic permission');
+    };
+    rec.onend = function() {
+      _orderVoiceRec = null;
+      if (btn) btn.textContent = '🎙️ Speak';
+    };
+    rec.start();
+  }
+
+  async function translateOrderText(text, targetLang) {
+    var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + encodeURIComponent(targetLang) + '&dt=t&q=' + encodeURIComponent(text);
+    var res = await fetch(url);
+    if (!res.ok) throw new Error('Translate HTTP ' + res.status);
+    var data = await res.json();
+    if (!Array.isArray(data) || !Array.isArray(data[0])) throw new Error('Unexpected translate payload');
+    return data[0].map(function(seg) { return seg && seg[0] ? seg[0] : ''; }).join('');
+  }
+
+  async function translateOrderListBox() {
+    var ta = document.getElementById('hs-order-items');
+    var sel = document.getElementById('hs-translate-target');
+    var btn = document.getElementById('btn-hs-translate');
+    var restoreBtn = document.getElementById('btn-hs-restore-orig');
+    if (!ta || !sel) return;
+    var rawText = (ta.value || '').trim();
+    if (!rawText) {
+      showToast('📋 Type or speak your order list first');
+      return;
+    }
+    if (!_originalOrderBeforeTranslate) _originalOrderBeforeTranslate = ta.value;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Translating…';
+    }
+    try {
+      var translated = await translateOrderText(_originalOrderBeforeTranslate, sel.value);
+      ta.value = translated;
+      if (restoreBtn) restoreBtn.style.display = 'inline-block';
+      updateOrderListMeta();
+      showToast('🌐 Translated to ' + sel.options[sel.selectedIndex].text);
+    } catch (e) {
+      showToast('⚠️ Could not translate right now (check internet)');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Translate';
+      }
+    }
+  }
+
+  function restoreOrderListOriginal() {
+    var ta = document.getElementById('hs-order-items');
+    var restoreBtn = document.getElementById('btn-hs-restore-orig');
+    if (ta && _originalOrderBeforeTranslate) {
+      ta.value = _originalOrderBeforeTranslate;
+      updateOrderListMeta();
+    }
+    _originalOrderBeforeTranslate = '';
+    if (restoreBtn) restoreBtn.style.display = 'none';
+  }
+
+  async function translateIncomingOrderList(targetLang) {
+    var itemsRow = document.getElementById('hs-modal-items-row');
+    if (!itemsRow || !activeIncomingHandshake || !activeIncomingHandshake.it) return;
+    if (targetLang === 'orig') {
+      itemsRow.textContent = activeIncomingHandshake.it;
+      return;
+    }
+    itemsRow.textContent = '🌐 Translating order list…';
+    try {
+      var translated = await translateOrderText(activeIncomingHandshake.it, targetLang);
+      itemsRow.textContent = translated;
+    } catch (e) {
+      itemsRow.textContent = activeIncomingHandshake.it;
+      showToast('⚠️ Could not translate right now');
+    }
   }
 
   function initSageMap() {
@@ -1357,8 +2429,10 @@
     try {
       var saved = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
       if (typeof saved.commission === 'boolean') sageCommissionMode = saved.commission;
+      if (typeof saved.sage_repeat === 'boolean') sageRepeatEnabled = saved.sage_repeat;
     } catch (e) {}
     applySageBusinessModeUI();
+    applySageRepeatModeUI();
     try {
       var res = await fetch(SUPABASE_URL + '/rest/v1/platform_services?id=eq.default', {
         headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }
@@ -1375,6 +2449,11 @@
         if (typeof r.commission_enabled === 'boolean') {
           sageCommissionMode = r.commission_enabled;
           applySageBusinessModeUI();
+        }
+        if (typeof r.sage_repeat_enabled === 'boolean') {
+          sageRepeatEnabled = r.sage_repeat_enabled;
+          applySageRepeatModeUI();
+          if (sageRepeatEnabled) checkIncomingHandshakeUrl();
         }
       }
     } catch (e) {}
@@ -1757,6 +2836,13 @@
     var recvName = document.getElementById('sage-recv-name').value.trim() || 'Receiver';
     var recvPhone = document.getElementById('sage-recv-phone').value.trim();
     var notes = document.getElementById('sage-notes') ? document.getElementById('sage-notes').value.trim() : '';
+    var orderItemsText = (selectedCategory === 'repeat' && document.getElementById('hs-order-items'))
+      ? document.getElementById('hs-order-items').value.trim().replace(/\s*\n\s*/g, ', ')
+      : '';
+    if (orderItemsText && notes.indexOf('Handshake Confirmed') === -1) {
+      var clippedItems = orderItemsText.length > 240 ? (orderItemsText.slice(0, 237) + '...') : orderItemsText;
+      notes = notes ? (notes + ' | Items: ' + clippedItems) : ('Items: ' + clippedItems);
+    }
 
     if (!pickup || !drop || !pickupCoords || !dropCoords || calculatedFare <= 0) {
       showToast('📍 Please pin both Pickup and Drop locations first');
@@ -1893,6 +2979,7 @@
     if (photoNote) finalNotes += ' | ' + photoNote;
 
     await executeSageBooking(finalNotes, pin, recvPin, pingDesc, senderName, senderPhone, recvName, recvPhone, pickup, drop, selectedPaymentBy, null);
+    if (sageRepeatEnabled) saveCurrentSageDetails(true);
   }
 
   function clearActiveParcelStorage() {
@@ -2418,8 +3505,11 @@
     loadUserSession();
     syncSageBusinessMode();
     recalculateFare();
+    renderSavedSageDetails();
+    restoreOrderListDraft();
     initSageMap();
     checkActiveParcelOnLoad();
+    checkIncomingHandshakeUrl();
   };
 </script>
 </body>

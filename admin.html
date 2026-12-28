@@ -758,6 +758,20 @@
             <option value="false">🔴 OFF / HIDDEN</option>
           </select>
         </div>
+
+        <!-- 14. Sage Repeat / Stock Order -->
+        <div style="background:var(--card); border:1.5px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:6px;">
+              <span>🔁 Sage Repeat / Stock</span>
+            </div>
+            <div style="font-size:0.75rem; color:var(--mute); margin-top:2px;" id="svc-sage-repeat-desc">Live on Sage Parcel • Repeat Order, Typer &amp; Handshake</div>
+          </div>
+          <select id="svc-toggle-sage-repeat" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800;" onchange="syncSageRepeatSwitch()">
+            <option value="true" selected>🟢 LIVE (ON)</option>
+            <option value="false">🔴 OFF (Clothes)</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -2942,7 +2956,8 @@
       rentals: false,
       bonuses: false,
       commission: false,
-      carpool: true
+      carpool: true,
+      sage_repeat: true
     };
 
     try {
@@ -2964,6 +2979,7 @@
         if (typeof p.bonuses === 'boolean') def.bonuses = p.bonuses;
         if (typeof p.commission === 'boolean') def.commission = p.commission;
         if (typeof p.carpool === 'boolean') def.carpool = p.carpool;
+        if (typeof p.sage_repeat === 'boolean') def.sage_repeat = p.sage_repeat;
       }
 
       try {
@@ -2994,6 +3010,7 @@
           if (typeof r.bonuses_enabled === 'boolean') def.bonuses = r.bonuses_enabled;
           if (typeof r.commission_enabled === 'boolean') def.commission = r.commission_enabled;
           if (typeof r.carpool_enabled === 'boolean') def.carpool = r.carpool_enabled;
+          if (typeof r.sage_repeat_enabled === 'boolean') def.sage_repeat = r.sage_repeat_enabled;
           localStorage.setItem('rydealot_services_config', JSON.stringify(def));
         }
       } catch(e){}
@@ -3034,14 +3051,39 @@
         if (document.getElementById('admin-carpool-master-toggle')) {
           document.getElementById('admin-carpool-master-toggle').value = def.carpool ? 'true' : 'false';
         }
+        if (document.getElementById('svc-toggle-sage-repeat')) {
+          document.getElementById('svc-toggle-sage-repeat').value = def.sage_repeat ? 'true' : 'false';
+        }
         updateServiceBadge();
       }
 
       updateBusinessModeUI(def.commission);
       updateCarpoolBadgeUI(def.carpool);
+      updateSageRepeatBadgeUI(def.sage_repeat);
       loadGeofenceSettings();
       loadEscortPanel();
     } catch(err){}
+  }
+
+  function updateSageRepeatBadgeUI(isOn) {
+    var active = !!isOn;
+    var el = document.getElementById('svc-toggle-sage-repeat');
+    var desc = document.getElementById('svc-sage-repeat-desc');
+    if (el) el.value = active ? 'true' : 'false';
+    if (desc) {
+      desc.textContent = active
+        ? 'Live on Sage Parcel • Repeat Order, Typer & Handshake'
+        : '🔴 OFF / HIDDEN (Sage shows Clothes pill)';
+      desc.style.color = active ? 'var(--mute)' : '#ef4444';
+    }
+  }
+
+  function syncSageRepeatSwitch() {
+    var el = document.getElementById('svc-toggle-sage-repeat');
+    var active = el ? el.value === 'true' : true;
+    updateSageRepeatBadgeUI(active);
+    updateServiceBadge();
+    savePlatformServices();
   }
 
   function updateCarpoolBadgeUI(isOn) {
@@ -3562,6 +3604,7 @@
     var bonusesVal = document.getElementById('svc-toggle-bonuses') ? document.getElementById('svc-toggle-bonuses').value === 'true' : false;
     var commissionVal = document.getElementById('svc-toggle-commission') ? document.getElementById('svc-toggle-commission').value === 'true' : false;
     var carpoolVal = document.getElementById('svc-toggle-carpool') ? document.getElementById('svc-toggle-carpool').value === 'true' : true;
+    var sageRepeatVal = document.getElementById('svc-toggle-sage-repeat') ? document.getElementById('svc-toggle-sage-repeat').value === 'true' : true;
 
     var cfg = {
       bike: bikeVal,
@@ -3578,12 +3621,14 @@
       rentals: rentalsVal,
       bonuses: bonusesVal,
       commission: commissionVal,
-      carpool: carpoolVal
+      carpool: carpoolVal,
+      sage_repeat: sageRepeatVal
     };
 
     localStorage.setItem('rydealot_services_config', JSON.stringify(cfg));
     updateBusinessModeUI(cfg.commission);
     updateCarpoolBadgeUI(cfg.carpool);
+    updateSageRepeatBadgeUI(cfg.sage_repeat);
     updateServiceBadge();
 
     try {
@@ -3605,6 +3650,7 @@
           bonuses_enabled: cfg.bonuses,
           commission_enabled: cfg.commission,
           carpool_enabled: cfg.carpool,
+          sage_repeat_enabled: cfg.sage_repeat,
           updated_at: new Date().toISOString()
         }
       });
@@ -3629,7 +3675,8 @@
             rentals_enabled: cfg.rentals,
             bonuses_enabled: cfg.bonuses,
             commission_enabled: cfg.commission,
-            carpool_enabled: cfg.carpool
+            carpool_enabled: cfg.carpool,
+            sage_repeat_enabled: cfg.sage_repeat
           }
         });
         toast('✅ Granular switches initialized in cloud!');

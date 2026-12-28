@@ -4124,10 +4124,28 @@ function toServiceBool(val) {
       keys: '🔑 Keys',
       medicine: '💊 Medicine',
       clothes: '👕 Clothes',
+      repeat: '🔁 Repeat / Stock',
       box: '📦 Box / Parcel',
       electronics: '📱 Electronics'
     };
     return map[cat] || ('📦 ' + (cat || 'Package'));
+  }
+
+  function cleanSageDisplayNote(rawNotes) {
+    return String(rawNotes || '')
+      .replace(/\[HANDOVER_PIN:[^\]]+\]/g, '')
+      .replace(/\[PAYMENT_BY:[^\]]+\]/g, '')
+      .replace(/\[PHOTO:[^\]]+\]/g, '')
+      .replace(/\bReceiver Drop PIN:\s*\d{4}/gi, '')
+      .replace(/\s*\|\s*/g, ' • ')
+      .replace(/^[\s•]+|[\s•]+$/g, '')
+      .trim();
+  }
+
+  function escSageNoteHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function(ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
   }
 
   async function fetchSageParcels() {
@@ -4200,7 +4218,8 @@ function toServiceBool(val) {
           if (m) handoverPin = m[1];
         }
 
-        var isPaymentByReceiver = (p.notes && p.notes.includes('[PAYMENT_BY: RECEIVER]'));
+        var isPaymentByReceiver = (p.notes && p.notes.includes('[PAYMENT_BY: RECEIVER'));
+        var activeCleanNote = cleanSageDisplayNote(p.notes);
 
         var pickupNavUrl = p.pickup_lat && p.pickup_lng
           ? ('https://www.google.com/maps/dir/?api=1&destination=' + p.pickup_lat + ',' + p.pickup_lng)
@@ -4234,6 +4253,7 @@ function toServiceBool(val) {
               '</div>' +
               '<div style="font-size:12px; color:#334155; margin-bottom:4px;">' + (p.pickup_address || 'Pickup location') + '</div>' +
               '<div style="font-size:11.5px; color:#64748b;">Sender: <strong>' + (p.sender_name || 'Sender') + '</strong> ' + (p.sender_phone ? ('(' + p.sender_phone + ')') : '') + '</div>' +
+              (activeCleanNote ? ('<div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px; margin-top:6px; font-size:11px; font-weight:700; color:#92400e; word-break:break-word;">📋 ' + escSageNoteHtml(activeCleanNote) + '</div>') : '') +
 
               (!isPickedUp ? (
                 // Payment prompt at pickup
@@ -4458,12 +4478,12 @@ function toServiceBool(val) {
           pickupDistText = ' <span style="color:#3b82f6; font-weight:700;">(' + d.toFixed(1) + ' km away)</span>';
         }
 
-        var isPaymentByReceiver = (p.notes && p.notes.includes('[PAYMENT_BY: RECEIVER]'));
+        var isPaymentByReceiver = (p.notes && p.notes.includes('[PAYMENT_BY: RECEIVER'));
         var paymentBadge = isPaymentByReceiver
           ? '<span style="background:#fef3c7; color:#92400e; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; border:1px solid #fde68a;">🎯 Receiver Pays (COD)</span>'
           : '<span style="background:#eff6ff; color:#1e40af; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; border:1px solid #bfdbfe;">🟢 Sender Pays</span>';
 
-        var cleanNote = (p.notes || '').replace(/\[HANDOVER_PIN:[^\]]+\]/g, '').replace(/\[PAYMENT_BY:[^\]]+\]/g, '').trim();
+        var cleanNote = cleanSageDisplayNote(p.notes);
 
         return '<div style="background:#fff; border:1.5px solid ' + (isNearby ? '#10b981' : 'var(--border)') + '; border-radius:14px; padding:14px; margin-bottom:10px; box-shadow:0 2px 8px rgba(0,0,0,0.03);">' +
           '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">' +
@@ -4477,7 +4497,7 @@ function toServiceBool(val) {
           '<div style="font-size:11.5px; color:#334155; line-height:1.5; margin-bottom:10px;">' +
             '<div><strong>📍 Pickup:</strong> ' + (p.pickup_address || 'Pickup location') + pickupDistText + '</div>' +
             '<div><strong>🎯 Drop:</strong> ' + (p.drop_address || 'Drop location') + '</div>' +
-            (cleanNote ? ('<div style="color:#64748b; font-size:10.5px; margin-top:2px;"><em>Note: ' + cleanNote + '</em></div>') : '') +
+            (cleanNote ? ('<div style="color:#64748b; font-size:10.5px; margin-top:2px;"><em>Note: ' + escSageNoteHtml(cleanNote) + '</em></div>') : '') +
           '</div>' +
           '<button type="button" class="btn btn-accept-sage" data-id="' + p.id + '" style="background:#10b981; color:#fff; border:none; padding:10px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer; width:100%; display:flex; align-items:center; justify-content:center; gap:6px;">' +
             '<span>🚀 Accept Delivery (₹' + (p.fare || '0') + ')</span>' +
