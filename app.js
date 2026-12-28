@@ -6768,6 +6768,35 @@ function toServiceBool(val) {
     if (modal) modal.style.display = 'none';
   };
 
+  function renderServiceSwitcherButtons(switcherBar, ridesActive, isCarpoolEnabled, isRentalsEnabled) {
+    if (!switcherBar) return;
+    switcherBar.style.background = 'transparent';
+    switcherBar.style.padding = '2px 0';
+    switcherBar.style.gap = '6px';
+    var uaNav = navigator.userAgent || '';
+    var isNativeShell = uaNav.indexOf('RydealotNative') !== -1 || uaNav.indexOf('; wv)') !== -1;
+
+    var ridesBtn = ridesActive
+      ? '<a id="tab-link-rides" href="index.html" class="svc-switch-btn svc-switch-btn-active"><img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Rides</span></a>'
+      : '<button type="button" id="tab-link-rides" onclick="openRidesComingSoonModal()" class="svc-switch-btn svc-switch-btn-soon"><img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; opacity:0.75; flex-shrink:0;"><span style="display:inline-flex; align-items:center; gap:2px;">Rides <small style="font-size:7.5px; background:#FEF3C7; color:#B45309; padding:1px 3px; border-radius:4px; font-weight:800;">Soon</small></span></button>';
+
+    var sageBtn = '<a id="tab-link-sage" href="sage.html" class="svc-switch-btn' + (ridesActive ? '' : ' svc-switch-btn-active') + '"><img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Sage</span></a>';
+    var carpoolBtn = isCarpoolEnabled
+      ? '<a id="tab-link-carpool" href="carpool.html" class="svc-switch-btn svc-switch-btn-teal"><img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Carpool</span></a>'
+      : '';
+    var cargoBtn = '<a id="tab-link-along" href="alongwith.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Cargo</span></a>';
+    var rentalsBtn = isRentalsEnabled
+      ? '<a id="tab-link-rentals" href="rentals.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
+      : '';
+    var driverBtn = isNativeShell
+      ? ''
+      : '<a id="tab-link-driver" href="driver.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
+
+    switcherBar.innerHTML = ridesActive
+      ? (ridesBtn + carpoolBtn + sageBtn + cargoBtn + rentalsBtn + driverBtn)
+      : (sageBtn + carpoolBtn + cargoBtn + rentalsBtn + driverBtn + ridesBtn);
+  }
+
   function applyServiceRestrictionsUI() {
     // Rider App (index.html) gatekeeping
     var mapContainer = document.getElementById('setup-map');
@@ -6856,34 +6885,9 @@ function toServiceBool(val) {
         headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
-      // Switcher bar when rides are paused:
+      // Switcher buttons when rides are paused:
       if (switcherBar) {
-        var uaNav = navigator.userAgent || '';
-        var isNativeShellNav = uaNav.indexOf('RydealotNative') !== -1 || uaNav.indexOf('; wv)') !== -1;
-        var tabStyleBase = 'flex:1; min-width:0; text-align:center; padding:6px 2px; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;';
-        var carpoolTabHtml = isCarpoolEnabled
-          ? '<a id="tab-link-carpool" href="carpool.html" style="' + tabStyleBase + ' background:transparent; color:#0F766E; font-weight:800;"><img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Carpool</span></a>'
-          : '';
-        var rentalsTabHtml = isRentalsEnabled
-          ? '<a id="tab-link-rentals" href="rentals.html" style="' + tabStyleBase + ' background:transparent; color:#059669; font-weight:800;"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
-          : '';
-        var driverTabHtml = isNativeShellNav
-          ? ''
-          : '<a id="tab-link-driver" href="driver.html" style="' + tabStyleBase + ' background:transparent; color:#64748B; font-weight:700;"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
-        switcherBar.innerHTML =
-          '<a id="tab-link-sage" href="sage.html" style="' + tabStyleBase + ' background:#fff; color:#1E40AF; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,0.06);">' +
-            '<img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Sage</span>' +
-          '</a>' +
-          carpoolTabHtml +
-          '<a id="tab-link-along" href="alongwith.html" style="' + tabStyleBase + ' background:transparent; color:#64748B; font-weight:700;">' +
-            '<img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Cargo</span>' +
-          '</a>' +
-          rentalsTabHtml +
-          driverTabHtml +
-          '<button type="button" id="tab-link-rides" onclick="openRidesComingSoonModal()" style="' + tabStyleBase + ' background:transparent; color:#94A3B8; font-weight:700; border:none; cursor:pointer;">' +
-            '<img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; opacity:0.75; flex-shrink:0;">' +
-            '<span style="display:inline-flex; align-items:center; gap:2px;">Rides <small style="font-size:7.5px; background:#FEF3C7; color:#B45309; padding:1px 3px; border-radius:4px; font-weight:800;">Soon</small></span>' +
-          '</button>';
+        renderServiceSwitcherButtons(switcherBar, false, isCarpoolEnabled, isRentalsEnabled);
       }
     } else {
       if (document.documentElement) document.documentElement.classList.remove('rides-disabled');
@@ -6920,33 +6924,9 @@ function toServiceBool(val) {
         headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
-      // Restore active Rides switcher bar
+      // Restore active Rides switcher buttons
       if (switcherBar) {
-        var uaNavActive = navigator.userAgent || '';
-        var isNativeShellActive = uaNavActive.indexOf('RydealotNative') !== -1 || uaNavActive.indexOf('; wv)') !== -1;
-        var tabStyleActiveBase = 'flex:1; min-width:0; text-align:center; padding:6px 2px; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;';
-        var carpoolTabHtmlActive = isCarpoolEnabled
-          ? '<a id="tab-link-carpool" href="carpool.html" style="' + tabStyleActiveBase + ' background:transparent; color:#0F766E; font-weight:800;"><img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Carpool</span></a>'
-          : '';
-        var rentalsTabHtmlActive = isRentalsEnabled
-          ? '<a id="tab-link-rentals" href="rentals.html" style="' + tabStyleActiveBase + ' background:transparent; color:#059669; font-weight:800;"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
-          : '';
-        var driverTabHtmlActive = isNativeShellActive
-          ? ''
-          : '<a id="tab-link-driver" href="driver.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
-        switcherBar.innerHTML =
-          '<a id="tab-link-rides" href="index.html" style="' + tabStyleActiveBase + ' background:#fff; color:#0F172A; font-weight:800; box-shadow:0 1px 2px rgba(0,0,0,0.06);">' +
-            '<img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Rides</span>' +
-          '</a>' +
-          carpoolTabHtmlActive +
-          '<a id="tab-link-sage" href="sage.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;">' +
-            '<img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;"><span>Sage</span>' +
-          '</a>' +
-          '<a id="tab-link-along" href="alongwith.html" style="' + tabStyleActiveBase + ' background:transparent; color:#64748B; font-weight:700;">' +
-            '<img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Cargo</span>' +
-          '</a>' +
-          rentalsTabHtmlActive +
-          driverTabHtmlActive;
+        renderServiceSwitcherButtons(switcherBar, true, isCarpoolEnabled, isRentalsEnabled);
       }
     }
 

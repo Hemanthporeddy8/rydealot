@@ -91,6 +91,62 @@
   html.rentals-enabled #home-rentals-card {
     display: flex !important;
   }
+  #service-switcher-bar {
+    display: flex;
+    gap: 6px;
+    background: transparent !important;
+    padding: 2px 0 !important;
+    margin-bottom: 8px;
+  }
+  .svc-switch-btn {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    padding: 7px 3px;
+    background: #FFFFFF;
+    color: #334155;
+    font-weight: 800;
+    font-size: 10.5px;
+    line-height: 1.15;
+    border: 1.5px solid #CBD5E1;
+    border-bottom: 3px solid #94A3B8;
+    border-radius: 12px;
+    text-decoration: none;
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.06);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.15s ease;
+  }
+  .svc-switch-btn:active {
+    transform: translateY(1.5px);
+    border-bottom-width: 1.5px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+  .svc-switch-btn-active {
+    background: #EFF6FF;
+    color: #1E40AF;
+    border-color: #3B82F6;
+    border-bottom-color: #1D4ED8;
+    box-shadow: 0 3px 8px rgba(37, 99, 235, 0.16);
+  }
+  .svc-switch-btn-teal {
+    background: #F0FDFA;
+    color: #0F766E;
+    border-color: #5EEAD4;
+    border-bottom-color: #0D9488;
+  }
+  .svc-switch-btn-soon {
+    background: #F8FAFC;
+    color: #64748B;
+    border-style: dashed;
+    border-color: #CBD5E1;
+    border-bottom: 2px dashed #94A3B8;
+    box-shadow: none;
+  }
 </style>
 <script src="offline-detector.js"></script>
 </head>
@@ -148,25 +204,25 @@
       </div>
       <p style="font-size: 12px; color: var(--text-mute); margin-bottom: 4px;" id="user-greeting-text">Hey there! Where are you heading today? 👋</p>
 
-      <!-- In-Card Service Switcher Bar -->
-      <div id="service-switcher-bar" style="display:flex; gap:5px; background:#F1F5F9; padding:4px; border-radius:12px; margin-bottom:6px;">
-        <a id="tab-link-rides" href="index.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:#fff; color:#0F172A; font-weight:800; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+      <!-- In-Card Service Switcher Buttons -->
+      <div id="service-switcher-bar" style="display:flex; gap:6px; background:transparent; padding:2px 0; margin-bottom:8px;">
+        <a id="tab-link-rides" href="index.html" class="svc-switch-btn svc-switch-btn-active">
           <img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
           <span id="tab-rides-label">Rides</span>
         </a>
-        <a id="tab-link-carpool" href="carpool.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#0F766E; font-weight:800; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+        <a id="tab-link-carpool" href="carpool.html" class="svc-switch-btn svc-switch-btn-teal">
           <img src="assets/mascot-carpool.png?v=2" referrerpolicy="no-referrer" alt="Carpool" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
           <span>Carpool</span>
         </a>
-        <a id="tab-link-sage" href="sage.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+        <a id="tab-link-sage" href="sage.html" class="svc-switch-btn">
           <img src="assets/mascot-sage.png" referrerpolicy="no-referrer" alt="Sage" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
           <span id="tab-sage-label">Sage</span>
         </a>
-        <a id="tab-link-along" href="alongwith.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+        <a id="tab-link-along" href="alongwith.html" class="svc-switch-btn">
           <img src="/src/assets/images/mascot_cargo_1797579290861.jpg" referrerpolicy="no-referrer" alt="Cargo" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;">
           <span>Cargo</span>
         </a>
-        <a id="tab-link-driver" href="driver.html" style="flex:1; min-width:0; text-align:center; padding:6px 2px; background:transparent; color:#64748B; font-weight:700; font-size:10.5px; line-height:1.1; border-radius:9px; text-decoration:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+        <a id="tab-link-driver" href="driver.html" class="svc-switch-btn">
           <img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;">
           <span id="tab-driver-label">Driver</span>
         </a>
@@ -867,6 +923,6 @@
 
 <script src="geofence.js?v=3"></script>
 <script src="animations.js?v=3.4"></script>
-<script src="app.js?v=6.6"></script>
+<script src="app.js?v=6.7"></script>
 </body>
 </html>
