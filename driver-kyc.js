@@ -336,22 +336,14 @@
       var res = await computeBiometricEmbedding(tempEnrollSnapCanvas, tempEnrollLandmarks);
       var finalSnapshot = tempEnrollSnapCanvas.toDataURL('image/jpeg', 0.75);
 
+      var vecArr = null;
       if (res && res.vector) {
-        var vecArr = Array.from(res.vector);
+        vecArr = Array.from(res.vector);
 
-        // Cache 512-D vector in local storage
+        // Cache 512-D vector in local storage immediately (0 D1 writes until Cloudinary URL is ready)
         localStorage.setItem('rydealot_driver_kyc_descriptor_512', JSON.stringify(vecArr));
         localStorage.setItem('rydealot_driver_kyc_descriptor', JSON.stringify(vecArr)); // backwards compat
         localStorage.setItem('rydealot_driver_live_face', finalSnapshot);
-
-        // Save into Cloudflare D1 face_profiles
-        if (riderId) {
-          d1Fetch('face_profiles', {
-            method: 'POST',
-            body: { rider_id: riderId, descriptor: vecArr, photo_url: finalSnapshot },
-            prefer: 'resolution=merge-duplicates'
-          }).catch(function(err){ console.warn('face_profiles sync note:', err); });
-        }
       }
 
       // Update previews in UI
@@ -382,24 +374,35 @@
         statusEl.innerHTML = '<span style="color:#16a34a; font-weight:800;">✅ Biometrics Verified (Live Selfie Saved)</span>';
       }
 
-      // 2. Upload to Cloudinary & update Cloudflare D1 with permanent CDN URL
+      // 2. Upload to Cloudinary first, then persist once into D1 kyc_bundle + face_profiles (no raw base64 in D1)
       if (typeof window.uploadToCloudinary === 'function') {
         window.uploadToCloudinary(finalSnapshot, 'rydealot/drivers/selfies').then(function(cUrl) {
           if (cUrl && riderId) {
             try {
-              var sDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}');
-              if (!sDocs[riderId]) sDocs[riderId] = {};
-              sDocs[riderId].selfie = { url: cUrl, type: 'live_face', uploadedAt: new Date().toISOString() };
-              localStorage.setItem('rydealot_driver_docs', JSON.stringify(sDocs));
+              var selfieEntry = {
+                url: cUrl,
+                status: 'approved',
+                type: 'live_face',
+                hasFaceVector: !!(vecArr && vecArr.length),
+                updated_at: new Date().toISOString()
+              };
 
-              d1Fetch('driver_documents', {
-                method: 'POST',
-                body: { rider_id: riderId, doc_type: 'selfie', file_url: cUrl, status: 'approved' }
-              });
-              d1Fetch('face_profiles?rider_id=eq.' + riderId, {
-                method: 'PATCH',
-                body: { photo_url: cUrl }
-              });
+              if (typeof window.saveDriverKycBundle === 'function') {
+                window.saveDriverKycBundle(riderId, { selfie: selfieEntry }).catch(function(){});
+              } else {
+                d1Fetch('driver_documents', {
+                  method: 'POST',
+                  body: { id: riderId + '_selfie_kyc', rider_id: riderId, doc_type: 'selfie', file_url: cUrl, status: 'approved' }
+                });
+              }
+
+              if (vecArr) {
+                d1Fetch('face_profiles', {
+                  method: 'POST',
+                  body: { id: riderId, rider_id: riderId, descriptor: vecArr, photo_url: cUrl },
+                  prefer: 'resolution=merge-duplicates'
+                }).catch(function(){});
+              }
             } catch(e){}
           }
         }).catch(function(){});

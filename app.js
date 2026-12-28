@@ -2033,32 +2033,118 @@ function toServiceBool(val) {
     }
   }
 
-  async function updateDriverVerificationStatusUI(riderId) {
+  function parseKycBundleJson(rawStr) {
+    if (typeof rawStr !== 'string' || !rawStr.trim().startsWith('{')) return null;
+    try {
+      var parsed = JSON.parse(rawStr);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch (e) {}
+    return null;
+  }
+
+  function applyBundleFieldsToDocsMap(targetMap, bundleObj, fallbackUpdatedAt) {
+    if (!targetMap || !bundleObj) return;
+    ['driving_license', 'vehicle_rc', 'aadhaar', 'selfie'].forEach(function(k) {
+      var item = bundleObj[k];
+      if (item && item.url) {
+        targetMap[k] = {
+          url: item.url,
+          status: item.status || 'pending',
+          notes: item.notes || null,
+          type: item.type || null,
+          hasFaceVector: !!item.hasFaceVector,
+          updated_at: item.updated_at || fallbackUpdatedAt || new Date().toISOString()
+        };
+      }
+    });
+  }
+
+  /** Persists all uploaded KYC docs into 1 deterministic D1 kyc_bundle row (0 DELETEs, 1 write total). */
+  async function saveDriverKycBundle(targetRiderId, partialUpdates) {
+    if (!targetRiderId) return null;
+    var allDocs = {};
+    try { allDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}'); } catch (e) { allDocs = {}; }
+    if (!allDocs[targetRiderId]) allDocs[targetRiderId] = {};
+
+    var nowIso = new Date().toISOString();
+    Object.keys(partialUpdates || {}).forEach(function(k) {
+      var upd = partialUpdates[k];
+      if (upd && upd.url) {
+        allDocs[targetRiderId][k] = Object.assign({}, allDocs[targetRiderId][k] || {}, upd, { updated_at: nowIso });
+      }
+    });
+
+    try { localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs)); } catch (quotaErr) {
+      console.warn('Local storage cache note:', quotaErr);
+    }
+
+    var driverDocs = allDocs[targetRiderId];
+    var bundlePayload = {};
+    var statuses = [];
+    ['driving_license', 'vehicle_rc', 'aadhaar', 'selfie'].forEach(function(k) {
+      if (driverDocs[k] && driverDocs[k].url) {
+        bundlePayload[k] = {
+          url: driverDocs[k].url,
+          status: driverDocs[k].status || 'pending',
+          notes: driverDocs[k].notes || null,
+          type: driverDocs[k].type || null,
+          hasFaceVector: !!driverDocs[k].hasFaceVector,
+          updated_at: driverDocs[k].updated_at || nowIso
+        };
+        statuses.push(bundlePayload[k].status);
+      }
+    });
+
+    var aggregateStatus = 'pending';
+    if (statuses.indexOf('rejected') !== -1) aggregateStatus = 'rejected';
+    else if (statuses.length === 4 && statuses.every(function(s) { return s === 'approved'; })) aggregateStatus = 'approved';
+
+    await sbFetch('driver_documents', {
+      method: 'POST',
+      body: {
+        id: targetRiderId + '_kyc_bundle',
+        rider_id: targetRiderId,
+        doc_type: 'kyc_bundle',
+        file_url: JSON.stringify(bundlePayload),
+        status: aggregateStatus
+      }
+    });
+
+    return driverDocs;
+  }
+  window.saveDriverKycBundle = saveDriverKycBundle;
+
+  async function updateDriverVerificationStatusUI(riderId, skipCloud) {
     riderId = riderId || state.riderId || localStorage.getItem('ridelot_rider_id');
     if (!riderId) return;
     
     var allDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}');
     var myDocs = allDocs[riderId] || {};
 
-    // Cloud sync check from Supabase
-    try {
-      var cloudDocs = await sbFetch('driver_documents?rider_id=eq.' + riderId);
-      if (cloudDocs && cloudDocs.length) {
-        if (!allDocs[riderId]) allDocs[riderId] = {};
-        cloudDocs.forEach(function(cd) {
-          if (cd.doc_type && cd.file_url) {
-            allDocs[riderId][cd.doc_type] = {
-              url: cd.file_url,
-              status: cd.status || 'pending',
-              notes: cd.admin_notes || null,
-              updated_at: cd.updated_at
-            };
-          }
-        });
-        localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs));
-        myDocs = allDocs[riderId];
-      }
-    } catch(e){}
+    // Cloud sync check (merges legacy individual rows + 1-row kyc_bundle)
+    if (!skipCloud) {
+      try {
+        var cloudDocs = await sbFetch('driver_documents?rider_id=eq.' + riderId);
+        if (cloudDocs && cloudDocs.length) {
+          if (!allDocs[riderId]) allDocs[riderId] = {};
+          cloudDocs.forEach(function(cd) {
+            if (cd.doc_type === 'kyc_bundle' && cd.file_url) {
+              var bundleObj = parseKycBundleJson(cd.file_url);
+              applyBundleFieldsToDocsMap(allDocs[riderId], bundleObj, cd.updated_at);
+            } else if (cd.doc_type && cd.file_url) {
+              allDocs[riderId][cd.doc_type] = {
+                url: cd.file_url,
+                status: cd.status || 'pending',
+                notes: cd.admin_notes || null,
+                updated_at: cd.updated_at
+              };
+            }
+          });
+          localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs));
+          myDocs = allDocs[riderId];
+        }
+      } catch(e){}
+    }
     
     var docKeys = ['dl', 'rc', 'aadhaar', 'selfie'];
     var fullKeys = { dl: 'driving_license', rc: 'vehicle_rc', aadhaar: 'aadhaar', selfie: 'selfie' };
@@ -2678,36 +2764,28 @@ function toServiceBool(val) {
 
     var savedCount = Object.keys(docsToSave).length;
     if (savedCount > 0 && targetRiderId) {
-      try {
-        var allDocs = JSON.parse(localStorage.getItem('rydealot_driver_docs') || '{}');
-        if (!allDocs[targetRiderId]) allDocs[targetRiderId] = {};
-        Object.keys(docsToSave).forEach(function(k) {
-          if (docsToSave[k]) allDocs[targetRiderId][k] = { url: docsToSave[k], status: 'pending', updated_at: new Date().toISOString() };
-        });
-        localStorage.setItem('rydealot_driver_docs', JSON.stringify(allDocs));
-      } catch(quotaErr) {
-        console.warn('Local storage cache note:', quotaErr);
-      }
-
-      for (var docType in docsToSave) {
-        if (docsToSave[docType]) {
-          try {
-            await sbFetch('driver_documents?rider_id=eq.' + targetRiderId + '&doc_type=eq.' + docType, { method: 'DELETE' });
-            await sbFetch('driver_documents', {
-              method: 'POST',
-              body: { rider_id: targetRiderId, doc_type: docType, file_url: docsToSave[docType], status: 'pending' }
-            });
-          } catch(docErr) {
-            console.error('Document sync note for ' + docType + ':', docErr);
-          }
+      var partialUpdates = {};
+      Object.keys(docsToSave).forEach(function(k) {
+        if (docsToSave[k]) {
+          partialUpdates[k] = {
+            url: docsToSave[k],
+            status: 'pending',
+            notes: null
+          };
         }
+      });
+
+      try {
+        await saveDriverKycBundle(targetRiderId, partialUpdates);
+      } catch(docErr) {
+        console.error('Document bundle sync note:', docErr);
       }
 
       if (dlInput) dlInput.value = '';
       if (rcInput) rcInput.value = '';
       if (aadhaarInput) aadhaarInput.value = '';
       if (selfieDataEl) selfieDataEl.value = '';
-      await updateDriverVerificationStatusUI(targetRiderId);
+      await updateDriverVerificationStatusUI(targetRiderId, true);
     }
     return savedCount;
   }
