@@ -873,6 +873,20 @@
     return null;
   }
 
+  function isGenericAreaLabel(label) {
+    const s = String(label || '').trim();
+    if (!s) return true;
+    return /^(india(\s+grid)?(\s*\([^)]+\))?|in_\d+_\d+|india\s+\d+°[ns]\s+\d+°[ew])$/i.test(s);
+  }
+
+  function compassDirection8(fromLat, fromLng, toLat, toLng) {
+    const dLat = toLat - fromLat;
+    const dLng = (toLng - fromLng) * Math.cos((fromLat * Math.PI) / 180);
+    const deg = ((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    return dirs[Math.round(deg / 45) % 8];
+  }
+
   // ── 6. ON-DEVICE PLACE SEARCH & ~100m GRID REVERSE GEOCODE ──────────────
   function searchLocalCityPlaces(query, biasCoord, limit = 8) {
     if (!query || (_loadedPlaces.size === 0 && !_townsIndex)) return [];
@@ -884,14 +898,21 @@
 
     function scanList(places, cityName, scoreBonus, sourceTag, maxScanMatches) {
       let found = 0;
+      const cleanCityName = isGenericAreaLabel(cityName) ? '' : cityName;
       for (let i = 0; i < places.length; i++) {
         const p = places[i];
         const nameLower = p.n.toLowerCase();
-        if (!nameLower.includes(tokens[0]) && !(p.a || '').toLowerCase().includes(tokens[0])) continue;
-        const hay = `${nameLower} ${(p.a || '').toLowerCase()} ${(p.t || '').toLowerCase()}`;
+        const rawArea = isGenericAreaLabel(p.a) ? '' : String(p.a || '').trim();
+        if (!nameLower.includes(tokens[0]) && !rawArea.toLowerCase().includes(tokens[0])) continue;
+        const hay = `${nameLower} ${rawArea.toLowerCase()} ${cleanCityName.toLowerCase()} ${(p.t || '').toLowerCase()}`;
         let allMatch = true;
+        let anchorCache = null;
         for (let t = 0; t < tokens.length; t++) {
           if (!hay.includes(tokens[t])) {
+            if (t > 0 && nameLower.includes(tokens[0]) && _townsIndex) {
+              if (anchorCache === null) anchorCache = getNearestAnchorLabel(p.lat, p.lng, p.n).toLowerCase();
+              if (anchorCache.includes(tokens[t])) continue;
+            }
             allMatch = false;
             break;
           }
@@ -906,22 +927,22 @@
         if (tl === 'city') score += 35;
         else if (tl === 'town' || tl === 'municipality') score += 28;
         else if (tl === 'suburb' || tl === 'neighbourhood' || tl === 'quarter') score += 20;
-        else if (tl === 'village' || tl === 'hamlet') score += 12;
+        else if (tl === 'village' || tl === 'hamlet') score += 10;
         else if (tl === 'station' || tl === 'aerodrome' || tl === 'halt' || tl === 'bus_stop') score -= 18;
         if (biasCoord && Array.isArray(biasCoord)) {
-          const dLat = p.lat - biasCoord[1];
-          const dLng = p.lng - biasCoord[0];
-          const approxDegSq = dLat * dLat + dLng * dLng;
-          score -= Math.min(25, approxDegSq * 500);
+          const distKm = approxKm(biasCoord[1], biasCoord[0], p.lat, p.lng);
+          score -= Math.min(85, distKm * 0.65);
         }
 
+        const displayParts = [p.n, rawArea, cleanCityName].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
         matches.push({
           lat: p.lat,
           lon: p.lng,
-          display_name: [p.n, p.a, cityName].filter((v, idx, arr) => v && arr.indexOf(v) === idx).join(', '),
+          display_name: displayParts.join(', '),
           type: p.t || 'place',
           _source: sourceTag,
-          _score: score
+          _score: score,
+          _hasRealArea: Boolean(rawArea || cleanCityName)
         });
         found++;
         if (maxScanMatches && found >= maxScanMatches) break;
@@ -930,7 +951,7 @@
 
     // 1. Active downloaded city/grid packs (highest priority: street-level POIs)
     for (const pack of _loadedPlaces.values()) {
-      scanList(pack.places, pack.cityName, 15, 'citypack', 0);
+      scanList(pack.places, pack.cityName, 12, 'citypack', 0);
     }
     // 2. All-India 210k towns/villages/stations/airports index (score all matches before slicing so major cities aren't cut off)
     if (_townsIndex && Array.isArray(_townsIndex.places)) {
@@ -939,14 +960,14 @@
 
     matches.sort((a, b) => b._score - a._score);
     const top = matches.slice(0, limit);
-    // Enrich generic "India" results with nearest real town/city so duplicate village names (e.g. Nagaram) are easy to tell apart
+    // Always enrich results lacking a real city/district name (including India Grid entries!) with nearest real town & city
     if (_townsIndex && Array.isArray(_townsIndex.places)) {
       for (let i = 0; i < top.length; i++) {
         const m = top[i];
         const parts = String(m.display_name || '').split(',').map(s => s.trim()).filter(Boolean);
         const rawName = parts[0] || '';
-        const hasSpecificArea = parts.length >= 2 && parts[1].toLowerCase() !== 'india';
-        if (!hasSpecificArea && m._source === 'india-towns') {
+        const hasRealArea = m._hasRealArea && parts.length >= 2 && !isGenericAreaLabel(parts[1]);
+        if (!hasRealArea) {
           const anchor = getNearestAnchorLabel(m.lat, m.lon, rawName);
           if (anchor) {
             m.display_name = `${rawName}, ${anchor}`;
@@ -1047,7 +1068,9 @@
         const dSq = dx * dx + dy * dy;
         if (dSq < bestSq) {
           bestSq = dSq;
-          best = [p.n, p.a || suffix].filter(Boolean).join(', ');
+          const area = isGenericAreaLabel(p.a) ? (isGenericAreaLabel(suffix) ? '' : suffix) : p.a;
+          const anchor = !area && _townsIndex ? getNearestAnchorLabel(p.lat, p.lng, p.n) : '';
+          best = [p.n, area || anchor].filter(Boolean).join(', ');
         }
       }
     };
