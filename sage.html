@@ -576,6 +576,14 @@
           </div>
         </div>
 
+        <div id="repeat-role-bar" style="background:#FFFFFF; border:1.5px solid #BFDBFE; border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+          <span style="font-size:10.5px; font-weight:800; color:#1E40AF;">👤 Who are you?</span>
+          <div style="display:flex; gap:5px;">
+            <button type="button" id="btn-role-sender" onclick="selectRepeatRole('sender')" style="background:#F1F5F9; color:#334155; border:1.5px solid #CBD5E1; border-radius:8px; padding:5px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">📤 Sender</button>
+            <button type="button" id="btn-role-receiver" onclick="selectRepeatRole('receiver')" style="background:#F1F5F9; color:#334155; border:1.5px solid #CBD5E1; border-radius:8px; padding:5px 9px; font-size:10.5px; font-weight:800; cursor:pointer;">📥 Receiver (Shop)</button>
+          </div>
+        </div>
+
         <!-- Tick Box for Repeat Order (handles 1st Order vs Repeat Partner Route + Fresh Items) -->
         <div id="repeat-order-tick-bar" style="background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:10px; padding:9px 11px; display:flex; flex-direction:column; gap:6px;">
           <label id="lbl-repeat-order-tick" style="display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; user-select:none;">
@@ -741,9 +749,10 @@
               </button>
             </div>
           </div>
-          <div class="input-wrap" style="gap:6px;">
-            <input type="text" id="sage-pickup" placeholder="Enter Pickup Address or Tap 'Pin Map'" value="" onchange="geocodeAddress('pickup', this.value)">
+          <div class="input-wrap" style="gap:6px; position:relative;">
+            <input type="text" id="sage-pickup" autocomplete="off" placeholder="Search pickup area, landmark or Tap 'Pin Map'" value="" oninput="onSageAddressInput('pickup', this.value)" onfocus="onSageAddressInput('pickup', this.value)" onchange="geocodeAddress('pickup', this.value)">
           </div>
+          <div id="sage-pickup-suggestions" style="display:none; flex-direction:column; background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:12px; margin-top:4px; max-height:210px; overflow-y:auto; box-shadow:0 8px 20px rgba(15,23,42,0.12); z-index:40;"></div>
           <div style="display:flex; gap:8px; margin-top:4px;">
             <input type="text" id="sage-sender-name" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Sender Name">
             <input type="tel" id="sage-sender-phone" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Sender Phone">
@@ -762,9 +771,10 @@
               </button>
             </div>
           </div>
-          <div class="input-wrap" style="gap:6px;">
-            <input type="text" id="sage-drop" placeholder="Enter Receiver Drop Address or Tap 'Pin Map'" value="" onchange="geocodeAddress('drop', this.value)">
+          <div class="input-wrap" style="gap:6px; position:relative;">
+            <input type="text" id="sage-drop" autocomplete="off" placeholder="Search drop area, landmark or Tap 'Pin Map'" value="" oninput="onSageAddressInput('drop', this.value)" onfocus="onSageAddressInput('drop', this.value)" onchange="geocodeAddress('drop', this.value)">
           </div>
+          <div id="sage-drop-suggestions" style="display:none; flex-direction:column; background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:12px; margin-top:4px; max-height:210px; overflow-y:auto; box-shadow:0 8px 20px rgba(15,23,42,0.12); z-index:40;"></div>
           <div style="display:flex; gap:8px; margin-top:4px;">
             <input type="text" id="sage-recv-name" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Receiver Name">
             <input type="tel" id="sage-recv-phone" class="input-wrap" style="flex:1; padding:8px 12px; font-size:12px;" placeholder="Receiver Phone">
@@ -975,6 +985,32 @@
 
     </div> <!-- /#sage-step-2-pay -->
 
+  </div>
+</div>
+
+<!-- Sender vs Receiver Role Picker Modal (Repeat / Stock Feature Only) -->
+<div class="search-overlay" id="repeat-role-modal">
+  <div class="search-box" style="text-align:left; max-width:360px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+      <span style="font-size:10.5px; font-weight:800; background:#EFF6FF; color:#1E40AF; border:1px solid #BFDBFE; padding:3px 9px; border-radius:99px;">🔁 REPEAT / STOCK SETUP</span>
+      <button type="button" onclick="closeRepeatRoleModal()" style="background:#F1F5F9; border:none; color:#475569; border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:800; cursor:pointer;">✕</button>
+    </div>
+    <div style="font-family:'Manrope',sans-serif; font-size:17px; font-weight:900; color:#0F172A; line-height:1.3;">
+      Are you the Sender or Receiver?
+    </div>
+    <div style="font-size:11.5px; color:#64748B; margin-top:4px; margin-bottom:14px; font-weight:600; line-height:1.45;">
+      Tell us who you are so your current GPS &amp; profile details go on the right side before pinning the map.
+    </div>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <button type="button" onclick="confirmRepeatRoleChoice('sender')" style="width:100%; padding:12px 14px; border:1.5px solid #86EFAC; border-radius:12px; background:#ECFDF5; color:#065F46; text-align:left; cursor:pointer;">
+        <div style="font-size:13px; font-weight:900;">📤 I am the Sender</div>
+        <div style="font-size:10.5px; font-weight:600; color:#047857; margin-top:2px;">Sending from my current GPS (My location = Pickup)</div>
+      </button>
+      <button type="button" onclick="confirmRepeatRoleChoice('receiver')" style="width:100%; padding:12px 14px; border:1.5px solid #93C5FD; border-radius:12px; background:#EFF6FF; color:#1E40AF; text-align:left; cursor:pointer;">
+        <div style="font-size:13px; font-weight:900;">📥 I am the Receiver (Shopkeeper / Buyer)</div>
+        <div style="font-size:10.5px; font-weight:600; color:#1D4ED8; margin-top:2px;">Delivering to my current GPS (My location = Drop)</div>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -1331,7 +1367,132 @@
     }
   }
 
-  function openPinOnMapFor(mode) {
+  var repeatUserRole = 'unset'; // 'unset' | 'sender' | 'receiver' (used for Repeat / Stock feature only)
+  var _pendingPinModeAfterRole = null;
+  var _pendingGpsAfterRole = false;
+  var _startupGpsCoords = null;
+
+  function openRepeatRoleModal(pinModeReq, fromGpsBtn) {
+    _pendingPinModeAfterRole = pinModeReq || null;
+    _pendingGpsAfterRole = !!fromGpsBtn;
+    var m = document.getElementById('repeat-role-modal');
+    if (m) m.classList.add('active');
+  }
+
+  function closeRepeatRoleModal() {
+    _pendingPinModeAfterRole = null;
+    _pendingGpsAfterRole = false;
+    var m = document.getElementById('repeat-role-modal');
+    if (m) m.classList.remove('active');
+  }
+
+  function confirmRepeatRoleChoice(role) {
+    var pendingMode = _pendingPinModeAfterRole;
+    var fromGps = _pendingGpsAfterRole;
+    closeRepeatRoleModal();
+    selectRepeatRole(role);
+    if (fromGps) {
+      locateUserGPS(false);
+    } else if (pendingMode) {
+      openPinOnMapFor(pendingMode, true);
+    }
+  }
+
+  function selectRepeatRole(role) {
+    repeatUserRole = (role === 'receiver') ? 'receiver' : 'sender';
+    var btnS = document.getElementById('btn-role-sender');
+    var btnR = document.getElementById('btn-role-receiver');
+    if (btnS && btnR) {
+      btnS.style.background = (repeatUserRole === 'sender') ? '#DCFCE7' : '#F1F5F9';
+      btnS.style.color = (repeatUserRole === 'sender') ? '#166534' : '#334155';
+      btnS.style.borderColor = (repeatUserRole === 'sender') ? '#16A34A' : '#CBD5E1';
+      btnR.style.background = (repeatUserRole === 'receiver') ? '#DBEAFE' : '#F1F5F9';
+      btnR.style.color = (repeatUserRole === 'receiver') ? '#1E40AF' : '#334155';
+      btnR.style.borderColor = (repeatUserRole === 'receiver') ? '#2563EB' : '#CBD5E1';
+    }
+
+    var sess = {};
+    try { sess = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}'); } catch (e) {}
+    var sNameEl = document.getElementById('sage-sender-name');
+    var sPhoneEl = document.getElementById('sage-sender-phone');
+    var rNameEl = document.getElementById('sage-recv-name');
+    var rPhoneEl = document.getElementById('sage-recv-phone');
+    var pAddrEl = document.getElementById('sage-pickup');
+    var dAddrEl = document.getElementById('sage-drop');
+    var pTag = document.getElementById('pickup-coords-tag');
+    var dTag = document.getElementById('drop-coords-tag');
+
+    if (repeatUserRole === 'receiver') {
+      // Move startup GPS coordinates from Pickup -> Receiver Drop if Drop is still empty
+      var pickupLooksAuto = pickupCoords && _startupGpsCoords &&
+        Math.abs(pickupCoords.lat - _startupGpsCoords.lat) < 0.0005 &&
+        Math.abs(pickupCoords.lng - _startupGpsCoords.lng) < 0.0005;
+      if (pickupLooksAuto && !dropCoords) {
+        var myLat = pickupCoords.lat;
+        var myLng = pickupCoords.lng;
+        applySageEndpointCoords('drop', myLat, myLng);
+        if (dAddrEl && pAddrEl && pAddrEl.value.trim()) {
+          dAddrEl.value = pAddrEl.value.trim();
+        } else {
+          reverseGeocode('drop', myLat, myLng);
+        }
+        pickupCoords = null;
+        if (pickupMarker && sageMap && typeof sageMap.removeLayer === 'function') {
+          try { sageMap.removeLayer(pickupMarker); } catch (e) {}
+        }
+        pickupMarker = null;
+        if (pTag) pTag.textContent = '';
+        if (pAddrEl) pAddrEl.value = '';
+        fetchRoute();
+      }
+      // Move logged-in session name/phone from Sender -> Receiver if Sender still has own profile
+      if (sess.name && sNameEl && sNameEl.value.trim() === sess.name && rNameEl && !rNameEl.value.trim()) {
+        rNameEl.value = sess.name;
+        sNameEl.value = '';
+      }
+      if (sess.phone && sPhoneEl && sPhoneEl.value.trim() === sess.phone && rPhoneEl && !rPhoneEl.value.trim()) {
+        rPhoneEl.value = sess.phone;
+        sPhoneEl.value = '';
+      }
+      var hsFromEl = document.getElementById('hs-from-name');
+      if (hsFromEl && sess.name) hsFromEl.value = sess.name;
+      setPinMode('pickup', true);
+      showToast('📥 Receiver mode: Your GPS is Drop — now pin Sender Pickup!');
+    } else {
+      // Sender mode: move session name/phone back to Sender if needed
+      if (sess.name && rNameEl && rNameEl.value.trim() === sess.name && sNameEl && !sNameEl.value.trim()) {
+        sNameEl.value = sess.name;
+        rNameEl.value = '';
+      }
+      if (sess.phone && rPhoneEl && rPhoneEl.value.trim() === sess.phone && sPhoneEl && !sPhoneEl.value.trim()) {
+        sPhoneEl.value = sess.phone;
+        rPhoneEl.value = '';
+      }
+      var dropLooksAuto = dropCoords && _startupGpsCoords &&
+        Math.abs(dropCoords.lat - _startupGpsCoords.lat) < 0.0005 &&
+        Math.abs(dropCoords.lng - _startupGpsCoords.lng) < 0.0005;
+      if (dropLooksAuto && !pickupCoords) {
+        applySageEndpointCoords('pickup', dropCoords.lat, dropCoords.lng);
+        if (pAddrEl && dAddrEl && dAddrEl.value.trim()) pAddrEl.value = dAddrEl.value.trim();
+        else reverseGeocode('pickup', dropCoords.lat, dropCoords.lng);
+        dropCoords = null;
+        if (dropMarker && sageMap && typeof sageMap.removeLayer === 'function') {
+          try { sageMap.removeLayer(dropMarker); } catch (e) {}
+        }
+        dropMarker = null;
+        if (dTag) dTag.textContent = '';
+        if (dAddrEl) dAddrEl.value = '';
+        fetchRoute();
+      }
+      showToast('📤 Sender mode: Your GPS is Pickup — pin Receiver Drop!');
+    }
+  }
+
+  function openPinOnMapFor(mode, skipRoleCheck) {
+    if (!skipRoleCheck && selectedCategory === 'repeat' && sageRepeatEnabled && repeatUserRole === 'unset') {
+      openRepeatRoleModal(mode, false);
+      return;
+    }
     setPinMode(mode);
     var mapWrap = document.getElementById('sage-map-wrapper');
     if (mapWrap && mapWrap.scrollIntoView) {
@@ -1433,6 +1594,12 @@
             }),
             draggable: true
           }).addTo(sageMap);
+          pickupMarker.on('dragend', function(ev) {
+            var p = ev.target.getLatLng();
+            pickupCoords = { lat: p.lat, lng: p.lng };
+            reverseGeocode('pickup', p.lat, p.lng);
+            fetchRoute();
+          });
         } else {
           pickupMarker.setLatLng([lat, lng]);
         }
@@ -1450,6 +1617,12 @@
             }),
             draggable: true
           }).addTo(sageMap);
+          dropMarker.on('dragend', function(ev) {
+            var p = ev.target.getLatLng();
+            dropCoords = { lat: p.lat, lng: p.lng };
+            reverseGeocode('drop', p.lat, p.lng);
+            fetchRoute();
+          });
         } else {
           dropMarker.setLatLng([lat, lng]);
         }
@@ -2241,6 +2414,10 @@
   }
 
   function locateUserGPS(silent) {
+    if (!silent && selectedCategory === 'repeat' && sageRepeatEnabled && repeatUserRole === 'unset') {
+      openRepeatRoleModal(null, true);
+      return;
+    }
     if (!navigator.geolocation) {
       if (!silent) showToast('⚠️ Geolocation not supported on this browser');
       return;
@@ -2250,30 +2427,17 @@
       function(pos) {
         var lat = pos.coords.latitude;
         var lng = pos.coords.longitude;
-        pickupCoords = { lat: lat, lng: lng };
-        if (!pickupMarker && sageMap) {
-          pickupMarker = L.marker([lat, lng], {
-            icon: L.divIcon({
-              className: 'sage-custom-pin-pickup',
-              html: '<div style="background:#16A34A; width:18px; height:18px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 8px rgba(0,0,0,0.4); transform:translate(-9px,-9px);"></div>',
-              iconSize: [18, 18],
-              iconAnchor: [0, 0]
-            }),
-            draggable: true
-          }).addTo(sageMap);
-          pickupMarker.on('dragend', function(ev) {
-            var p = ev.target.getLatLng();
-            pickupCoords = { lat: p.lat, lng: p.lng };
-            reverseGeocode('pickup', p.lat, p.lng);
-            fetchRoute();
-          });
-        } else if (pickupMarker) {
-          pickupMarker.setLatLng([lat, lng]);
+        if (silent && !_startupGpsCoords) {
+          _startupGpsCoords = { lat: lat, lng: lng };
         }
+        var targetEndpoint = (selectedCategory === 'repeat' && repeatUserRole === 'receiver') ? 'drop' : 'pickup';
+        applySageEndpointCoords(targetEndpoint, lat, lng);
         if (sageMap) sageMap.setView([lat, lng], 14);
-        reverseGeocode('pickup', lat, lng);
+        reverseGeocode(targetEndpoint, lat, lng);
         fetchRoute();
-        if (!silent) showToast('📍 Current location set as pickup!');
+        if (!silent) {
+          showToast(targetEndpoint === 'drop' ? '📥 Current GPS set as Receiver Drop!' : '📍 Current location set as pickup!');
+        }
       },
       function(err) {
         if (!silent) showToast('⚠️ Could not fetch GPS: ' + err.message);
@@ -2282,50 +2446,189 @@
     );
   }
 
-  // Reverse Geocoding (Lat, Lng -> Address text)
-  function reverseGeocode(type, lat, lng) {
+  // Reverse Geocoding (Supermaps local-first -> API fallback)
+  async function reverseGeocode(type, lat, lng) {
     var tag = document.getElementById(type + '-coords-tag');
     if (tag) tag.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
+    var input = document.getElementById(type === 'pickup' ? 'sage-pickup' : 'sage-drop');
+
+    if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.reverseGeocodeLocalFirst === 'function') {
+      try {
+        var localLabel = await window.SupermapsPackEngine.reverseGeocodeLocalFirst(lng, lat);
+        if (localLabel && input) {
+          input.value = localLabel;
+          return;
+        }
+      } catch (e) {}
+    }
 
     var url = '/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng);
     fetch(url)
       .then(function(res) { return res.ok ? res.json() : null; })
       .then(function(data) {
-        if (data && data.display_name) {
+        if (data && data.display_name && input) {
           var parts = data.display_name.split(',');
           var cleanName = (parts[0] || '').trim() + (parts[1] ? ', ' + parts[1].trim() : '') + (parts[2] ? ', ' + parts[2].trim() : '');
-          var input = document.getElementById(type === 'pickup' ? 'sage-pickup' : 'sage-drop');
-          if (input) input.value = cleanName;
+          input.value = cleanName;
         }
       })
       .catch(function(){});
   }
 
-  // Forward Geocoding (Address typed -> Lat, Lng on Map)
-  function geocodeAddress(type, query) {
-    if (!query || query.trim().length < 3) return;
-    var url = '/api/geo/search?q=' + encodeURIComponent(query + ', Telangana, India') + '&limit=1';
-    fetch(url)
-      .then(function(res) { return res.ok ? res.json() : []; })
-      .then(function(data) {
-        if (data && data.length > 0) {
-          var lat = parseFloat(data[0].lat);
-          var lng = parseFloat(data[0].lon);
-          if (type === 'pickup') {
-            pickupCoords = { lat: lat, lng: lng };
-            if (pickupMarker) pickupMarker.setLatLng([lat, lng]);
-            var tag = document.getElementById('pickup-coords-tag');
-            if (tag) tag.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
-          } else {
-            dropCoords = { lat: lat, lng: lng };
-            if (dropMarker) dropMarker.setLatLng([lat, lng]);
-            var tag = document.getElementById('drop-coords-tag');
-            if (tag) tag.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
-          }
-          fetchRoute();
+  // Supermaps Live Place Autocomplete for #sage-pickup & #sage-drop
+  var _sageSearchTimers = { pickup: null, drop: null };
+  var _sageSearchResults = { pickup: [], drop: [] };
+
+  function getSageSearchBias() {
+    var ref = pickupCoords || dropCoords || _startupGpsCoords;
+    if (ref && typeof ref.lng === 'number' && typeof ref.lat === 'number') {
+      return [ref.lng, ref.lat];
+    }
+    if (sageMap && typeof sageMap.getCenter === 'function') {
+      var c = sageMap.getCenter();
+      if (c && typeof c.lng === 'number' && typeof c.lat === 'number') return [c.lng, c.lat];
+    }
+    return [79.5509, 17.9961];
+  }
+
+  function hideSageSuggestions(type) {
+    var box = document.getElementById(type === 'pickup' ? 'sage-pickup-suggestions' : 'sage-drop-suggestions');
+    if (box) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+    }
+  }
+
+  async function searchSupermapsPlaces(query) {
+    var q = String(query || '').trim();
+    if (q.length < 2) return [];
+    var items = [];
+    var bias = getSageSearchBias();
+
+    if (window.SupermapsPackEngine) {
+      try {
+        if (typeof window.SupermapsPackEngine.hasTownsIndex === 'function' && !window.SupermapsPackEngine.hasTownsIndex()) {
+          await window.SupermapsPackEngine.ensureTownsIndex().catch(function() { return false; });
         }
-      })
-      .catch(function(){});
+        if (typeof window.SupermapsPackEngine.ensureCityForLocation === 'function' && bias) {
+          window.SupermapsPackEngine.ensureCityForLocation(bias[0], bias[1]);
+        }
+        if (typeof window.SupermapsPackEngine.searchLocalCityPlaces === 'function') {
+          var hits = window.SupermapsPackEngine.searchLocalCityPlaces(q, bias, 8) || [];
+          items = hits.map(function(p) {
+            var parts = String(p.display_name || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+            return {
+              title: parts[0] || q,
+              subtitle: parts.slice(1).join(', ') || 'India',
+              lat: Number(p.lat),
+              lng: Number(p.lon),
+              source: p._source || 'supermaps'
+            };
+          });
+        }
+      } catch (e) {}
+    }
+
+    if (items.length < 3) {
+      try {
+        var params = new URLSearchParams({ q: q, limit: '6' });
+        if (bias) {
+          params.set('lat', String(bias[1]));
+          params.set('lon', String(bias[0]));
+        }
+        var res = await fetch('/api/geo/search?' + params.toString());
+        if (res && res.ok) {
+          var rows = await res.json();
+          if (Array.isArray(rows)) {
+            var seen = new Set(items.map(function(it) {
+              return it.title.toLowerCase() + '|' + Number(it.lat).toFixed(3) + '|' + Number(it.lng).toFixed(3);
+            }));
+            rows.forEach(function(p) {
+              var parts = String(p.display_name || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+              var title = parts[0] || '';
+              var lat = Number(p.lat);
+              var lng = Number(p.lon);
+              var k = title.toLowerCase() + '|' + lat.toFixed(3) + '|' + lng.toFixed(3);
+              if (!title || !isFinite(lat) || !isFinite(lng) || seen.has(k)) return;
+              seen.add(k);
+              items.push({
+                title: title,
+                subtitle: parts.slice(1).join(', '),
+                lat: lat,
+                lng: lng,
+                source: 'geo'
+              });
+            });
+          }
+        }
+      } catch (e) {}
+    }
+    return items.slice(0, 8);
+  }
+
+  function onSageAddressInput(type, rawVal) {
+    var q = String(rawVal || '').trim();
+    if (_sageSearchTimers[type]) clearTimeout(_sageSearchTimers[type]);
+    if (q.length < 2) {
+      hideSageSuggestions(type);
+      return;
+    }
+    _sageSearchTimers[type] = setTimeout(async function() {
+      var list = await searchSupermapsPlaces(q);
+      _sageSearchResults[type] = list;
+      var box = document.getElementById(type === 'pickup' ? 'sage-pickup-suggestions' : 'sage-drop-suggestions');
+      if (!box) return;
+      if (!list || list.length === 0) {
+        hideSageSuggestions(type);
+        return;
+      }
+      box.style.display = 'flex';
+      box.innerHTML = list.map(function(item, idx) {
+        return '<button type="button" onmousedown="event.preventDefault(); selectSageSearchResult(\'' + type + '\', ' + idx + ')" style="display:flex; align-items:flex-start; gap:8px; width:100%; text-align:left; background:#FFFFFF; border:none; border-bottom:1px solid #F1F5F9; padding:9px 11px; cursor:pointer;">' +
+          '<span style="font-size:14px; flex-shrink:0;">📍</span>' +
+          '<div style="min-width:0; flex:1;">' +
+            '<div style="font-size:12px; font-weight:800; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escHtml(item.title) + '</div>' +
+            (item.subtitle ? ('<div style="font-size:10.5px; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escHtml(item.subtitle) + '</div>') : '') +
+          '</div>' +
+        '</button>';
+      }).join('');
+    }, 160);
+  }
+
+  function selectSageSearchResult(type, idx) {
+    var item = (_sageSearchResults[type] || [])[idx];
+    if (!item) return;
+    var input = document.getElementById(type === 'pickup' ? 'sage-pickup' : 'sage-drop');
+    var label = item.subtitle ? (item.title + ', ' + item.subtitle) : item.title;
+    if (input) input.value = label;
+    hideSageSuggestions(type);
+    applySageEndpointCoords(type, item.lat, item.lng);
+    if (sageMap && (!pickupCoords || !dropCoords)) {
+      sageMap.setView([item.lat, item.lng], 14);
+    }
+    fetchRoute();
+    showToast((type === 'pickup' ? '🟢 Pickup set: ' : '🔴 Drop set: ') + item.title);
+  }
+
+  document.addEventListener('click', function(ev) {
+    if (!ev.target || (!ev.target.closest('#sage-pickup') && !ev.target.closest('#sage-pickup-suggestions'))) {
+      hideSageSuggestions('pickup');
+    }
+    if (!ev.target || (!ev.target.closest('#sage-drop') && !ev.target.closest('#sage-drop-suggestions'))) {
+      hideSageSuggestions('drop');
+    }
+  });
+
+  // Forward Geocoding (Address typed -> Supermaps Pack first, API fallback)
+  async function geocodeAddress(type, query) {
+    if (!query || query.trim().length < 2) return;
+    var list = await searchSupermapsPlaces(query.trim());
+    if (list && list.length > 0) {
+      var top = list[0];
+      applySageEndpointCoords(type, top.lat, top.lng);
+      if (sageMap && (!pickupCoords || !dropCoords)) sageMap.setView([top.lat, top.lng], 14);
+      fetchRoute();
+    }
   }
 
   // Draw Road Route & Calculate Live Distance with Multi-Provider Failover
