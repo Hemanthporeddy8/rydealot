@@ -126,6 +126,13 @@
 
         <button type="submit" class="auth-btn" id="admin-login-btn">Continue to 2FA Code →</button>
       </form>
+
+      <div style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.08); text-align:center;">
+        <button type="button" id="founder-google-auth-btn" onclick="jumpToFounderGoogleAuth()" style="width:100%; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.38); color:#fbbf24; border-radius:10px; padding:10px 12px; font-size:0.84rem; font-weight:800; cursor:pointer;">
+          📲 Unlock with Google Authenticator (Founding Titan)
+        </button>
+        <div style="font-size:0.7rem; color:var(--mute); margin-top:5px;">Forgot password? Founding Titan can verify with Google Authenticator or Recovery Key.</div>
+      </div>
     </div>
 
     <!-- STEP 2: GOOGLE AUTHENTICATOR (RFC 6238 TOTP) -->
@@ -185,6 +192,11 @@
       <div style="display:flex; gap:10px;">
         <button type="button" class="btn btn-mute" style="flex:1;" onclick="closeChangePassModal()">Cancel</button>
         <button type="submit" class="btn btn-amber" style="flex:1;">Save Changes</button>
+      </div>
+      <div style="margin-top:10px; text-align:center;">
+        <button type="button" onclick="openFounderForgotPasswordFromModal()" style="background:none; border:none; color:#fbbf24; font-size:0.76rem; font-weight:700; cursor:pointer; text-decoration:underline;">
+          🔓 Forgot old password? Reset via Google Auth (Founding Titan Only) →
+        </button>
       </div>
     </form>
   </div>
@@ -1994,6 +2006,46 @@
             <!-- Dynamically populated by renderTitansRoster() -->
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- FORGOT / RESET ADMIN PASSWORD (FOUNDING TITAN ONLY) -->
+    <div id="founder-forgot-password-card" style="background:var(--card); border:1.5px solid rgba(245,158,11,0.4); border-radius:18px; padding:24px; margin-bottom:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:12px;">
+        <div>
+          <h3 style="font-size:1.25rem; font-weight:900; margin:0; display:flex; align-items:center; gap:8px;">
+            <span>🔓</span> Forgot / Reset Admin Password
+          </h3>
+          <p style="font-size:0.82rem; color:var(--mute); margin-top:2px;">Reset the Master Admin Password using Google Authenticator or Recovery Key without knowing the old password.</p>
+        </div>
+        <span class="badge" style="background:rgba(245,158,11,0.18); border:1px solid rgba(245,158,11,0.4); color:#fbbf24; font-size:0.75rem; padding:4px 10px;">👑 FOUNDING TITAN ONLY</span>
+      </div>
+
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:14px; padding:18px;">
+        <form onsubmit="event.preventDefault(); resetFounderForgottenPassword();" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)) auto; gap:12px; align-items:end;">
+          <div>
+            <label style="font-size:0.72rem; color:var(--mute); font-weight:700; text-transform:uppercase;">Google Auth Code / Recovery Key</label>
+            <input type="text" id="founder-reset-2fa-code" class="auth-input" placeholder="6-digit TOTP or RYD-XXXX-XXXX" style="margin-bottom:0; font-size:0.85rem; padding:10px 12px; text-align:left;" autocomplete="one-time-code" required>
+          </div>
+          <div>
+            <label style="font-size:0.72rem; color:var(--mute); font-weight:700; text-transform:uppercase;">New Admin Password</label>
+            <div style="position:relative; width:100%;">
+              <input type="password" id="founder-reset-new-pass" class="auth-input" placeholder="Min 6 characters" style="margin-bottom:0; font-size:0.85rem; padding:10px 38px 10px 12px; text-align:left;" autocomplete="new-password" required>
+              <button type="button" id="toggle-founder-reset-new-btn" onclick="togglePasswordVisibility('founder-reset-new-pass', 'toggle-founder-reset-new-btn')" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--mute); cursor:pointer; font-size:1rem; padding:2px;" title="Show/Hide Password">👁️</button>
+            </div>
+          </div>
+          <div>
+            <label style="font-size:0.72rem; color:var(--mute); font-weight:700; text-transform:uppercase;">Confirm New Password</label>
+            <div style="position:relative; width:100%;">
+              <input type="password" id="founder-reset-confirm-pass" class="auth-input" placeholder="Repeat new password" style="margin-bottom:0; font-size:0.85rem; padding:10px 38px 10px 12px; text-align:left;" autocomplete="new-password" required>
+              <button type="button" id="toggle-founder-reset-confirm-btn" onclick="togglePasswordVisibility('founder-reset-confirm-pass', 'toggle-founder-reset-confirm-btn')" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--mute); cursor:pointer; font-size:1rem; padding:2px;" title="Show/Hide Password">👁️</button>
+            </div>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-amber" style="padding:10px 18px; font-weight:800; font-size:0.85rem; white-space:nowrap;">🔑 Reset Password</button>
+          </div>
+        </form>
+        <div id="founder-forgot-pass-feedback" style="margin-top:10px; font-size:0.8rem; font-weight:700; display:none;"></div>
       </div>
     </div>
 
@@ -5182,95 +5234,109 @@
     document.getElementById('admin-auth-error').style.display = 'none';
   }
 
-  async function verifyAdminOtp() {
+  /** Checks if an email (or blank default) belongs strictly to the Founding Titan. */
+  function isFoundingTitanEmail(email) {
+    var clean = (email || '').trim().toLowerCase();
+    if (!clean) return true;
+    var admins = getTitansAdmins();
+    var match = admins.find(function(a) { return (a.email || '').trim().toLowerCase() === clean; });
+    if (match) return match.role === 'founding_titan';
+    return clean === (getSavedAdminEmail() || '').trim().toLowerCase() || clean === DEFAULT_ADMIN_EMAIL.toLowerCase();
+  }
+
+  /** Step-1 shortcut allowing only Founding Titan to verify directly via Google Authenticator / Recovery Key. */
+  function jumpToFounderGoogleAuth() {
     var errEl = document.getElementById('admin-auth-error');
-    var codeVal = (document.getElementById('admin-otp-input').value || '').trim();
-    if (!codeVal) {
-      errEl.textContent = 'Please enter the 6-digit Google Authenticator code.';
+    if (Date.now() < adminLockUntil) {
+      var waitSecs = Math.ceil((adminLockUntil - Date.now()) / 1000);
+      errEl.textContent = '⛔ Too many failed attempts. Locked for ' + waitSecs + 's.';
       errEl.style.display = 'block';
       return;
     }
 
-    var cleanCode = codeVal.toUpperCase();
-    var targetEmail = pendingAdminEmail || getSavedAdminEmail();
+    var emailVal = (document.getElementById('admin-email-input').value || '').trim().toLowerCase();
+    if (!isFoundingTitanEmail(emailVal)) {
+      errEl.textContent = '⛔ Direct Google Authenticator unlock is restricted to the Founding Titan. Co-Admins must sign in with password + 2FA.';
+      errEl.style.display = 'block';
+      return;
+    }
+
+    pendingAdminEmail = emailVal || getSavedAdminEmail();
+    pendingAdminPassHash = '';
+    errEl.style.display = 'none';
+    document.getElementById('auth-step-password').style.display = 'none';
+    document.getElementById('auth-step-otp').style.display = 'block';
+    setTimeout(function() {
+      var otpIn = document.getElementById('admin-otp-input');
+      if (otpIn) { otpIn.value = ''; otpIn.focus(); }
+    }, 100);
+  }
+
+  /** Shared second-factor validator for TOTP, Founder emergency PIN, and recovery keys. */
+  async function verifySecondFactorCode(codeVal) {
+    var raw = (codeVal || '').trim();
+    if (!raw) {
+      return { valid: false, method: null, error: 'Please enter the 6-digit Google Authenticator code.' };
+    }
+
+    var cleanCode = raw.toUpperCase();
     var customEmergencyHash = localStorage.getItem('rydealot_custom_emergency_hash');
 
     // 1. Founder Custom Emergency Passcode Check (Deactivates 982026)
     if (customEmergencyHash) {
-      var codeHash = await sha256Hex(codeVal);
+      var codeHash = await sha256Hex(raw);
       if (codeHash === customEmergencyHash) {
-        setDailyAdminSession('founder_custom_emergency_' + Date.now(), targetEmail);
-        sessionStorage.setItem('rydealot_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_sage_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_aw_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_admin_email', targetEmail);
-        errEl.style.display = 'none';
-        checkAdminAuth();
-        toast('👑 Founder Custom Emergency Passcode Verified!');
-        return;
+        return { valid: true, method: 'custom_emergency', sessionPrefix: 'founder_custom_emergency_', toastMsg: '👑 Founder Custom Emergency Passcode Verified!' };
       }
-
-      if (codeVal === '982026') {
-        errEl.textContent = '⛔ Default PIN 982026 has been permanently deactivated by Founder. Use your custom passcode or Authenticator.';
-        errEl.style.display = 'block';
-        return;
+      if (raw === '982026') {
+        return { valid: false, method: null, error: '⛔ Default PIN 982026 has been permanently deactivated by Founder. Use your custom passcode or Authenticator.' };
       }
-    } else {
-      // Fallback default before founder sets custom passcode
-      if (codeVal === '982026') {
-        setDailyAdminSession('founder_recovery_' + Date.now(), targetEmail);
-        sessionStorage.setItem('rydealot_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_sage_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_aw_admin_authed', 'true');
-        sessionStorage.setItem('rydealot_admin_email', targetEmail);
-        errEl.style.display = 'none';
-        checkAdminAuth();
-        toast('👑 Master Recovery Code Verified! (Please set custom PIN in Titans & Security)');
-        return;
-      }
+    } else if (raw === '982026') {
+      return { valid: true, method: 'default_emergency', sessionPrefix: 'founder_recovery_', toastMsg: '👑 Master Recovery Code Verified! (Please set custom PIN in Titans & Security)' };
     }
 
-    // Emergency static recovery keys (alphanumeric)
+    // 2. Emergency static recovery keys (alphanumeric)
     var recoveryKeys = ['RYD-8821-4910', 'RYD-9932-7714', 'RYD-1104-5529'];
     if (recoveryKeys.includes(cleanCode)) {
-      setDailyAdminSession('founder_recovery_key_' + Date.now(), targetEmail);
-      sessionStorage.setItem('rydealot_admin_authed', 'true');
-      sessionStorage.setItem('rydealot_sage_admin_authed', 'true');
-      sessionStorage.setItem('rydealot_aw_admin_authed', 'true');
-      sessionStorage.setItem('rydealot_admin_email', targetEmail);
-      errEl.style.display = 'none';
-      checkAdminAuth();
-      toast('👑 Emergency Master Recovery Key Verified! Welcome, Founder!');
-      return;
+      return { valid: true, method: 'recovery_key', sessionPrefix: 'founder_recovery_key_', toastMsg: '👑 Emergency Master Recovery Key Verified! Welcome, Founder!' };
     }
 
-    // 2. Dynamic RFC 6238 TOTP Check (drift tolerance +- 30s)
+    // 3. Dynamic RFC 6238 TOTP Check (drift tolerance +- 30s)
     var secret = getTotpSecret();
-    var isTotpValid = false;
     try {
       var tMinus1 = await getTOTPToken(secret, -1);
       var t0 = await getTOTPToken(secret, 0);
       var tPlus1 = await getTOTPToken(secret, 1);
-      if (codeVal === t0 || codeVal === tMinus1 || codeVal === tPlus1) {
-        isTotpValid = true;
+      if (raw === t0 || raw === tMinus1 || raw === tPlus1) {
+        return { valid: true, method: 'totp', sessionPrefix: 'totp_session_', toastMsg: '✅ Google Authenticator Verified! 24h Session Active.' };
       }
-    } catch(totpErr) {
+    } catch (totpErr) {
       console.warn('TOTP validation error:', totpErr);
     }
 
-    if (isTotpValid) {
-      setDailyAdminSession('totp_session_' + Date.now(), targetEmail);
+    return { valid: false, method: null, error: 'Invalid 6-digit Authenticator code. Check your phone clock or use Recovery Key.' };
+  }
+
+  async function verifyAdminOtp() {
+    var errEl = document.getElementById('admin-auth-error');
+    var codeVal = (document.getElementById('admin-otp-input').value || '').trim();
+    var targetEmail = pendingAdminEmail || getSavedAdminEmail();
+    var result = await verifySecondFactorCode(codeVal);
+
+    if (result.valid) {
+      setDailyAdminSession(result.sessionPrefix + Date.now(), targetEmail);
       sessionStorage.setItem('rydealot_admin_authed', 'true');
       sessionStorage.setItem('rydealot_sage_admin_authed', 'true');
       sessionStorage.setItem('rydealot_aw_admin_authed', 'true');
       sessionStorage.setItem('rydealot_admin_email', targetEmail);
       errEl.style.display = 'none';
       checkAdminAuth();
-      toast('✅ Google Authenticator Verified! 24h Session Active.');
+      toast(result.toastMsg);
     } else {
-      errEl.textContent = 'Invalid 6-digit Authenticator code. Check your phone clock or use Recovery Key.';
+      errEl.textContent = result.error;
       errEl.style.display = 'block';
-      document.getElementById('admin-otp-input').select();
+      var otpEl = document.getElementById('admin-otp-input');
+      if (otpEl && codeVal) otpEl.select();
     }
   }
 
@@ -5918,6 +5984,66 @@
     closeChangePassModal();
   }
 
+  /** Navigates Founding Titan from Change Credentials modal to the Forgot/Reset Password card. */
+  function openFounderForgotPasswordFromModal() {
+    if (getCurrentTitanRole() !== 'founding_titan') {
+      alert('⛔ Restricted: Only the Founding Titan can reset the forgotten Admin Password.');
+      return;
+    }
+    closeChangePassModal();
+    showPanel('security2fa', document.querySelector('.tab[onclick*="security2fa"]'));
+    var card = document.getElementById('founder-forgot-password-card');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(function() {
+      var codeInp = document.getElementById('founder-reset-2fa-code');
+      if (codeInp) codeInp.focus();
+    }, 250);
+  }
+
+  /** Founding-Titan-only forgotten password reset verified by Google Authenticator or Recovery Key. */
+  async function resetFounderForgottenPassword() {
+    var fb = document.getElementById('founder-forgot-pass-feedback');
+    function showFb(msg, isErr) {
+      if (!fb) return;
+      fb.textContent = msg;
+      fb.style.color = isErr ? '#f87171' : '#4ade80';
+      fb.style.display = 'block';
+    }
+
+    if (getCurrentTitanRole() !== 'founding_titan') {
+      showFb('⛔ Restricted: Only the Founding Titan can reset the forgotten Admin Password.', true);
+      return;
+    }
+
+    var codeVal = (document.getElementById('founder-reset-2fa-code').value || '').trim();
+    var newPass = (document.getElementById('founder-reset-new-pass').value || '').trim();
+    var confirmPass = (document.getElementById('founder-reset-confirm-pass').value || '').trim();
+
+    if (!newPass || newPass.length < 6) {
+      showFb('❌ New password must be at least 6 characters long.', true);
+      return;
+    }
+    if (newPass !== confirmPass) {
+      showFb('❌ New password and confirmation do not match.', true);
+      return;
+    }
+
+    var verifyRes = await verifySecondFactorCode(codeVal);
+    if (!verifyRes.valid) {
+      showFb(verifyRes.error || '❌ Invalid Google Authenticator code or Recovery Key.', true);
+      return;
+    }
+
+    var newHash = await sha256Hex(newPass);
+    localStorage.setItem('rydealot_admin_pass_hash', newHash);
+    localStorage.removeItem('rydealot_admin_pass');
+    document.getElementById('founder-reset-2fa-code').value = '';
+    document.getElementById('founder-reset-new-pass').value = '';
+    document.getElementById('founder-reset-confirm-pass').value = '';
+    showFb('✅ Master Admin Password reset successfully via ' + (verifyRes.method === 'totp' ? 'Google Authenticator' : 'Recovery Verification') + '!', false);
+    toast('👑 Founding Titan password reset successfully!');
+  }
+
   function adminLogout() {
     localStorage.removeItem('rydealot_admin_daily_session');
     sessionStorage.removeItem('rydealot_admin_authed');
@@ -6142,6 +6268,11 @@
     var emergencyCard = document.getElementById('founder-emergency-passcode-card');
     if (emergencyCard) {
       emergencyCard.style.display = isFounder ? 'block' : 'none';
+    }
+
+    var forgotPassCard = document.getElementById('founder-forgot-password-card');
+    if (forgotPassCard) {
+      forgotPassCard.style.display = isFounder ? 'block' : 'none';
     }
 
     var investorExportBtn = document.querySelector('button[onclick*="exportInvestorSummaryCSV"]');
