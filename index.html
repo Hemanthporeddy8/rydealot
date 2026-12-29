@@ -147,7 +147,147 @@
     border-bottom: 2px dashed #94A3B8;
     box-shadow: none;
   }
-</style>
+    /* Modern Rides Home UI Polish */
+    .rd-sheet-body {
+      background: #ffffff;
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      margin-top: -18px;
+      position: relative;
+      z-index: 5;
+      padding: 10px 16px 20px !important;
+      box-shadow: 0 -10px 28px rgba(15, 23, 42, 0.14);
+    }
+    .rd-sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 99px;
+      background: #cbd5e1;
+      margin: 0 auto 10px;
+    }
+    .rd-route-card {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 18px;
+      padding: 10px 12px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .rd-route-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+    }
+    .rd-dot-pickup {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+      flex-shrink: 0;
+    }
+    .rd-dot-drop {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      background: #ef4444;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.16);
+      flex-shrink: 0;
+    }
+    #user-app-root input.rd-route-input {
+      border: none;
+      background: transparent;
+      padding: 8px 4px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #0f172a;
+      border-radius: 0;
+      outline: none;
+    }
+    #user-app-root input.rd-route-input::placeholder {
+      color: #94a3b8;
+      font-weight: 500;
+    }
+    .rd-route-divider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0;
+    }
+    .rd-route-stem {
+      width: 11px;
+      display: flex;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .rd-route-stem::before {
+      content: '';
+      width: 0;
+      height: 16px;
+      border-left: 2px dashed #cbd5e1;
+    }
+    .rd-route-line {
+      flex: 1;
+      height: 1px;
+      background: #e2e8f0;
+    }
+    .rd-swap-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1.5px solid #e2e8f0;
+      background: #fff;
+      color: #475569;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+      flex-shrink: 0;
+    }
+    .rd-inline-action {
+      border-radius: 9px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .rd-name-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 4px 12px;
+      margin-top: 8px;
+    }
+    #user-app-root input.rd-compact-name-input {
+      border: none;
+      background: transparent;
+      padding: 6px 2px;
+      font-size: 13px;
+      font-weight: 600;
+      outline: none;
+    }
+    #user-app-root .btn.rd-cta-primary {
+      background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+      color: #0f172a;
+      font-weight: 900;
+      font-size: 15px;
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 8px 20px rgba(245, 158, 11, 0.30);
+      letter-spacing: -0.2px;
+    }
+  </style>
 <script src="offline-detector.js"></script>
 </head>
 <body>
@@ -159,15 +299,15 @@
   <!-- SCREEN: RIDE BOOKING (MAIN APP) -->
   <div class="screen active" id="screen-login" style="background:#fff;">
     <!-- Large, prominent map at the top of the screen -->
-    <div id="setup-map" style="height: 380px; width: 100%; border-bottom: 1.5px solid var(--border); position: relative; z-index: 1;">
-      <div id="map-mode-helper" style="position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:999; background:rgba(18,20,26,0.88); color:#fff; padding:6px 14px; border-radius:999px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1.5px solid rgba(255,255,255,0.18); display:flex; align-items:center; gap:6px; box-shadow:0 6px 16px rgba(0,0,0,0.3); pointer-events:none; transition:all 0.3s ease;">
-        <span id="map-mode-helper-text">📍 Tap map to set pickup or drop pin</span>
+    <div id="setup-map" style="height: 300px; width: 100%; position: relative; z-index: 1;">
+      <div id="map-mode-helper" style="position:absolute; top:12px; left:12px; z-index:999; background:rgba(15,23,42,0.86); color:#fff; padding:6px 12px; border-radius:999px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.16); display:flex; align-items:center; gap:5px; box-shadow:0 6px 16px rgba(0,0,0,0.25); pointer-events:none; max-width:calc(100% - 96px);">
+        <span id="map-mode-helper-text">📍 Tap map to pin destination</span>
       </div>
-      <button type="button" id="btn-toggle-map-theme" style="position:absolute; top:12px; right:12px; z-index:999; background:rgba(18,20,26,0.85); color:#fff; padding:6px 12px; border-radius:12px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1.5px solid rgba(255,255,255,0.18); cursor:pointer; display:flex; align-items:center; gap:4px; box-shadow:0 6px 16px rgba(0,0,0,0.3);" title="Toggle Dark/Light Map Theme">🌙 Dark</button>
+      <button type="button" id="btn-toggle-map-theme" style="position:absolute; top:12px; right:12px; z-index:999; background:rgba(15,23,42,0.86); color:#fff; padding:6px 11px; border-radius:999px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.16); cursor:pointer; display:flex; align-items:center; gap:4px; box-shadow:0 6px 16px rgba(0,0,0,0.25);" title="Toggle Dark/Light Map Theme">🌙 Dark</button>
       
-      <!-- Rapido-Style Floating Reverse Geocoded Address Pill -->
-      <div id="map-address-pill" style="position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:999; background:rgba(255,255,255,0.92); color:#111; padding:6px 14px; border-radius:999px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1.5px solid rgba(0,0,0,0.12); display:none; align-items:center; gap:6px; box-shadow:0 6px 18px rgba(0,0,0,0.25); max-width:92%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; pointer-events:none;">
-        <span style="color:#1d9e75; font-size:12px;">🟢</span> <span id="map-address-text">Locating address...</span>
+      <!-- Floating Reverse Geocoded Address Pill -->
+      <div id="map-address-pill" style="position:absolute; bottom:28px; left:50%; transform:translateX(-50%); z-index:999; background:rgba(255,255,255,0.96); color:#0f172a; padding:6px 14px; border-radius:999px; font-size:11px; font-weight:700; backdrop-filter:blur(8px); border:1px solid rgba(15,23,42,0.1); display:none; align-items:center; gap:6px; box-shadow:0 6px 18px rgba(0,0,0,0.2); max-width:90%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; pointer-events:none;">
+        <span style="color:#10b981; font-size:11px;">●</span> <span id="map-address-text">Locating address...</span>
       </div>
     </div>
     
@@ -188,24 +328,28 @@
     </div>
 
     <!-- Form/booking details card scrollable below -->
-    <div class="login-body" style="padding: 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px;">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 2px;">
+    <div class="login-body rd-sheet-body" style="overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px;">
+      <div class="rd-sheet-handle"></div>
+      <div style="display:flex; align-items:center; justify-content:space-between;">
         <div style="display:flex; align-items:center; gap:8px;">
-          <img src="logo.png" alt="Rydealot" style="width:36px; height:36px; object-fit:contain; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+          <img src="logo.png" alt="Rydealot" style="width:34px; height:34px; object-fit:contain; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
           <div>
-            <h2 style="font-size: 1.25rem; font-weight: 900; color: var(--text); margin:0; line-height:1.1;">Rydealot</h2>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <h2 style="font-size: 1.15rem; font-weight: 900; color: var(--text); margin:0; line-height:1.1;">Rydealot</h2>
+              <span style="font-size:9px; font-weight:900; background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; padding:1.5px 6px; border-radius:99px; letter-spacing:0.4px;">SUPERMAPS</span>
+            </div>
+            <p style="font-size: 11.5px; color: var(--text-mute); margin:2px 0 0; font-weight:600;" id="user-greeting-text">Hey there! Where are you heading today? 👋</p>
           </div>
         </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <img src="assets/mascot-namaste.png" id="home-mascot-img" alt="Rydo" style="width:46px; height:auto; object-fit:contain; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.15));">
-          <a href="orders.html" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:10px; padding:6px 12px; font-size:12px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Orders">📦 Orders</a>
-          <a href="profile.html" id="btn-open-user-profile" style="background:var(--bg); border:1.5px solid var(--border); border-radius:50%; width:36px; height:36px; display:flex; align-items:center; justify-content:center; font-size:16px; text-decoration:none; color:inherit; overflow:hidden;" title="My Profile"><span id="user-avatar-slot">👤</span></a>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <img src="assets/mascot-namaste.png" id="home-mascot-img" alt="Rydo" style="width:38px; height:auto; object-fit:contain; filter:drop-shadow(0 2px 5px rgba(0,0,0,0.14));">
+          <a href="orders.html" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:99px; padding:6px 10px; font-size:11.5px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Orders">📦 Orders</a>
+          <a href="profile.html" id="btn-open-user-profile" style="background:var(--bg); border:1.5px solid var(--border); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; font-size:15px; text-decoration:none; color:inherit; overflow:hidden;" title="My Profile"><span id="user-avatar-slot">👤</span></a>
         </div>
       </div>
-      <p style="font-size: 12px; color: var(--text-mute); margin-bottom: 4px;" id="user-greeting-text">Hey there! Where are you heading today? 👋</p>
 
       <!-- In-Card Service Switcher Buttons -->
-      <div id="service-switcher-bar" style="display:flex; gap:6px; background:transparent; padding:2px 0; margin-bottom:8px;">
+      <div id="service-switcher-bar" style="display:flex; gap:6px; background:transparent; padding:2px 0; margin-bottom:2px;">
         <a id="tab-link-rides" href="index.html" class="svc-switch-btn svc-switch-btn-active">
           <img src="assets/mascot-moving.png" referrerpolicy="no-referrer" alt="Rides" style="width:24px; height:24px; object-fit:contain; flex-shrink:0;">
           <span id="tab-rides-label">Rides</span>
@@ -228,31 +372,81 @@
         </a>
       </div>
 
-      <!-- ═══ OFFICIAL RYDEALOT GOOGLE PLAY STORE BANNER (Shown on Web Browsers ONLY — Hidden inside Play Store App) ═══ -->
-      <div id="apk-download-card" class="apk-download-container" style="display:none; flex-direction:column; background:linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #1e3a8a 100%); border:1.5px solid rgba(59,130,246,0.35); border-radius:16px; padding:13px 14px; position:relative; overflow:hidden; margin-bottom:6px; box-shadow:0 4px 16px rgba(15,23,42,0.22);">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <div style="display:flex; align-items:center; gap:10px;">
-            <div style="width:38px; height:38px; border-radius:10px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.18); flex-shrink:0;">
-              <img src="logo.png" alt="Rydealot App" style="width:26px; height:26px; object-fit:contain;">
+      <!-- Active Ride Booking Form (Hidden when Passenger Rides is Paused) -->
+      <div id="ride-booking-fields-container">
+        <div class="rd-route-card">
+          <div class="rd-route-row">
+            <span class="rd-dot-pickup"></span>
+            <div style="position:relative; flex:1; min-width:0;">
+              <input type="text" id="pickup-input" class="rd-route-input" placeholder="Pickup location or Current GPS" autocomplete="off">
+              <div id="pickup-suggestions" class="autocomplete-dropdown"></div>
+            </div>
+            <button type="button" id="btn-use-current-loc" class="rd-inline-action" style="background:#ecfdf5; color:#047857; border:1px solid #a7f3d0;">📍 GPS</button>
+          </div>
+
+          <div class="rd-route-divider">
+            <span class="rd-route-stem"></span>
+            <span class="rd-route-line"></span>
+            <button type="button" id="btn-swap-route" class="rd-swap-btn" title="Swap Pickup & Drop">⇅</button>
+          </div>
+
+          <div class="rd-route-row">
+            <span class="rd-dot-drop"></span>
+            <div style="position:relative; flex:1; min-width:0;">
+              <input type="text" id="drop-input" class="rd-route-input" placeholder="Where to? Search city, landmark or village..." autocomplete="off">
+              <div id="drop-suggestions" class="autocomplete-dropdown"></div>
+            </div>
+            <button type="button" id="btn-pick-drop-on-map" class="rd-inline-action" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">🗺️ Map</button>
+          </div>
+        </div>
+
+        <!-- Saved Places Quick Chips + GPS Status -->
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; flex-wrap:wrap;">
+          <div id="saved-places-chips" style="display:flex; gap:6px;">
+            <button type="button" id="chip-saved-home" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:99px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; align-items:center; gap:4px;">🏠 Home</button>
+            <button type="button" id="chip-saved-work" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:99px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; align-items:center; gap:4px;">🏢 Work</button>
+          </div>
+          <p id="loc-status" style="font-size:11px; color:var(--text-mute); margin:0; font-weight:700;">Locating you...</p>
+        </div>
+
+        <!-- Compact Rider Name -->
+        <div class="rd-name-pill">
+          <span style="font-size:13px;">👤</span>
+          <span style="font-size:11px; font-weight:800; color:#64748b; white-space:nowrap;">Rider</span>
+          <input type="text" id="login-name" class="rd-compact-name-input" placeholder="Enter your name">
+        </div>
+
+        <button class="btn rd-cta-primary" id="login-btn" style="margin-top:10px;">🛵 Find Nearby Rides →</button>
+      </div>
+
+      <!-- ═══ COMPACT PROMO STRIP (Play Store + Supermaps — positioned below booking CTA) ═══ -->
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap:8px; margin-top:2px;">
+        <div id="apk-download-card" class="apk-download-container" style="display:none; flex-direction:column; justify-content:space-between; background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); border:1px solid rgba(59,130,246,0.35); border-radius:14px; padding:10px 12px; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:28px; height:28px; border-radius:8px; background:#fff; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+              <img src="logo.png" alt="Rydealot App" style="width:20px; height:20px; object-fit:contain;">
             </div>
             <div>
-              <div style="font-size:13.5px; font-weight:900; color:#fff; line-height:1.2;">Rydealot Official App</div>
-              <div style="font-size:11px; font-weight:600; color:#cbd5e1;">Available on Google Play Store</div>
+              <div style="font-size:11.5px; font-weight:900; color:#fff; line-height:1.15;">Rydealot App</div>
+              <div style="font-size:9.5px; font-weight:600; color:#cbd5e1;">Google Play Store</div>
             </div>
           </div>
-          <span style="font-size:9px; font-weight:800; background:rgba(34,197,94,0.18); color:#86efac; border:1px solid rgba(34,197,94,0.35); padding:3px 8px; border-radius:99px; letter-spacing:0.5px;">GOOGLE PLAY</span>
+          <a id="apk-download-link" href="https://play.google.com/store/apps/details?id=com.rydealot.www.twa" target="_blank" rel="noopener noreferrer" class="apk-download-btn" style="display:flex; align-items:center; justify-content:center; gap:6px; background:#000; color:#fff; border:1px solid rgba(255,255,255,0.2); text-decoration:none; padding:6px 10px; border-radius:8px; font-size:11px; font-weight:800;">
+            ▶ Get on Google Play
+          </a>
         </div>
-        <a id="apk-download-link" href="https://play.google.com/store/apps/details?id=com.rydealot.www.twa" target="_blank" rel="noopener noreferrer" class="apk-download-btn" style="display:flex; align-items:center; justify-content:center; gap:10px; background:#000000; color:#ffffff; border:1px solid rgba(255,255,255,0.22); text-decoration:none; padding:9px 14px; border-radius:10px; box-shadow:0 3px 10px rgba(0,0,0,0.25); transition:transform 0.15s ease;">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;">
-            <path fill="#4285F4" d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.61-1.335V3.149c0-.517.224-.998.61-1.335z"/>
-            <path fill="#34A853" d="M17.207 8.586L13.793 12l3.414 3.414 3.854-2.189c.85-.483.85-1.967 0-2.45l-3.854-2.189z"/>
-            <path fill="#FBBC05" d="M3.61 22.186L13.793 12l3.414 3.414-12.14 6.895a1.55 1.55 0 0 1-1.457-.123z"/>
-            <path fill="#EA4335" d="M17.207 8.586L5.067 1.691a1.55 1.55 0 0 0-1.457.123L13.793 12l3.414-3.414z"/>
-          </svg>
-          <span style="display:flex; flex-direction:column; align-items:flex-start; line-height:1.1;">
-            <span style="font-size:8.5px; font-weight:700; letter-spacing:0.6px; color:#cbd5e1; text-transform:uppercase;">Get it on</span>
-            <span style="font-size:14px; font-weight:800; color:#ffffff; letter-spacing:-0.2px;">Google Play</span>
-          </span>
+
+        <a href="/supermaps/" id="supermaps-ad-card" style="display:flex; text-decoration:none; flex-direction:column; justify-content:space-between; background:linear-gradient(135deg, #0a0b0e 0%, #141828 100%); border:1px solid rgba(245,158,11,0.45); border-radius:14px; padding:10px 12px; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:28px; height:28px; border-radius:8px; background:#1e293b; border:1px solid rgba(245,158,11,0.45); display:flex; align-items:center; justify-content:center; font-size:15px; flex-shrink:0;">🗺</div>
+            <div>
+              <div style="font-size:11.5px; font-weight:900; color:#fff; line-height:1.15;">Supermaps Offline</div>
+              <div style="font-size:9.5px; font-weight:600; color:#94a3b8;">Zero-network India maps</div>
+            </div>
+          </div>
+          <div style="text-align:center; background:linear-gradient(135deg, #fbbf24, #d97706); color:#000; font-size:11px; font-weight:900; padding:6px 10px; border-radius:8px;">
+            Open Supermaps →
+          </div>
         </a>
       </div>
       <script>
@@ -273,31 +467,6 @@
           }
         })();
       </script>
-
-      <!-- ═══ RYDEALOT SUPERMAPS — APP ADVERTISEMENT CARD ═══ -->
-      <a href="/supermaps/" id="supermaps-ad-card" style="display:flex; text-decoration:none; flex-direction:column; background:linear-gradient(135deg, #0a0b0e 0%, #141828 60%, rgba(245,158,11,0.06) 100%); border:1.5px solid rgba(245,158,11,0.45); border-radius:16px; padding:14px; position:relative; overflow:hidden; margin-bottom:2px; box-shadow:0 4px 20px rgba(0,0,0,0.18);">
-        <!-- Background glow -->
-        <div style="position:absolute; top:-30px; right:-30px; width:120px; height:120px; background:radial-gradient(circle, rgba(245,158,11,0.12) 0%, transparent 70%); pointer-events:none;"></div>
-        <!-- NEW badge -->
-        <div style="position:absolute; top:10px; right:12px; font-size:8.5px; font-weight:900; letter-spacing:1px; color:#f59e0b; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); padding:2px 8px; border-radius:99px;">FEATURE</div>
-
-        <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
-          <!-- App Icon placeholder -->
-          <div style="flex-shrink:0; width:52px; height:52px; border-radius:14px; background:linear-gradient(135deg, #1a1d2e, #0a0b0e); border:1.5px solid rgba(245,158,11,0.5); display:flex; align-items:center; justify-content:center; font-size:26px; box-shadow:0 4px 12px rgba(0,0,0,0.4);">🗺</div>
-          <div>
-            <div style="font-size:15px; font-weight:900; color:#fff; margin-bottom:2px;">Rydealot Supermaps</div>
-            <div style="font-size:10.5px; font-weight:600; color:#94a3b8; line-height:1.4;">Offline India maps · Navigate in signal dead zones · Find local businesses</div>
-          </div>
-        </div>
-
-        <!-- Action button -->
-        <div style="display:flex; gap:7px;">
-          <div style="flex:1; text-align:center; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-size:11.5px; font-weight:900; padding:10px 12px; border-radius:10px; display:flex; align-items:center; justify-content:center; gap:5px;">
-            Open Supermaps →
-          </div>
-        </div>
-      </a>
-      <!-- ═══════════════════════════════════════════════════ -->
 
 
       <!-- Active Logistics Hub Feature Cards (Shown when Passenger Rides is Paused) -->
@@ -379,51 +548,9 @@
         </a>
       </div>
 
-      <!-- Active Ride Booking Form (Hidden when Passenger Rides is Paused) -->
-      <div id="ride-booking-fields-container">
-        <div class="field">
-          <label class="field-label">Your name</label>
-          <input type="text" id="login-name" placeholder="Enter your name">
-        </div>
-        <div class="field">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-            <label class="field-label" style="margin-bottom:0;">Pickup label (where the rider should find you)</label>
-            <button type="button" id="btn-use-current-loc" style="background:#eef7f2; color:#1d9e75; border:1.5px solid #a3e2c9; border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; transition:all 0.2s ease;">
-              📍 Current location
-            </button>
-          </div>
-          <div style="position:relative">
-            <input type="text" id="pickup-input" placeholder="e.g. Bus Stand or Current Location" autocomplete="off">
-            <div id="pickup-suggestions" class="autocomplete-dropdown"></div>
-          </div>
-          <!-- Saved Places Quick Chips -->
-          <div id="saved-places-chips" style="display:flex; gap:8px; margin-top:6px;">
-            <button type="button" id="chip-saved-home" style="display:none; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; align-items:center; gap:4px;">🏠 Home</button>
-            <button type="button" id="chip-saved-work" style="display:none; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; align-items:center; gap:4px;">🏢 Work</button>
-          </div>
-        </div>
-        <div class="field">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-            <label class="field-label" style="margin-bottom:0;">Drop label (where you want to go)</label>
-            <button type="button" id="btn-pick-drop-on-map" style="background:#eff6ff; color:#2563eb; border:1.5px solid #bfdbfe; border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; transition:all 0.2s ease;">
-              🗺️ Set on Map
-            </button>
-          </div>
-          <div style="position:relative">
-            <input type="text" id="drop-input" placeholder="e.g. Railway Station or tap 'Set on Map'" autocomplete="off">
-            <div id="drop-suggestions" class="autocomplete-dropdown"></div>
-          </div>
-        </div>
-
-        <button class="btn" id="login-btn" style="margin-top:8px;">Share my location and find riders</button>
-        <p id="loc-status" style="text-align:center; font-size:12px; color:var(--text-faint); margin-top:6px; font-weight:600;">
-          Locating you...
-        </p>
-
-        <p style="text-align:center; font-size:11px; color:var(--text-faint); margin-top:8px; line-height:1.4;">
-          By continuing, you agree to Rydealot's <a href="terms.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Terms of Service</a> &amp; <a href="privacy.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Privacy Policy</a>.
-        </p>
-      </div>
+      <p style="text-align:center; font-size:11px; color:var(--text-faint); margin:2px 0 0; line-height:1.4;">
+        By continuing, you agree to Rydealot's <a href="terms.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Terms of Service</a> &amp; <a href="privacy.html" target="_blank" style="color:var(--accent); text-decoration:underline;">Privacy Policy</a>.
+      </p>
     </div>
   </div> <!-- end #screen-login -->
 

@@ -5079,47 +5079,49 @@ function toServiceBool(val) {
 
     reverseGeocodeDropPicker(startLat, startLng);
 
-    // Search input inside drop picker
+    // Search input inside drop picker (Supermaps 210k places + landmarks + API fallback)
     var searchInput = document.getElementById('drop-picker-search-input');
     var suggBox = document.getElementById('drop-picker-suggestions');
     if (searchInput && suggBox) {
       searchInput.value = '';
+      var dpTimer = null;
       searchInput.oninput = function() {
-        var q = searchInput.value.trim().toLowerCase();
-        if (q.length < 2) {
+        var rawQ = searchInput.value.trim();
+        clearTimeout(dpTimer);
+        if (rawQ.length < 2) {
           suggBox.style.display = 'none';
           return;
         }
-        var matches = TELANGANA_LANDMARKS.filter(function(lm) {
-          return lm.name.toLowerCase().indexOf(q) !== -1 || (lm.aliases && lm.aliases.some(function(a){ return a.indexOf(q) !== -1; }));
-        }).slice(0, 6);
+        dpTimer = setTimeout(async function() {
+          var matches = await searchPlacesUnified(rawQ, 6);
+          if (matches.length > 0) {
+            suggBox.innerHTML = matches.map(function(m) {
+              var sub = m.detail || (m.display_name ? m.display_name.split(',').slice(1, 3).join(',').trim() : 'India');
+              return '<div class="autocomplete-item" data-lat="' + m.lat + '" data-lng="' + (m.lon || m.lng) + '" data-name="' + String(m.name || rawQ).replace(/"/g, '&quot;') + '">' +
+                '<strong>' + m.name + '</strong> <span style="font-size:11px;color:#888;">' + sub + '</span>' +
+              '</div>';
+            }).join('');
+            suggBox.style.display = 'block';
 
-        if (matches.length > 0) {
-          suggBox.innerHTML = matches.map(function(m) {
-            return '<div class="autocomplete-item" data-lat="' + m.lat + '" data-lng="' + m.lng + '" data-name="' + m.name + '">' +
-              '<strong>' + m.name + '</strong> <span style="font-size:11px;color:#888;">' + (m.detail || 'Landmark') + '</span>' +
-            '</div>';
-          }).join('');
-          suggBox.style.display = 'block';
-
-          suggBox.querySelectorAll('.autocomplete-item').forEach(function(item) {
-            item.onclick = function() {
-              var lat = parseFloat(item.getAttribute('data-lat'));
-              var lng = parseFloat(item.getAttribute('data-lng'));
-              var name = item.getAttribute('data-name');
-              tempDropCoord.lat = lat;
-              tempDropCoord.lng = lng;
-              tempDropCoord.address = name;
-              if (dropPickerMap) dropPickerMap.flyTo([lat, lng], 17);
-              var addrEl = document.getElementById('drop-picker-address-display');
-              if (addrEl) addrEl.textContent = name;
-              suggBox.style.display = 'none';
-              searchInput.value = name;
-            };
-          });
-        } else {
-          suggBox.style.display = 'none';
-        }
+            suggBox.querySelectorAll('.autocomplete-item').forEach(function(item) {
+              item.onclick = function() {
+                var lat = parseFloat(item.getAttribute('data-lat'));
+                var lng = parseFloat(item.getAttribute('data-lng'));
+                var name = item.getAttribute('data-name');
+                tempDropCoord.lat = lat;
+                tempDropCoord.lng = lng;
+                tempDropCoord.address = name;
+                if (dropPickerMap) dropPickerMap.flyTo([lat, lng], 17);
+                var addrEl = document.getElementById('drop-picker-address-display');
+                if (addrEl) addrEl.textContent = name;
+                suggBox.style.display = 'none';
+                searchInput.value = name;
+              };
+            });
+          } else {
+            suggBox.style.display = 'none';
+          }
+        }, 180);
       };
     }
   }
@@ -5127,26 +5129,10 @@ function toServiceBool(val) {
   function reverseGeocodeDropPicker(lat, lng) {
     clearTimeout(dropPickerMoveTimer);
     var addrEl = document.getElementById('drop-picker-address-display');
-    dropPickerMoveTimer = setTimeout(function() {
-      fetch('/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng))
-      .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(data){
-        if (data && data.display_name) {
-          var addr = data.address || {};
-          var mainStr = addr.road || addr.suburb || addr.neighbourhood || addr.village || data.display_name.split(',')[0];
-          var subStr = [addr.city||addr.town||addr.county, addr.state].filter(Boolean).join(', ');
-          var fullFriendly = mainStr + (subStr ? ', ' + subStr : '');
-          tempDropCoord.address = fullFriendly;
-          if (addrEl) addrEl.textContent = fullFriendly;
-        } else {
-          tempDropCoord.address = 'Pin (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
-          if (addrEl) addrEl.textContent = tempDropCoord.address;
-        }
-      })
-      .catch(function(){
-        tempDropCoord.address = 'Selected Point (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
-        if (addrEl) addrEl.textContent = tempDropCoord.address;
-      });
+    dropPickerMoveTimer = setTimeout(async function() {
+      var resolved = await supermapsReverseFirst(lat, lng);
+      tempDropCoord.address = resolved ? resolved.friendly : ('Pin (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')');
+      if (addrEl) addrEl.textContent = tempDropCoord.address;
     }, 250);
   }
 
@@ -5232,6 +5218,30 @@ function toServiceBool(val) {
   }
   window.initSetupMap = initSetupMap;
 
+  async function supermapsReverseFirst(lat, lng) {
+    if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.reverseGeocodeLocalFirst === 'function') {
+      try {
+        var localLabel = await window.SupermapsPackEngine.reverseGeocodeLocalFirst(lng, lat);
+        if (localLabel) return { friendly: localLabel, full: localLabel };
+      } catch (e) {}
+    }
+    try {
+      var r = await fetch('/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng));
+      var data = r.ok ? await r.json() : null;
+      if (data && data.display_name) {
+        var addr = data.address || {};
+        var mainStr = addr.road || addr.suburb || addr.neighbourhood || addr.village || data.display_name.split(',')[0];
+        var subStr = [addr.city || addr.town || addr.county, addr.state, addr.postcode].filter(Boolean).join(', ');
+        var fullFriendly = mainStr + (addr.city || addr.town ? ', ' + (addr.city || addr.town) : '');
+        if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.cacheReverseGeocode === 'function') {
+          window.SupermapsPackEngine.cacheReverseGeocode(lng, lat, fullFriendly).catch(function() {});
+        }
+        return { friendly: fullFriendly, full: mainStr + (subStr ? ', ' + subStr : '') };
+      }
+    } catch (e) {}
+    return null;
+  }
+
   var reverseGeoTimer = null;
   function updateMapAddressPill(lat, lng) {
     var pill = document.getElementById('map-address-pill');
@@ -5242,42 +5252,25 @@ function toServiceBool(val) {
     txt.textContent = 'Locating street address...';
 
     clearTimeout(reverseGeoTimer);
-    reverseGeoTimer = setTimeout(function(){
-      fetch('/api/geo/reverse?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng))
-      .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(data){
-        if (data && data.display_name) {
-          var addr = data.address || {};
-          var mainStr = addr.road || addr.suburb || addr.neighbourhood || addr.village || data.display_name.split(',')[0];
-          var subStr = [addr.city||addr.town||addr.county, addr.state, addr.postcode].filter(Boolean).join(', ');
-          var fullFriendly = mainStr + (addr.city || addr.town ? ', ' + (addr.city || addr.town) : '');
-          txt.textContent = mainStr + (subStr ? ', ' + subStr : '');
-          var dropInput = document.getElementById('drop-input');
-          if (dropInput) {
-            dropInput.value = fullFriendly;
-            state.drop = fullFriendly;
-          }
-          updateTripDistanceAndFares();
-        } else {
-          txt.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
-          var dropInput = document.getElementById('drop-input');
-          if (dropInput) {
-            dropInput.value = 'Pinned Destination (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
-            state.drop = dropInput.value;
-          }
-          updateTripDistanceAndFares();
+    reverseGeoTimer = setTimeout(async function(){
+      var resolved = await supermapsReverseFirst(lat, lng);
+      if (resolved) {
+        txt.textContent = resolved.full;
+        var dropInput = document.getElementById('drop-input');
+        if (dropInput) {
+          dropInput.value = resolved.friendly;
+          state.drop = resolved.friendly;
         }
-      })
-      .catch(function(){
+      } else {
         txt.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
         var dropInput = document.getElementById('drop-input');
         if (dropInput) {
           dropInput.value = 'Pinned Destination (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
           state.drop = dropInput.value;
         }
-        updateTripDistanceAndFares();
-      });
-    }, 350);
+      }
+      updateTripDistanceAndFares();
+    }, 280);
   }
 
   function renderSetupMapLandmarks() {
@@ -5302,6 +5295,15 @@ function toServiceBool(val) {
     var overview = opts.overview || 'full';
     var query = '?overview=' + overview + '&geometries=geojson' + (opts.steps ? '&steps=true' : '');
     var coords = pLng + ',' + pLat + ';' + dLng + ',' + dLat;
+
+    if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.computeRouteInWorker === 'function') {
+      try {
+        var workerRes = await window.SupermapsPackEngine.computeRouteInWorker([Number(pLng), Number(pLat)], [Number(dLng), Number(dLat)], profile === 'bike' ? 'bike' : 'car');
+        if (workerRes && !workerRes.fallbackRequired && workerRes.routes && workerRes.routes.length > 0) {
+          return workerRes;
+        }
+      } catch (e) {}
+    }
 
     var supermapsBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
       ? (window.location.origin + '/api/supermaps')
@@ -5523,6 +5525,88 @@ function toServiceBool(val) {
     { name: 'Shah Ghouse Hotel Gachibowli', aliases: ['shah ghouse', 'shah ghouse biryani'], lat: 17.4380, lng: 78.3640, type: 'restaurant', detail: 'Gachibowli, Hyderabad' }
   ];
 
+  async function searchPlacesUnified(rawQ, limit) {
+    var q = String(rawQ || '').trim().toLowerCase();
+    var out = [];
+    var seen = new Set();
+    var maxItems = limit || 8;
+
+    function addCandidate(item) {
+      var k = String(item.name || '').toLowerCase() + '|' + Number(item.lat).toFixed(3) + '|' + Number(item.lon || item.lng).toFixed(3);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(item);
+    }
+
+    if (typeof TELANGANA_LANDMARKS !== 'undefined') {
+      TELANGANA_LANDMARKS.forEach(function(lm) {
+        if (lm.name.toLowerCase().includes(q) || (lm.aliases && lm.aliases.some(function(al) { return al.includes(q); }))) {
+          addCandidate({
+            lat: lm.lat,
+            lon: lm.lng,
+            name: lm.name,
+            detail: lm.detail,
+            display_name: lm.name + ', ' + lm.detail,
+            type: lm.type,
+            address: { state: 'Telangana' }
+          });
+        }
+      });
+    }
+
+    var userLat = state.lat || 17.9961;
+    var userLng = state.lng || 79.5509;
+    var bias = [Number(userLng), Number(userLat)];
+    if (window.SupermapsPackEngine) {
+      try {
+        if (typeof window.SupermapsPackEngine.hasTownsIndex === 'function' && !window.SupermapsPackEngine.hasTownsIndex()) {
+          await window.SupermapsPackEngine.ensureTownsIndex().catch(function() { return false; });
+        }
+        if (typeof window.SupermapsPackEngine.ensureCityForLocation === 'function') {
+          window.SupermapsPackEngine.ensureCityForLocation(bias[0], bias[1]);
+        }
+        if (typeof window.SupermapsPackEngine.searchLocalCityPlaces === 'function') {
+          var smHits = window.SupermapsPackEngine.searchLocalCityPlaces(rawQ, bias, maxItems) || [];
+          smHits.forEach(function(p) {
+            var parts = String(p.display_name || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+            addCandidate({
+              lat: Number(p.lat),
+              lon: Number(p.lon),
+              name: parts[0] || rawQ,
+              detail: parts.slice(1).join(', ') || 'India',
+              display_name: p.display_name || parts[0] || rawQ,
+              type: p.type || 'place',
+              _source: p._source || 'supermaps'
+            });
+          });
+        }
+      } catch (e) {}
+    }
+
+    if (out.length < 3) {
+      try {
+        var params = new URLSearchParams({ q: rawQ, limit: '6', lat: String(userLat), lon: String(userLng) });
+        var res = await fetch('/api/geo/search?' + params.toString());
+        var rows = (res && res.ok) ? await res.json() : [];
+        if (Array.isArray(rows)) {
+          rows.forEach(function(r) {
+            var addr = r.address || {};
+            var rName = r.name || addr.road || addr.neighbourhood || String(r.display_name || '').split(',')[0];
+            addCandidate({
+              lat: Number(r.lat),
+              lon: Number(r.lon || r.lng),
+              name: rName,
+              display_name: r.display_name || rName,
+              type: r.type || r.class || 'place',
+              address: addr
+            });
+          });
+        }
+      } catch (e) {}
+    }
+    return out.slice(0, maxItems);
+  }
+
   (function(){
     var acTimers = {};
 
@@ -5537,51 +5621,21 @@ function toServiceBool(val) {
         clearTimeout(acTimers[inputId]);
         if (q.length < 2) { dropdown.innerHTML = ''; dropdown.classList.remove('open'); return; }
 
-        // 1. Search TELANGANA_LANDMARKS static dataset first
-        var localMatches = TELANGANA_LANDMARKS.filter(function(lm){
-          if (lm.name.toLowerCase().includes(q)) return true;
-          return lm.aliases.some(function(al){ return al.includes(q); });
-        });
-
-        if (localMatches.length > 0) {
-          renderSuggestions(localMatches.slice(0, 5).map(function(lm){
-            return {
-              lat: lm.lat,
-              lon: lm.lng,
-              name: lm.name,
-              display_name: lm.name + ', ' + lm.detail,
-              type: lm.type,
-              address: { state: 'Telangana' }
-            };
-          }));
-          return;
-        }
-
-        dropdown.innerHTML = '<div class="ac-loading">Searching Telangana places...</div>';
+        dropdown.innerHTML = '<div class="ac-loading">Searching Supermaps across India...</div>';
         dropdown.classList.add('open');
 
-        // 2. Fetch Nominatim with GPS Bounding Box + Telangana Region Fallback
-        acTimers[inputId] = setTimeout(function(){
-          var userLat = state.lat || 17.9961;
-          var userLng = state.lng || 79.5509;
-          
-          // Viewbox around user's GPS (approx 30km radius)
-          var viewboxStr = (userLng - 0.3) + ',' + (userLat + 0.3) + ',' + (userLng + 0.3) + ',' + (userLat - 0.3);
-          var searchUrl = '/api/geo/search?q=' + encodeURIComponent(rawQ + ', Telangana, India') + '&viewbox=' + encodeURIComponent(viewboxStr) + '&limit=6';
-
-          fetch(searchUrl)
-          .then(function(r){ return r.ok ? r.json() : []; })
-          .then(function(results){
+        acTimers[inputId] = setTimeout(async function(){
+          try {
+            var results = await searchPlacesUnified(rawQ, 8);
             if (!results.length) {
               dropdown.innerHTML = '<div class="ac-loading">No places found. Tap map above to set exact pin 📍</div>';
               return;
             }
             renderSuggestions(results);
-          })
-          .catch(function(){
+          } catch (e) {
             dropdown.innerHTML = '<div class="ac-loading">Search failed. Tap map above to set exact pin 📍</div>';
-          });
-        }, 300);
+          }
+        }, 180);
 
         function renderSuggestions(results) {
           dropdown.innerHTML = results.map(function(place){
@@ -5648,10 +5702,10 @@ function toServiceBool(val) {
           document.getElementById('pickup-input').value = 'Current Location (GPS)';
           toast('📍 Pickup set to Current Location (GPS)');
           useCurrentLocBtn.style.opacity = '1';
-          useCurrentLocBtn.textContent = '📍 Current location';
+          useCurrentLocBtn.textContent = '📍 GPS';
         }, function(err){
           useCurrentLocBtn.style.opacity = '1';
-          useCurrentLocBtn.textContent = '📍 Current location';
+          useCurrentLocBtn.textContent = '📍 GPS';
           if (state.lat && state.lng) {
             document.getElementById('pickup-input').value = 'Current Location (GPS)';
             toast('📍 Pickup set to Current Location (GPS)');
@@ -5669,6 +5723,24 @@ function toServiceBool(val) {
       updateSetupMapMarkers();
       updateTripDistanceAndFares();
     });
+
+    // Swap Pickup <-> Drop button
+    var swapBtn = document.getElementById('btn-swap-route');
+    if (swapBtn) {
+      swapBtn.addEventListener('click', function(){
+        var pInp = document.getElementById('pickup-input');
+        var dInp = document.getElementById('drop-input');
+        if (!pInp || !dInp) return;
+        var tmpVal = pInp.value;
+        pInp.value = dInp.value;
+        dInp.value = tmpVal;
+        var tmpLat = state.lat, tmpLng = state.lng;
+        state.lat = state.destLat; state.lng = state.destLng;
+        state.destLat = tmpLat; state.destLng = tmpLng;
+        updateSetupMapMarkers();
+        updateTripDistanceAndFares();
+      });
+    }
   })();
 
   document.getElementById('login-btn').addEventListener('click', async function(){
