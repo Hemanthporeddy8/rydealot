@@ -308,6 +308,67 @@
   </div>
 </div>
 
+<!-- ALLOWED PLACES / GEOFENCE MAP ZONE PICKER MODAL (SUPERMAPS) -->
+<div id="geofence-zone-map-modal" style="display:none; position:fixed; inset:0; background:rgba(11,12,15,0.9); backdrop-filter:blur(8px); z-index:10006; align-items:center; justify-content:center; padding:16px;">
+  <div style="background:var(--card); border:1.5px solid var(--amber); border-radius:20px; width:100%; max-width:860px; max-height:92vh; overflow-y:auto; padding:20px; box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+      <div>
+        <h3 id="zone-map-modal-title" style="font-size:1.15rem; font-weight:900; margin:0; color:var(--amber);">🗺️ Allowed Places Map Picker</h3>
+        <p id="zone-map-modal-sub" style="font-size:0.78rem; color:var(--mute); margin:3px 0 0;">Click anywhere on the map or search a city, set the radius, and add allowed service areas.</p>
+      </div>
+      <button type="button" class="btn btn-mute" style="padding:6px 12px;" onclick="closeZoneMapPicker()">✕ Close</button>
+    </div>
+
+    <!-- Search & Quick City Presets -->
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+      <input type="text" id="zone-map-search-input" class="auth-input" placeholder="Search city / town (e.g. Warangal, Kazipet, Hyderabad)..." style="flex:1; min-width:220px; text-align:left; font-size:0.85rem; padding:9px 12px; margin-bottom:0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); searchZoneMapCity();}">
+      <button type="button" class="btn btn-amber" onclick="searchZoneMapCity()">🔍 Search Place</button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Warangal', 17.9689, 79.5941)">📍 Warangal</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Hanamkonda', 18.0072, 79.5584)">📍 Hanamkonda</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Kazipet', 17.9756, 79.5067)">📍 Kazipet</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Hyderabad', 17.3850, 78.4867)">📍 Hyderabad</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Karimnagar', 18.4386, 79.1288)">📍 Karimnagar</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Khammam', 17.2473, 80.1514)">📍 Khammam</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Nizamabad', 18.6725, 78.0941)">📍 Nizamabad</button>
+      <button type="button" class="btn btn-mute" style="font-size:0.72rem; padding:4px 10px;" onclick="jumpZoneMapPreset('Vijayawada', 16.5062, 80.6480)">📍 Vijayawada</button>
+    </div>
+
+    <!-- Interactive Supermaps Container -->
+    <div id="geofence-zone-map-canvas" style="width:100%; height:340px; border-radius:14px; overflow:hidden; border:1.5px solid var(--border); background:#0b0c0f; margin-bottom:12px;"></div>
+
+    <!-- Pin Controls & Add Zone -->
+    <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px; display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end; margin-bottom:12px;">
+      <div>
+        <label style="font-size:0.7rem; color:var(--mute); font-weight:700; display:block; margin-bottom:4px;">PLACE / ZONE NAME</label>
+        <input type="text" id="zone-map-name" class="auth-input" placeholder="e.g. Warangal Zone" style="text-align:left; font-size:0.84rem; padding:8px 10px; margin-bottom:0;">
+      </div>
+      <div>
+        <label style="font-size:0.7rem; color:var(--mute); font-weight:700; display:block; margin-bottom:4px;">ALLOWED RADIUS: <span id="zone-map-radius-val" style="color:var(--amber);">25 km</span></label>
+        <input type="range" id="zone-map-radius" min="5" max="300" step="1" value="25" style="width:100%;" oninput="updateZoneMapCirclePreview()">
+      </div>
+      <div>
+        <div id="zone-map-coords-label" class="mono" style="font-size:0.74rem; color:#94a3b8; padding:8px 0;">17.9689, 79.5941</div>
+      </div>
+      <div>
+        <button type="button" id="zone-map-add-btn" class="btn btn-amber" style="width:100%; padding:9px 12px;" onclick="addZoneFromMapPicker()">+ Add Allowed Place</button>
+      </div>
+    </div>
+
+    <!-- Added Allowed Zones List -->
+    <div id="zone-map-list-wrap" style="margin-bottom:14px;">
+      <div style="font-size:0.75rem; font-weight:800; color:var(--mute); margin-bottom:6px; text-transform:uppercase;">Allowed Places for This Service (<span id="zone-map-count">0</span>)</div>
+      <div id="zone-map-list" style="display:flex; flex-direction:column; gap:6px; max-height:150px; overflow-y:auto;"></div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-mute" onclick="closeZoneMapPicker()">Cancel</button>
+      <button type="button" class="btn btn-green" onclick="saveZonesFromMapPicker()">💾 Save &amp; Enforce Allowed Places</button>
+    </div>
+  </div>
+</div>
+
 <div id="admin-main-wrap">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 4px; flex-wrap:wrap; gap:10px;">
     <div style="display:flex; align-items:center; gap:10px;">
@@ -823,17 +884,21 @@
         </div>
       </div>
       <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛵 Passenger Rides Max Distance Radius</div>
-          <select id="geofence-toggle-rides" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">⚪ OFF (Test)</option>
-          </select>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+          <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛵 Passenger Rides Max Distance Radius &amp; Allowed Places</div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-amber" style="padding:5px 10px; font-size:0.75rem;" onclick="openZoneMapPicker('rides')">🗺️ Pick Places on Map</button>
+            <select id="geofence-toggle-rides" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('rides', this.value)">
+              <option value="true">🟢 ACTIVE</option>
+              <option value="false">⚪ OFF (Test)</option>
+            </select>
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
           <input type="range" id="geofence-rides-slider" min="5" max="50" step="1" value="25" style="flex:1;" oninput="document.getElementById('geofence-rides-val').textContent = this.value + ' km'">
           <span id="geofence-rides-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">25 km</span>
         </div>
+        <div id="geofence-zones-summary-rides" style="font-size:0.74rem; color:#94a3b8;">📍 Allowed Places: All hubs (use map button to pin Bike/Auto/Car cities)</div>
       </div>
     </div>
 
@@ -971,10 +1036,13 @@
             <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Launch City Operating Boundary</div>
             <div style="font-size:0.75rem; color:var(--mute);">Restrict pickup origins to city boundaries (Default: Hyderabad &amp; Cyberabad)</div>
           </div>
-          <select id="geofence-toggle-hub" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
-            <option value="false">⚪ OFF (Anywhere / Testing)</option>
-            <option value="true">🟢 ENFORCE CITY BOUNDARY</option>
-          </select>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-amber" style="padding:4px 10px; font-size:0.75rem;" onclick="openZoneMapPicker('hub')">🗺️ Pick Hub on Map</button>
+            <select id="geofence-toggle-hub" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('hub', this.value)">
+              <option value="false">⚪ OFF (Anywhere / Testing)</option>
+              <option value="true">🟢 ENFORCE CITY BOUNDARY</option>
+            </select>
+          </div>
         </div>
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; align-items:center;">
           <input type="text" id="geofence-hub-name" class="auth-input" placeholder="Hub Name" value="Hyderabad Metropolitan Area" style="font-size:0.8rem; padding:6px 10px; margin-bottom:0;">
@@ -1140,17 +1208,21 @@
         </select>
       </div>
       <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Sage Delivery Radius</div>
-          <select id="geofence-toggle-sage" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">⚪ OFF (Test)</option>
-          </select>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Sage Delivery Radius &amp; Places</div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn btn-amber" style="padding:4px 8px; font-size:0.72rem;" onclick="openZoneMapPicker('sage')">🗺️ Map</button>
+            <select id="geofence-toggle-sage" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('sage', this.value)">
+              <option value="true">🟢 ACTIVE</option>
+              <option value="false">⚪ OFF (Test)</option>
+            </select>
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
           <input type="range" id="geofence-sage-slider" min="5" max="40" step="1" value="18" style="flex:1;" oninput="document.getElementById('geofence-sage-val').textContent = this.value + ' km'">
           <span id="geofence-sage-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">18 km</span>
         </div>
+        <div id="geofence-zones-summary-sage" style="font-size:0.72rem; color:#94a3b8;">📍 Allowed Places: All hubs</div>
       </div>
       </div>
     </div>
@@ -1245,17 +1317,21 @@
         </select>
       </div>
       <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px 14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Cargo Distance Limit</div>
-          <select id="geofence-toggle-cargo" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="updateGeofenceUI()">
-            <option value="true">🟢 ACTIVE</option>
-            <option value="false">⚪ OFF (Test)</option>
-          </select>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+          <div style="font-size:0.88rem; font-weight:800; color:var(--text);">📍 Cargo Distance Limit &amp; Places</div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn btn-amber" style="padding:4px 8px; font-size:0.72rem;" onclick="openZoneMapPicker('cargo')">🗺️ Map</button>
+            <select id="geofence-toggle-cargo" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('cargo', this.value)">
+              <option value="true">🟢 ACTIVE</option>
+              <option value="false">⚪ OFF (Test)</option>
+            </select>
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
           <input type="range" id="geofence-cargo-slider" min="20" max="500" step="10" value="250" style="flex:1;" oninput="document.getElementById('geofence-cargo-val').textContent = this.value + ' km'">
           <span id="geofence-cargo-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">250 km</span>
         </div>
+        <div id="geofence-zones-summary-cargo" style="font-size:0.72rem; color:#94a3b8;">📍 Allowed Places: All hubs</div>
       </div>
     </div>
 
@@ -2347,17 +2423,26 @@
         headers: headers,
         body: opts.body ? JSON.stringify(opts.body) : undefined
       });
-      if (res.status === 404) return null;
+      if (res.status === 404 && (!opts.method || opts.method === 'GET')) return null;
       var text = await res.text();
-      if (!text) return null;
-      try {
-        var data = JSON.parse(text);
-        if (Array.isArray(data)) return data.map(unpackD1Row);
-        if (data && typeof data === 'object') return unpackD1Row(data);
-        return data;
-      } catch (e) { return text; }
+      var data = null;
+      if (text) {
+        try { data = JSON.parse(text); } catch (e) { data = text; }
+      }
+      if (!res.ok || (data && typeof data === 'object' && !Array.isArray(data) && data.error)) {
+        var errMsg = (data && data.error) ? data.error : ('HTTP ' + res.status);
+        if (opts.method && opts.method !== 'GET') {
+          throw new Error(errMsg);
+        }
+        console.warn('[Admin D1 Query Warning]:', errMsg);
+        return null;
+      }
+      if (Array.isArray(data)) return data.map(unpackD1Row);
+      if (data && typeof data === 'object') return unpackD1Row(data);
+      return data;
     } catch(err) {
       console.error('[Admin Cloudflare D1 Error]:', err);
+      if (opts.method && opts.method !== 'GET') throw err;
       return null;
     }
   }
@@ -3064,10 +3149,13 @@
               if (extra && typeof extra === 'object') r = Object.assign({}, r, extra);
             } catch (e) {}
           }
-          if (typeof r.bike_enabled === 'boolean') def.bike = r.bike_enabled;
-          if (typeof r.auto_enabled === 'boolean') def.auto = r.auto_enabled;
-          if (typeof r.car_enabled === 'boolean') def.car = r.car_enabled;
           if (typeof r.rides_enabled === 'boolean') def.rides = r.rides_enabled;
+          if (typeof r.bike_enabled === 'boolean') def.bike = r.bike_enabled;
+          else if (typeof r.rides_enabled === 'boolean') def.bike = r.rides_enabled;
+          if (typeof r.auto_enabled === 'boolean') def.auto = r.auto_enabled;
+          else if (typeof r.rides_enabled === 'boolean') def.auto = r.rides_enabled;
+          if (typeof r.car_enabled === 'boolean') def.car = r.car_enabled;
+          else if (typeof r.rides_enabled === 'boolean') def.car = r.rides_enabled;
           if (typeof r.parcels_enabled === 'boolean') def.parcels = r.parcels_enabled;
           if (typeof r.trucks_enabled === 'boolean') def.trucks = r.trucks_enabled;
           if (typeof r.goodz_enabled === 'boolean') def.goodz = r.goodz_enabled;
@@ -3662,6 +3750,39 @@
     savePlatformServices();
   }
 
+  /** Single shared writer for platform_services row id='default' using D1's json_data schema. */
+  async function persistPlatformServicesToD1(cfg) {
+    var nowIso = new Date().toISOString();
+    var jsonPayload = {
+      id: 'default',
+      bike_enabled: cfg.bike !== false,
+      auto_enabled: cfg.auto !== false,
+      car_enabled: cfg.car !== false,
+      rides_enabled: cfg.rides !== false,
+      parcels_enabled: cfg.parcels !== false,
+      trucks_enabled: cfg.trucks !== false,
+      goodz_enabled: cfg.goodz !== false,
+      escort_enabled: !!cfg.escort,
+      escort_plan1_enabled: !!cfg.escort_plan1,
+      escort_plan2_enabled: !!cfg.escort_plan2,
+      amorelot_enabled: !!cfg.amorelot,
+      rentals_enabled: !!cfg.rentals,
+      bonuses_enabled: !!cfg.bonuses,
+      commission_enabled: !!cfg.commission,
+      carpool_enabled: cfg.carpool !== false,
+      sage_repeat_enabled: cfg.sage_repeat !== false,
+      updated_at: nowIso
+    };
+    await sb('platform_services', {
+      method: 'POST',
+      body: {
+        id: 'default',
+        json_data: JSON.stringify(jsonPayload),
+        updated_at: nowIso
+      }
+    });
+  }
+
   async function savePlatformServices() {
     var bikeVal = document.getElementById('svc-toggle-bike') ? document.getElementById('svc-toggle-bike').value === 'true' : true;
     var autoVal = document.getElementById('svc-toggle-auto') ? document.getElementById('svc-toggle-auto').value === 'true' : true;
@@ -3707,61 +3828,48 @@
     updateServiceBadge();
 
     try {
-      await sb('platform_services?id=eq.default', {
-        method: 'PATCH',
-        body: {
-          bike_enabled: cfg.bike,
-          auto_enabled: cfg.auto,
-          car_enabled: cfg.car,
-          rides_enabled: cfg.rides,
-          parcels_enabled: cfg.parcels,
-          trucks_enabled: cfg.trucks,
-          goodz_enabled: cfg.goodz,
-          escort_enabled: cfg.escort,
-          escort_plan1_enabled: cfg.escort_plan1,
-          escort_plan2_enabled: cfg.escort_plan2,
-          amorelot_enabled: cfg.amorelot,
-          rentals_enabled: cfg.rentals,
-          bonuses_enabled: cfg.bonuses,
-          commission_enabled: cfg.commission,
-          carpool_enabled: cfg.carpool,
-          sage_repeat_enabled: cfg.sage_repeat,
-          updated_at: new Date().toISOString()
-        }
-      });
+      await persistPlatformServicesToD1(cfg);
       toast('✅ Service & Business Mode switches saved & synced live!');
     } catch(e) {
-      try {
-        await sb('platform_services', {
-          method: 'POST',
-          body: {
-            id: 'default',
-            bike_enabled: cfg.bike,
-            auto_enabled: cfg.auto,
-            car_enabled: cfg.car,
-            rides_enabled: cfg.rides,
-            parcels_enabled: cfg.parcels,
-            trucks_enabled: cfg.trucks,
-            goodz_enabled: cfg.goodz,
-            escort_enabled: cfg.escort,
-            escort_plan1_enabled: cfg.escort_plan1,
-            escort_plan2_enabled: cfg.escort_plan2,
-            amorelot_enabled: cfg.amorelot,
-            rentals_enabled: cfg.rentals,
-            bonuses_enabled: cfg.bonuses,
-            commission_enabled: cfg.commission,
-            carpool_enabled: cfg.carpool,
-            sage_repeat_enabled: cfg.sage_repeat
-          }
-        });
-        toast('✅ Granular switches initialized in cloud!');
-      } catch(err) {
-        toast('✅ Service switches saved locally in browser!');
-      }
+      console.warn('Service switch D1 sync failed:', e);
+      toast('⚠️ Saved locally, but cloud sync failed: ' + (e.message || 'Network error'));
     }
   }
 
-  // ===== GEOFENCING & SERVICE RADIUS ENGINE (ADMIN) =====
+  // ===== GEOFENCING & ALLOWED PLACES MAP PICKER ENGINE (ADMIN) =====
+  var _serviceAllowedZones = { rides: [], sage: [], cargo: [] };
+  var _zoneMapInstance = null;
+  var _zoneMapMarker = null;
+  var _zoneMapCircleLayer = null;
+  var _zoneMapSavedOverlays = [];
+  var _zoneMapActiveTarget = 'rides';
+  var _zoneMapDraftZones = [];
+  var _zoneMapCurrentLat = 17.9689;
+  var _zoneMapCurrentLng = 79.5941;
+
+  function onServiceGeofenceToggleChange(serviceType, val) {
+    if (val === 'true') {
+      var masterEl = document.getElementById('geofence-master-toggle');
+      if (masterEl) masterEl.value = 'true';
+    }
+    updateGeofenceUI();
+  }
+
+  function renderServiceZonesSummary(serviceType) {
+    var el = document.getElementById('geofence-zones-summary-' + serviceType);
+    if (!el) return;
+    var list = _serviceAllowedZones[serviceType] || [];
+    if (!list.length) {
+      el.innerHTML = '📍 Allowed Places: <strong>All areas</strong> (click <strong>🗺️ Pick Places on Map</strong> to restrict cities)';
+      el.style.color = '#94a3b8';
+    } else {
+      el.innerHTML = '📍 Allowed Places (' + list.length + '): <strong style="color:#4ade80;">' +
+        list.map(function(z) { return escapeHtml(z.name || 'Zone') + ' (' + (z.radiusKm || 25) + ' km)'; }).join(' • ') +
+        '</strong>';
+      el.style.color = '#e2e8f0';
+    }
+  }
+
   function updateGeofenceUI() {
     var masterEl = document.getElementById('geofence-master-toggle');
     if (!masterEl) return;
@@ -3776,6 +3884,7 @@
         badge.style.background = '#64748b';
       }
     }
+    ['rides', 'sage', 'cargo'].forEach(renderServiceZonesSummary);
   }
 
   async function loadGeofenceSettings() {
@@ -3801,6 +3910,10 @@
     } catch(e) {
       console.warn('[Admin Geofence] Cloud fetch note (using local cache):', e);
     }
+
+    _serviceAllowedZones.rides = (cfg.rides && Array.isArray(cfg.rides.zones)) ? cfg.rides.zones.slice() : [];
+    _serviceAllowedZones.sage = (cfg.sage && Array.isArray(cfg.sage.zones)) ? cfg.sage.zones.slice() : [];
+    _serviceAllowedZones.cargo = (cfg.cargo && Array.isArray(cfg.cargo.zones)) ? cfg.cargo.zones.slice() : [];
 
     if (document.getElementById('geofence-master-toggle')) {
       document.getElementById('geofence-master-toggle').value = cfg.masterEnabled ? 'true' : 'false';
@@ -3834,6 +3947,250 @@
     updateGeofenceUI();
   }
 
+  function buildGeoCircleRing(lat, lng, radiusKm, pointsCount) {
+    var pts = [];
+    var count = pointsCount || 60;
+    var earthR = 6371;
+    var latRad = lat * Math.PI / 180;
+    var lngRad = lng * Math.PI / 180;
+    var dRad = (Number(radiusKm) || 15) / earthR;
+    for (var i = 0; i <= count; i++) {
+      var brng = (i / count) * 2 * Math.PI;
+      var pLat = Math.asin(Math.sin(latRad) * Math.cos(dRad) + Math.cos(latRad) * Math.sin(dRad) * Math.cos(brng));
+      var pLng = lngRad + Math.atan2(Math.sin(brng) * Math.sin(dRad) * Math.cos(latRad), Math.cos(dRad) - Math.sin(latRad) * Math.sin(pLat));
+      pts.push([pLat * 180 / Math.PI, pLng * 180 / Math.PI]);
+    }
+    return pts;
+  }
+
+  function drawZonePreviewOnMap(lat, lng, radiusKm) {
+    _zoneMapCurrentLat = Number(lat);
+    _zoneMapCurrentLng = Number(lng);
+    var lbl = document.getElementById('zone-map-coords-label');
+    if (lbl) lbl.textContent = _zoneMapCurrentLat.toFixed(4) + ', ' + _zoneMapCurrentLng.toFixed(4);
+    if (!_zoneMapInstance || typeof L === 'undefined') return;
+
+    if (!_zoneMapMarker) {
+      _zoneMapMarker = L.marker([_zoneMapCurrentLat, _zoneMapCurrentLng], { draggable: true }).addTo(_zoneMapInstance);
+      _zoneMapMarker.on('dragend', function() {
+        var ll = _zoneMapMarker.getLatLng();
+        if (ll) {
+          drawZonePreviewOnMap(ll.lat, ll.lng, parseFloat(document.getElementById('zone-map-radius').value) || 25);
+        }
+      });
+    } else {
+      _zoneMapMarker.setLatLng([_zoneMapCurrentLat, _zoneMapCurrentLng]);
+    }
+
+    var ringCoords = buildGeoCircleRing(_zoneMapCurrentLat, _zoneMapCurrentLng, radiusKm, 64);
+    if (_zoneMapCircleLayer) {
+      _zoneMapCircleLayer.setLatLngs(ringCoords);
+    } else {
+      _zoneMapCircleLayer = L.polyline(ringCoords, { color: '#FFB020', weight: 3, opacity: 0.95 }).addTo(_zoneMapInstance);
+    }
+  }
+
+  function renderSavedZonesOverlaysOnMap() {
+    if (!_zoneMapInstance || typeof L === 'undefined') return;
+    _zoneMapSavedOverlays.forEach(function(layer) {
+      try { _zoneMapInstance.removeLayer(layer); } catch (e) {}
+    });
+    _zoneMapSavedOverlays = [];
+    if (_zoneMapActiveTarget === 'hub') return;
+
+    _zoneMapDraftZones.forEach(function(z) {
+      var ring = L.polyline(buildGeoCircleRing(z.lat, z.lng, z.radiusKm || 25, 48), { color: '#10b981', weight: 2.5, opacity: 0.9 }).addTo(_zoneMapInstance);
+      _zoneMapSavedOverlays.push(ring);
+    });
+  }
+
+  function renderZoneMapList() {
+    var listEl = document.getElementById('zone-map-list');
+    var countEl = document.getElementById('zone-map-count');
+    var wrapEl = document.getElementById('zone-map-list-wrap');
+    if (!listEl) return;
+
+    if (_zoneMapActiveTarget === 'hub') {
+      if (wrapEl) wrapEl.style.display = 'none';
+      return;
+    }
+    if (wrapEl) wrapEl.style.display = 'block';
+    if (countEl) countEl.textContent = _zoneMapDraftZones.length;
+
+    if (!_zoneMapDraftZones.length) {
+      listEl.innerHTML = '<div style="font-size:0.78rem; color:var(--mute); padding:8px; background:var(--bg); border-radius:8px;">No places pinned yet. Click anywhere on the map above and tap <strong>+ Add Allowed Place</strong>.</div>';
+      renderSavedZonesOverlaysOnMap();
+      return;
+    }
+
+    listEl.innerHTML = _zoneMapDraftZones.map(function(z, idx) {
+      return '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px 12px;">' +
+        '<div><strong style="color:#fff; font-size:0.84rem;">📍 ' + escapeHtml(z.name || 'Zone') + '</strong>' +
+        '<span class="badge badge-green" style="margin-left:8px;">' + (z.radiusKm || 25) + ' km</span>' +
+        '<span class="mono" style="font-size:0.72rem; color:var(--mute); margin-left:8px;">' + Number(z.lat).toFixed(4) + ', ' + Number(z.lng).toFixed(4) + '</span></div>' +
+        '<div style="display:flex; gap:6px;">' +
+          '<button type="button" class="btn btn-mute" style="padding:4px 8px; font-size:0.72rem;" onclick="focusDraftZoneOnMap(' + idx + ')">👁️ Focus</button>' +
+          '<button type="button" class="btn btn-red" style="padding:4px 8px; font-size:0.72rem;" onclick="removeDraftZoneFromMap(' + idx + ')">✕ Remove</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    renderSavedZonesOverlaysOnMap();
+  }
+
+  function updateZoneMapCirclePreview() {
+    var rad = parseFloat(document.getElementById('zone-map-radius').value) || 25;
+    var valEl = document.getElementById('zone-map-radius-val');
+    if (valEl) valEl.textContent = rad + ' km';
+    drawZonePreviewOnMap(_zoneMapCurrentLat, _zoneMapCurrentLng, rad);
+  }
+
+  window.focusDraftZoneOnMap = function(idx) {
+    var z = _zoneMapDraftZones[idx];
+    if (!z) return;
+    document.getElementById('zone-map-name').value = z.name || '';
+    document.getElementById('zone-map-radius').value = z.radiusKm || 25;
+    document.getElementById('zone-map-radius-val').textContent = (z.radiusKm || 25) + ' km';
+    drawZonePreviewOnMap(z.lat, z.lng, z.radiusKm || 25);
+    if (_zoneMapInstance) _zoneMapInstance.flyTo([z.lat, z.lng], 11);
+  };
+
+  window.removeDraftZoneFromMap = function(idx) {
+    _zoneMapDraftZones.splice(idx, 1);
+    renderZoneMapList();
+  };
+
+  window.jumpZoneMapPreset = function(name, lat, lng) {
+    document.getElementById('zone-map-name').value = name;
+    var rad = parseFloat(document.getElementById('zone-map-radius').value) || 25;
+    drawZonePreviewOnMap(lat, lng, rad);
+    if (_zoneMapInstance) _zoneMapInstance.flyTo([lat, lng], 11);
+  };
+
+  window.searchZoneMapCity = async function() {
+    var q = (document.getElementById('zone-map-search-input').value || '').trim();
+    if (!q) return;
+    try {
+      if (window.SupermapsPackEngine && typeof window.SupermapsPackEngine.searchLocalCityPlaces === 'function') {
+        await window.SupermapsPackEngine.ensureTownsIndex();
+        var localHits = window.SupermapsPackEngine.searchLocalCityPlaces(q, [_zoneMapCurrentLng, _zoneMapCurrentLat], 3);
+        if (localHits && localHits[0]) {
+          var h = localHits[0];
+          jumpZoneMapPreset(h.display_name.split(',')[0].trim(), Number(h.lat), Number(h.lon));
+          return;
+        }
+      }
+      var res = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=1&q=' + encodeURIComponent(q));
+      var hits = res.ok ? await res.json() : [];
+      if (hits && hits[0]) {
+        jumpZoneMapPreset(q, parseFloat(hits[0].lat), parseFloat(hits[0].lon));
+      } else {
+        toast('⚠️ Place not found. Click directly on the map or choose a quick city.');
+      }
+    } catch (e) {
+      toast('⚠️ Search failed — click directly on the map instead.');
+    }
+  };
+
+  window.addZoneFromMapPicker = function() {
+    var nameVal = (document.getElementById('zone-map-name').value || '').trim() || ('Zone ' + (_zoneMapDraftZones.length + 1));
+    var rad = parseFloat(document.getElementById('zone-map-radius').value) || 25;
+    if (_zoneMapActiveTarget === 'hub') {
+      document.getElementById('geofence-hub-name').value = nameVal;
+      document.getElementById('geofence-hub-lat').value = _zoneMapCurrentLat.toFixed(4);
+      document.getElementById('geofence-hub-lng').value = _zoneMapCurrentLng.toFixed(4);
+      document.getElementById('geofence-hub-radius').value = rad;
+      document.getElementById('geofence-toggle-hub').value = 'true';
+      document.getElementById('geofence-master-toggle').value = 'true';
+      saveGeofenceSettings();
+      closeZoneMapPicker();
+      return;
+    }
+
+    _zoneMapDraftZones.push({
+      name: nameVal,
+      lat: Number(_zoneMapCurrentLat.toFixed(5)),
+      lng: Number(_zoneMapCurrentLng.toFixed(5)),
+      radiusKm: rad
+    });
+    renderZoneMapList();
+    toast('📍 Added "' + nameVal + '" (' + rad + ' km)');
+  };
+
+  window.openZoneMapPicker = function(target) {
+    _zoneMapActiveTarget = target || 'rides';
+    var modal = document.getElementById('geofence-zone-map-modal');
+    if (!modal) return;
+
+    var labels = {
+      rides: '🛵 Bike Taxi, Auto & Car Allowed Places Map',
+      sage: '📦 Sage Parcels Allowed Places Map',
+      cargo: '🚚 AlongWith Cargo Allowed Places Map',
+      hub: '📍 Launch City Operating Hub Map'
+    };
+    document.getElementById('zone-map-modal-title').textContent = labels[_zoneMapActiveTarget] || labels.rides;
+    var addBtn = document.getElementById('zone-map-add-btn');
+    if (addBtn) addBtn.textContent = _zoneMapActiveTarget === 'hub' ? '📍 Apply City Hub Center' : '+ Add Allowed Place';
+
+    if (_zoneMapActiveTarget === 'hub') {
+      _zoneMapCurrentLat = parseFloat(document.getElementById('geofence-hub-lat').value) || 17.3850;
+      _zoneMapCurrentLng = parseFloat(document.getElementById('geofence-hub-lng').value) || 78.4867;
+      var hubRad = parseFloat(document.getElementById('geofence-hub-radius').value) || 40;
+      document.getElementById('zone-map-name').value = document.getElementById('geofence-hub-name').value || 'Hyderabad Metropolitan Area';
+      document.getElementById('zone-map-radius').value = hubRad;
+      document.getElementById('zone-map-radius-val').textContent = hubRad + ' km';
+      _zoneMapDraftZones = [];
+    } else {
+      _zoneMapDraftZones = (_serviceAllowedZones[_zoneMapActiveTarget] || []).slice();
+      var sliderEl = document.getElementById('geofence-' + _zoneMapActiveTarget + '-slider');
+      var defRad = (_zoneMapDraftZones[0] && _zoneMapDraftZones[0].radiusKm) || (sliderEl ? parseFloat(sliderEl.value) : 25) || 25;
+      _zoneMapCurrentLat = (_zoneMapDraftZones[0] && _zoneMapDraftZones[0].lat) || parseFloat(document.getElementById('geofence-hub-lat').value) || 17.9689;
+      _zoneMapCurrentLng = (_zoneMapDraftZones[0] && _zoneMapDraftZones[0].lng) || parseFloat(document.getElementById('geofence-hub-lng').value) || 79.5941;
+      document.getElementById('zone-map-name').value = '';
+      document.getElementById('zone-map-radius').value = defRad;
+      document.getElementById('zone-map-radius-val').textContent = defRad + ' km';
+    }
+
+    modal.style.display = 'flex';
+    setTimeout(function() {
+      if (!_zoneMapInstance && typeof L !== 'undefined') {
+        _zoneMapInstance = L.map('geofence-zone-map-canvas').setView([_zoneMapCurrentLat, _zoneMapCurrentLng], 10);
+        _zoneMapInstance.on('click', function(ev) {
+          if (ev && ev.latlng) {
+            var rad = parseFloat(document.getElementById('zone-map-radius').value) || 25;
+            drawZonePreviewOnMap(ev.latlng.lat, ev.latlng.lng, rad);
+          }
+        });
+      }
+      if (_zoneMapInstance) {
+        _zoneMapInstance.invalidateSize();
+        _zoneMapInstance.setView([_zoneMapCurrentLat, _zoneMapCurrentLng], 10);
+      }
+      drawZonePreviewOnMap(_zoneMapCurrentLat, _zoneMapCurrentLng, parseFloat(document.getElementById('zone-map-radius').value) || 25);
+      renderZoneMapList();
+    }, 80);
+  };
+
+  window.closeZoneMapPicker = function() {
+    var modal = document.getElementById('geofence-zone-map-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.saveZonesFromMapPicker = async function() {
+    if (_zoneMapActiveTarget === 'hub') {
+      addZoneFromMapPicker();
+      return;
+    }
+    _serviceAllowedZones[_zoneMapActiveTarget] = _zoneMapDraftZones.slice();
+    if (_zoneMapDraftZones.length > 0) {
+      var svcSel = document.getElementById('geofence-toggle-' + _zoneMapActiveTarget);
+      if (svcSel) svcSel.value = 'true';
+      var masterEl = document.getElementById('geofence-master-toggle');
+      if (masterEl) masterEl.value = 'true';
+    }
+    await saveGeofenceSettings();
+    closeZoneMapPicker();
+  };
+
   async function saveGeofenceSettings() {
     if (typeof RydealotGeofence === 'undefined') {
       toast('❌ Geofence engine not loaded.');
@@ -3846,26 +4203,35 @@
       .map(function(s){ return s.trim(); })
       .filter(function(s){ return s.length > 0; });
 
+    var hubOn = document.getElementById('geofence-toggle-hub').value === 'true';
+    var sageOn = document.getElementById('geofence-toggle-sage').value === 'true';
+    var ridesOn = document.getElementById('geofence-toggle-rides').value === 'true';
+    var cargoOn = document.getElementById('geofence-toggle-cargo').value === 'true';
+    var masterOn = document.getElementById('geofence-master-toggle').value === 'true';
+
     var cfg = {
-      masterEnabled: document.getElementById('geofence-master-toggle').value === 'true',
+      masterEnabled: masterOn,
       hub: {
-        enabled: document.getElementById('geofence-toggle-hub').value === 'true',
+        enabled: hubOn,
         name: document.getElementById('geofence-hub-name').value.trim() || 'Hyderabad Metropolitan Area',
         lat: parseFloat(document.getElementById('geofence-hub-lat').value) || 17.3850,
         lng: parseFloat(document.getElementById('geofence-hub-lng').value) || 78.4867,
         radiusKm: parseFloat(document.getElementById('geofence-hub-radius').value) || 40
       },
       sage: {
-        enabled: document.getElementById('geofence-toggle-sage').value === 'true',
-        maxDistanceKm: parseFloat(document.getElementById('geofence-sage-slider').value) || 18
+        enabled: sageOn,
+        maxDistanceKm: parseFloat(document.getElementById('geofence-sage-slider').value) || 18,
+        zones: (_serviceAllowedZones.sage || []).slice()
       },
       rides: {
-        enabled: document.getElementById('geofence-toggle-rides').value === 'true',
-        maxDistanceKm: parseFloat(document.getElementById('geofence-rides-slider').value) || 25
+        enabled: ridesOn,
+        maxDistanceKm: parseFloat(document.getElementById('geofence-rides-slider').value) || 25,
+        zones: (_serviceAllowedZones.rides || []).slice()
       },
       cargo: {
-        enabled: document.getElementById('geofence-toggle-cargo').value === 'true',
-        maxDistanceKm: parseFloat(document.getElementById('geofence-cargo-slider').value) || 250
+        enabled: cargoOn,
+        maxDistanceKm: parseFloat(document.getElementById('geofence-cargo-slider').value) || 250,
+        zones: (_serviceAllowedZones.cargo || []).slice()
       },
       whitelistPhones: wPhones
     };
@@ -3874,20 +4240,21 @@
     RydealotGeofence.saveConfig(cfg);
     updateGeofenceUI();
 
-    // Sync to Cloudflare D1 + Supabase
+    // Sync to Cloudflare D1 via POST (INSERT OR REPLACE on id='geofence')
     try {
-      var payload = {
-        id: 'geofence',
-        json_data: JSON.stringify(cfg),
-        updated_at: new Date().toISOString()
-      };
-      await sb('platform_services?id=eq.geofence', {
-        method: 'PATCH',
-        body: payload
+      var nowIso = new Date().toISOString();
+      await sb('platform_services', {
+        method: 'POST',
+        body: {
+          id: 'geofence',
+          json_data: JSON.stringify(cfg),
+          updated_at: nowIso
+        }
       });
-      toast('🗺️ Geofence & Whitelist saved & synced to Cloudflare & Supabase!');
+      toast('🗺️ Geofence & Allowed Places synced live to Cloudflare D1!');
     } catch(err) {
-      toast('🗺️ Geofence saved locally in browser!');
+      console.warn('Geofence cloud sync failed:', err);
+      toast('⚠️ Geofence saved locally, but cloud sync failed: ' + (err.message || 'Network error'));
     }
   }
 
@@ -6757,17 +7124,7 @@
     updateEscortMasterBadge(cfg.escort_plan1, cfg.escort_plan2);
     updateServiceBadge();
 
-    try {
-      sb('platform_services?id=eq.default', {
-        method: 'PATCH',
-        body: {
-          escort_enabled: isEnabled,
-          escort_plan1_enabled: isEnabled,
-          escort_plan2_enabled: isEnabled,
-          updated_at: new Date().toISOString()
-        }
-      }).catch(function(){});
-    } catch(e){}
+    persistPlatformServicesToD1(cfg).catch(function(){});
 
     toast(isEnabled ? '🟢 Night Escort master switch turned ON!' : '🔴 Night Escort master switch turned OFF!');
   }
@@ -6793,17 +7150,7 @@
     updateEscortMasterBadge(cfg.escort_plan1, cfg.escort_plan2);
     updateServiceBadge();
 
-    try {
-      sb('platform_services?id=eq.default', {
-        method: 'PATCH',
-        body: {
-          escort_enabled: cfg.escort_plan1 || cfg.escort_plan2,
-          escort_plan1_enabled: cfg.escort_plan1,
-          escort_plan2_enabled: cfg.escort_plan2,
-          updated_at: new Date().toISOString()
-        }
-      }).catch(function(){});
-    } catch(e){}
+    persistPlatformServicesToD1(cfg).catch(function(){});
 
     toast('🛡️ Escort ' + (plan === 'plan1' ? 'Plan 1' : 'Plan 2') + ' updated to ' + (isEnabled ? 'ACTIVE' : 'PAUSED'));
   }

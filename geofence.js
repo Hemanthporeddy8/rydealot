@@ -23,15 +23,18 @@
     },
     sage: {
       enabled: false,
-      maxDistanceKm: 18
+      maxDistanceKm: 18,
+      zones: []
     },
     rides: {
       enabled: false,
-      maxDistanceKm: 25
+      maxDistanceKm: 25,
+      zones: []
     },
     cargo: {
       enabled: false,
-      maxDistanceKm: 250
+      maxDistanceKm: 250,
+      zones: []
     },
     whitelistPhones: ['9876543210'] // Founder & Testing Whitelist (bypasses geofence always)
   };
@@ -233,8 +236,29 @@
     }
     distKm = distKm || 0;
 
-    // 3. Operational City Hub Check
-    if (cfg.hub && cfg.hub.enabled && pickupCoords && pickupCoords.lat && pickupCoords.lng) {
+    // 3. Per-Service Allowed Places / Zones Check (Map-picked cities & circles)
+    var serviceName = (serviceType === 'sage') ? 'Sage Parcels' : (serviceType === 'rides') ? 'Bike Taxi & Rides' : 'Along With Cargo';
+    var svcZones = Array.isArray(svcConfig.zones) ? svcConfig.zones : [];
+    if (svcZones.length > 0 && pickupCoords && pickupCoords.lat && pickupCoords.lng) {
+      var inAllowedZone = svcZones.some(function(z) {
+        if (!z || z.lat == null || z.lng == null) return false;
+        var rKm = Number(z.radiusKm) || svcConfig.maxDistanceKm || 25;
+        return haversineKm(Number(z.lat), Number(z.lng), pickupCoords.lat, pickupCoords.lng) <= rKm;
+      });
+      if (!inAllowedZone) {
+        var zoneNames = svcZones.map(function(z) { return (z.name || 'Zone') + ' (' + (z.radiusKm || 25) + ' km)'; });
+        return {
+          allowed: false,
+          reason: 'OUTSIDE_SERVICE_ZONE',
+          serviceType: serviceType,
+          serviceName: serviceName,
+          allowedZones: zoneNames,
+          distanceKm: distKm,
+          message: serviceName + ' is currently allowed only in: ' + zoneNames.join(', ') + '. Expanding to your area soon!'
+        };
+      }
+    } else if (cfg.hub && cfg.hub.enabled && pickupCoords && pickupCoords.lat && pickupCoords.lng) {
+      // Fallback Operational City Hub Check
       var distToHub = haversineKm(cfg.hub.lat, cfg.hub.lng, pickupCoords.lat, pickupCoords.lng);
       if (distToHub > cfg.hub.radiusKm) {
         return {

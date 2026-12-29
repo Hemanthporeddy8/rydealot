@@ -6785,6 +6785,9 @@ function toServiceBool(val) {
 
   // ===== PLATFORM SERVICES MASTER CONFIG =====
   var PLATFORM_SERVICES = {
+    bike: true,
+    auto: true,
+    car: true,
     rides: true,
     parcels: true,
     trucks: true,
@@ -6798,6 +6801,9 @@ function toServiceBool(val) {
       var saved = localStorage.getItem('rydealot_services_config');
       if (saved) {
         var parsed = JSON.parse(saved);
+        if (typeof parsed.bike === 'boolean') PLATFORM_SERVICES.bike = parsed.bike;
+        if (typeof parsed.auto === 'boolean') PLATFORM_SERVICES.auto = parsed.auto;
+        if (typeof parsed.car === 'boolean') PLATFORM_SERVICES.car = parsed.car;
         if (typeof parsed.rides === 'boolean') PLATFORM_SERVICES.rides = parsed.rides;
         if (typeof parsed.parcels === 'boolean') PLATFORM_SERVICES.parcels = parsed.parcels;
         if (typeof parsed.trucks === 'boolean') PLATFORM_SERVICES.trucks = parsed.trucks;
@@ -6814,13 +6820,22 @@ function toServiceBool(val) {
       var rows = await sbFetch('platform_services?id=eq.default');
       if (rows && rows.length > 0) {
         var r = parsePlatformServiceRow(rows[0]);
+        var bikeVal = toServiceBool(r.bike_enabled);
+        var autoVal = toServiceBool(r.auto_enabled);
+        var carVal = toServiceBool(r.car_enabled);
         var ridesVal = toServiceBool(r.rides_enabled);
         var parcelsVal = toServiceBool(r.parcels_enabled);
         var trucksVal = toServiceBool(r.trucks_enabled);
         var rentalsVal = toServiceBool(r.rentals_enabled);
         var goodzVal = toServiceBool(r.goodz_enabled);
         var carpoolVal = toServiceBool(r.carpool_enabled);
+        if (typeof bikeVal === 'boolean') PLATFORM_SERVICES.bike = bikeVal;
+        if (typeof autoVal === 'boolean') PLATFORM_SERVICES.auto = autoVal;
+        if (typeof carVal === 'boolean') PLATFORM_SERVICES.car = carVal;
         if (typeof ridesVal === 'boolean') PLATFORM_SERVICES.rides = ridesVal;
+        else if (typeof bikeVal === 'boolean' || typeof autoVal === 'boolean' || typeof carVal === 'boolean') {
+          PLATFORM_SERVICES.rides = !!(PLATFORM_SERVICES.bike || PLATFORM_SERVICES.auto || PLATFORM_SERVICES.car);
+        }
         if (typeof parcelsVal === 'boolean') PLATFORM_SERVICES.parcels = parcelsVal;
         if (typeof trucksVal === 'boolean') PLATFORM_SERVICES.trucks = trucksVal;
         if (typeof rentalsVal === 'boolean') PLATFORM_SERVICES.rentals = rentalsVal;
@@ -7006,6 +7021,14 @@ function toServiceBool(val) {
       if (switcherBar) {
         renderServiceSwitcherButtons(switcherBar, true, isCarpoolEnabled, isRentalsEnabled);
       }
+
+      // Per-vehicle card visibility (Bike / Auto / Car)
+      document.querySelectorAll('.simple-ride-card[data-type]').forEach(function(card) {
+        var dt = card.getAttribute('data-type');
+        if (dt === 'bike') card.style.display = (PLATFORM_SERVICES.bike === false) ? 'none' : 'flex';
+        else if (dt === 'auto' || dt === 'auto_share') card.style.display = (PLATFORM_SERVICES.auto === false) ? 'none' : 'flex';
+        else if (dt === 'car') card.style.display = (PLATFORM_SERVICES.car === false) ? 'none' : 'flex';
+      });
     }
 
     // Driver App (driver.html) gatekeeping
