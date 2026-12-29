@@ -865,7 +865,7 @@
         <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
           <div>
             <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛺 Auto Rickshaw</div>
-            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;">3-Wheeler budget rides</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;" id="svc-auto-desc">3-Wheeler budget rides</div>
           </div>
           <select id="svc-toggle-auto" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
             <option value="true">🟢 ACTIVE</option>
@@ -875,7 +875,7 @@
         <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; justify-content:space-between; align-items:center;">
           <div>
             <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🚗 Car / Cab Taxi</div>
-            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;">AC hatchbacks &amp; sedans</div>
+            <div style="font-size:0.74rem; color:var(--mute); margin-top:2px;" id="svc-car-desc">AC hatchbacks &amp; sedans</div>
           </div>
           <select id="svc-toggle-car" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="updateServiceBadge()">
             <option value="true">🟢 ACTIVE</option>
@@ -2642,7 +2642,7 @@
       if(name === 'map') loadGodViewMap();
       if(name === 'ratings') loadRatingsAndFeedback();
       if(name === 'verification') loadVerificationData();
-      if(name === 'bookings') { loadBookings(); loadFareSettings(); }
+      if(name === 'bookings') { loadBookings(); loadFareSettings(); loadPlatformServices(); loadGeofenceSettings(); }
       if(name === 'stats') loadStats();
       if(name === 'fares') loadFareSettings();
       if(name === 'sage') { loadSageParcels(); loadPlatformServices(); loadGeofenceSettings(); }
@@ -3178,11 +3178,21 @@
 
     var badge = document.getElementById('admin-services-status-badge');
     var bikeDesc = document.getElementById('svc-bike-desc');
+    var autoDesc = document.getElementById('svc-auto-desc');
+    var carDesc = document.getElementById('svc-car-desc');
     var goodzDesc = document.getElementById('svc-goodz-desc');
 
     if (bikeDesc) {
       bikeDesc.textContent = bike ? 'Rapid single-rider trips' : '⚠️ PAUSED';
       bikeDesc.style.color = bike ? 'var(--mute)' : '#ef4444';
+    }
+    if (autoDesc) {
+      autoDesc.textContent = auto ? '3-Wheeler budget rides' : '⚠️ PAUSED';
+      autoDesc.style.color = auto ? 'var(--mute)' : '#ef4444';
+    }
+    if (carDesc) {
+      carDesc.textContent = car ? 'AC hatchbacks & sedans' : '⚠️ PAUSED';
+      carDesc.style.color = car ? 'var(--mute)' : '#ef4444';
     }
     if (goodzDesc) {
       goodzDesc.textContent = goodz ? 'Inter-district parcel relay pilot' : '⚠️ PAUSED / GATED';
