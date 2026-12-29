@@ -432,6 +432,18 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     }
   }
 
+  let _cachedTableCols;
+  async function getTableCols() {
+    if (_cachedTableCols !== undefined) return _cachedTableCols;
+    try {
+      const pragma = await env.DB.prepare(`PRAGMA table_info("${table}")`).all();
+      _cachedTableCols = new Set((pragma.results || []).map(r => r.name));
+    } catch (_) {
+      _cachedTableCols = null;
+    }
+    return _cachedTableCols;
+  }
+
   // Parse query parameters
   const params = url.searchParams;
   const limitParam = params.get('limit');
@@ -440,11 +452,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
 
   // Handle GET
   if (method === 'GET') {
-    let tableCols = null;
-    try {
-      const pragma = await env.DB.prepare(`PRAGMA table_info("${table}")`).all();
-      tableCols = new Set((pragma.results || []).map(r => r.name));
-    } catch (_) {}
+    const tableCols = await getTableCols();
 
     const colExpr = (col) => {
       if (tableCols && !tableCols.has(col) && tableCols.has('json_data')) {
@@ -529,17 +537,35 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     const rows = Array.isArray(payload) ? payload : [payload];
     if (rows.length === 0) return jsonResponse([], 200, corsHeaders);
 
+    const tableCols = await getTableCols();
+    const hasSchema = !!(tableCols && tableCols.size > 0);
+    const nowIso = new Date().toISOString();
+
     for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
       if (!row.id) {
         row.id = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('rec_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9));
       }
-      if (!row.created_at) {
-        row.created_at = new Date().toISOString();
+      if (!row.created_at && hasSchema && tableCols.has('created_at')) {
+        row.created_at = nowIso;
+      }
+      if (!row.updated_at && hasSchema && tableCols.has('updated_at')) {
+        row.updated_at = nowIso;
+      }
+      if (hasSchema && tableCols.has('json_data') && row.json_data === undefined) {
+        const hasFlatExtraCols = Object.keys(row).some(k => !tableCols.has(k));
+        if (hasFlatExtraCols) {
+          row.json_data = JSON.stringify(row);
+        }
       }
     }
 
     const first = rows[0];
-    const columns = Object.keys(first).map(sanitizeIdentifier).filter(Boolean);
+    const rawCols = Object.keys(first).map(sanitizeIdentifier).filter(Boolean);
+    const columns = hasSchema ? rawCols.filter(c => tableCols.has(c)) : rawCols;
+    if (columns.length === 0) {
+      return jsonResponse({ error: `No matching columns for table ${table}` }, 400, corsHeaders);
+    }
     const colSql = columns.map(c => `"${c}"`).join(', ');
     const placeholders = columns.map(() => '?').join(', ');
 
@@ -556,6 +582,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
         await env.DB.prepare(sql).bind(...values).run();
       } catch (e) {
         console.error(`[D1 Insert Error ${table}]:`, e.message);
+        return jsonResponse({ error: e.message || `D1 insert failed on ${table}` }, 500, corsHeaders);
       }
     }
 
