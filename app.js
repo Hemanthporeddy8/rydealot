@@ -3877,6 +3877,14 @@ function toServiceBool(val) {
         }
         
         var requests = (rows || []).filter(function(b){ return b.status === 'requested'; });
+        // Enforce per-vehicle Driver Max Pickup Radius so a Bike driver isn't pinged 25 km away
+        if (window.RydealotGeofence && state.lat && state.lng) {
+          requests = requests.filter(function(b) {
+            if (!b.pickup_lat || !b.pickup_lng) return true;
+            var pChk = window.RydealotGeofence.checkPickupDistance(b.vehicle_type || 'rides', { lat: state.lat, lng: state.lng }, { lat: b.pickup_lat, lng: b.pickup_lng });
+            return pChk.allowed;
+          });
+        }
         if (requests.length > 0 && !window._lastRideReqCount) {
           playRideRequestAudioChime();
           showBrowserPushNotification('🚗 New Ride Request nearby!', 'Tap to open Rydealot and accept booking.');
@@ -5807,6 +5815,33 @@ function toServiceBool(val) {
       if (priceEl) priceEl.textContent = 'Rs ' + currentPriceFor(t);
       var card = document.querySelector('.simple-ride-card[data-type="' + t + '"]');
       if (card) {
+        var lockBadgeId = 'simple-zone-lock-' + tKey;
+        var existingLock = document.getElementById(lockBadgeId);
+        if (window.RydealotGeofence && typeof window.RydealotGeofence.isPickupAllowedForService === 'function') {
+          var pCoords = (state.lat && state.lng) ? { lat: state.lat, lng: state.lng } : null;
+          var clientPhone = state.phone || state.userPhone;
+          var zoneCheck = window.RydealotGeofence.isPickupAllowedForService(t, pCoords, clientPhone);
+          if (!zoneCheck.allowed) {
+            card.style.opacity = '0.68';
+            var lockText = (zoneCheck.liveCities && zoneCheck.liveCities.length)
+              ? ('📍 Live only in: ' + zoneCheck.liveCities.join(', '))
+              : '📍 Not live in your area yet';
+            if (!existingLock) {
+              var badge = document.createElement('div');
+              badge.id = lockBadgeId;
+              badge.style.cssText = 'font-size:10px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:2px 6px; margin-top:4px; display:inline-block;';
+              badge.textContent = lockText;
+              var metaCol = card.querySelector('div > div:last-child');
+              if (metaCol) metaCol.appendChild(badge);
+            } else {
+              existingLock.textContent = lockText;
+              existingLock.style.display = 'inline-block';
+            }
+          } else {
+            card.style.opacity = '1';
+            if (existingLock) existingLock.style.display = 'none';
+          }
+        }
         if (state.selectedRideType === t) {
           card.classList.add('active');
           card.style.border = '2px solid var(--accent)';
@@ -6610,8 +6645,15 @@ function toServiceBool(val) {
           if (updatedAt < activeShiftCutoff) return;
         }
         r._distanceKm = (state.lat != null) ? haversineKm(state.lat, state.lng, r.lat, r.lng) : 99999.0;
-        
-        if (r._distanceKm <= 5.0) {
+        var maxPickupForVeh = (window.RydealotGeofence && typeof window.RydealotGeofence.getMaxPickupKm === 'function')
+          ? window.RydealotGeofence.getMaxPickupKm(r.vehicle_type || 'rides')
+          : 5.0;
+        var geoCfg = (window.RydealotGeofence && typeof window.RydealotGeofence.getConfig === 'function') ? window.RydealotGeofence.getConfig() : null;
+        var vehCfg = geoCfg ? (geoCfg[r.vehicle_type] || geoCfg.rides) : null;
+        var enforcePick = !!(geoCfg && geoCfg.masterEnabled && vehCfg && vehCfg.enabled);
+        if (enforcePick && r._distanceKm > maxPickupForVeh) return;
+
+        if (r._distanceKm <= maxPickupForVeh) {
           nearbyInZone.push(r);
         } else if (r._distanceKm <= 12.0) {
           expandedZone.push(r);
@@ -7504,7 +7546,7 @@ function toServiceBool(val) {
       var pCoords = (state.lat && state.lng) ? { lat: state.lat, lng: state.lng } : null;
       var dCoords = (state.destLat && state.destLng) ? { lat: state.destLat, lng: state.destLng } : null;
       var clientPhone = state.phone || state.userPhone;
-      var vResult = window.RydealotGeofence.validateTrip('rides', pCoords, dCoords, state.tripDistanceKm, clientPhone);
+      var vResult = window.RydealotGeofence.validateTrip(type || 'rides', pCoords, dCoords, state.tripDistanceKm, clientPhone);
       if (!vResult.allowed) {
         window.RydealotGeofence.showGeofenceModal(vResult);
         return;

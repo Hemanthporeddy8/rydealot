@@ -883,22 +883,72 @@
           </select>
         </div>
       </div>
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-          <div style="font-size:0.9rem; font-weight:800; color:var(--text);">🛵 Passenger Rides Max Distance Radius &amp; Allowed Places</div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <button type="button" class="btn btn-amber" style="padding:5px 10px; font-size:0.75rem;" onclick="openZoneMapPicker('rides')">🗺️ Pick Places on Map</button>
-            <select id="geofence-toggle-rides" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.75rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('rides', this.value)">
-              <option value="true">🟢 ACTIVE</option>
-              <option value="false">⚪ OFF (Test)</option>
-            </select>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
+        <!-- Bike Taxi Geofence -->
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
+            <div style="font-size:0.88rem; font-weight:800; color:var(--amber);">🛵 Bike Taxi Geofence</div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn btn-amber" style="padding:4px 8px; font-size:0.72rem;" onclick="openZoneMapPicker('bike')">🗺️ Map</button>
+              <select id="geofence-toggle-bike" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('bike', this.value)">
+                <option value="true">🟢 ACTIVE</option>
+                <option value="false">⚪ OFF (Test)</option>
+              </select>
+            </div>
           </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.74rem; color:#fde68a; margin-bottom:8px; cursor:pointer;">
+            <input type="checkbox" id="geofence-strict-bike" checked> <span>Only selected places live (block other states)</span>
+          </label>
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Driver Max Pickup Radius: <strong id="geofence-pickup-bike-val" style="color:#4ade80;">4 km</strong></div>
+          <input type="range" id="geofence-pickup-bike" min="1" max="15" step="1" value="4" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-pickup-bike-val').textContent = this.value + ' km'">
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Max Ride Trip Distance: <strong id="geofence-bike-val" style="color:var(--amber);">15 km</strong></div>
+          <input type="range" id="geofence-bike-slider" min="3" max="40" step="1" value="15" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-bike-val').textContent = this.value + ' km'">
+          <div id="geofence-zones-summary-bike" style="font-size:0.72rem; color:#94a3b8;">📍 Selected Live Places: None</div>
         </div>
-        <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-          <input type="range" id="geofence-rides-slider" min="5" max="50" step="1" value="25" style="flex:1;" oninput="document.getElementById('geofence-rides-val').textContent = this.value + ' km'">
-          <span id="geofence-rides-val" style="font-size:0.85rem; font-weight:900; color:var(--amber); min-width:50px; text-align:right;">25 km</span>
+
+        <!-- Auto Geofence -->
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
+            <div style="font-size:0.88rem; font-weight:800; color:var(--amber);">🛺 Auto Rickshaw Geofence</div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn btn-amber" style="padding:4px 8px; font-size:0.72rem;" onclick="openZoneMapPicker('auto')">🗺️ Map</button>
+              <select id="geofence-toggle-auto" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('auto', this.value)">
+                <option value="true">🟢 ACTIVE</option>
+                <option value="false">⚪ OFF (Test)</option>
+              </select>
+            </div>
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.74rem; color:#cbd5e1; margin-bottom:8px; cursor:pointer;">
+            <input type="checkbox" id="geofence-strict-auto"> <span>Only selected places live</span>
+          </label>
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Driver Max Pickup Radius: <strong id="geofence-pickup-auto-val" style="color:#4ade80;">6 km</strong></div>
+          <input type="range" id="geofence-pickup-auto" min="1" max="20" step="1" value="6" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-pickup-auto-val').textContent = this.value + ' km'">
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Max Ride Trip Distance: <strong id="geofence-auto-val" style="color:var(--amber);">25 km</strong></div>
+          <input type="range" id="geofence-auto-slider" min="5" max="50" step="1" value="25" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-auto-val').textContent = this.value + ' km'">
+          <div id="geofence-zones-summary-auto" style="font-size:0.72rem; color:#94a3b8;">📍 Selected Live Places: All areas</div>
         </div>
-        <div id="geofence-zones-summary-rides" style="font-size:0.74rem; color:#94a3b8;">📍 Allowed Places: All hubs (use map button to pin Bike/Auto/Car cities)</div>
+
+        <!-- Car / Cab Geofence -->
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">
+            <div style="font-size:0.88rem; font-weight:800; color:#38bdf8;">🚗 Car / Cab Geofence</div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn btn-amber" style="padding:4px 8px; font-size:0.72rem;" onclick="openZoneMapPicker('car')">🗺️ Map</button>
+              <select id="geofence-toggle-car" class="auth-input" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:800; margin-bottom:0;" onchange="onServiceGeofenceToggleChange('car', this.value)">
+                <option value="true">🟢 ACTIVE</option>
+                <option value="false">⚪ OFF (Test)</option>
+              </select>
+            </div>
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.74rem; color:#cbd5e1; margin-bottom:8px; cursor:pointer;">
+            <input type="checkbox" id="geofence-strict-car"> <span>Only selected places live</span>
+          </label>
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Driver Max Pickup Radius: <strong id="geofence-pickup-car-val" style="color:#4ade80;">10 km</strong></div>
+          <input type="range" id="geofence-pickup-car" min="2" max="30" step="1" value="10" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-pickup-car-val').textContent = this.value + ' km'">
+          <div style="font-size:0.72rem; color:var(--mute); margin-bottom:2px;">Max Ride Trip Distance: <strong id="geofence-car-val" style="color:var(--amber);">60 km</strong></div>
+          <input type="range" id="geofence-car-slider" min="10" max="150" step="5" value="60" style="width:100%; margin-bottom:6px;" oninput="document.getElementById('geofence-car-val').textContent = this.value + ' km'">
+          <div id="geofence-zones-summary-car" style="font-size:0.72rem; color:#94a3b8;">📍 Selected Live Places: All areas</div>
+        </div>
       </div>
     </div>
 
@@ -3895,12 +3945,12 @@
   }
 
   // ===== GEOFENCING & ALLOWED PLACES MAP PICKER ENGINE (ADMIN) =====
-  var _serviceAllowedZones = { rides: [], sage: [], cargo: [] };
+  var _serviceAllowedZones = { bike: [], auto: [], car: [], rides: [], sage: [], cargo: [] };
   var _zoneMapInstance = null;
   var _zoneMapMarker = null;
   var _zoneMapCircleLayer = null;
   var _zoneMapSavedOverlays = [];
-  var _zoneMapActiveTarget = 'rides';
+  var _zoneMapActiveTarget = 'bike';
   var _zoneMapDraftZones = [];
   var _zoneMapCurrentLat = 17.9689;
   var _zoneMapCurrentLng = 79.5941;
@@ -3917,12 +3967,16 @@
     var el = document.getElementById('geofence-zones-summary-' + serviceType);
     if (!el) return;
     var list = _serviceAllowedZones[serviceType] || [];
+    var strictEl = document.getElementById('geofence-strict-' + serviceType);
+    var isStrict = !!(strictEl && strictEl.checked);
     if (!list.length) {
-      el.innerHTML = '📍 Allowed Places: <strong>All areas</strong> (click <strong>🗺️ Pick Places on Map</strong> to restrict cities)';
-      el.style.color = '#94a3b8';
+      el.innerHTML = isStrict
+        ? '🔒 <strong style="color:#fbbf24;">Strict Mode ON (0 places added — click 🗺️ Map to go live)</strong>'
+        : '📍 Allowed Places: <strong>All areas</strong> (click <strong>🗺️ Map</strong> to restrict cities)';
+      el.style.color = isStrict ? '#fbbf24' : '#94a3b8';
     } else {
-      el.innerHTML = '📍 Allowed Places (' + list.length + '): <strong style="color:#4ade80;">' +
-        list.map(function(z) { return escapeHtml(z.name || 'Zone') + ' (' + (z.radiusKm || 25) + ' km)'; }).join(' • ') +
+      el.innerHTML = '📍 Live Places (' + list.length + '): <strong style="color:#4ade80;">' +
+        list.map(function(z) { return escapeHtml(z.name || 'Zone') + ' (' + (z.radiusKm || 20) + ' km)'; }).join(' • ') +
         '</strong>';
       el.style.color = '#e2e8f0';
     }
@@ -3942,7 +3996,7 @@
         badge.style.background = '#64748b';
       }
     }
-    ['rides', 'sage', 'cargo'].forEach(renderServiceZonesSummary);
+    ['bike', 'auto', 'car', 'sage', 'cargo'].forEach(renderServiceZonesSummary);
   }
 
   async function loadGeofenceSettings() {
@@ -3969,22 +4023,42 @@
       console.warn('[Admin Geofence] Cloud fetch note (using local cache):', e);
     }
 
-    _serviceAllowedZones.rides = (cfg.rides && Array.isArray(cfg.rides.zones)) ? cfg.rides.zones.slice() : [];
-    _serviceAllowedZones.sage = (cfg.sage && Array.isArray(cfg.sage.zones)) ? cfg.sage.zones.slice() : [];
-    _serviceAllowedZones.cargo = (cfg.cargo && Array.isArray(cfg.cargo.zones)) ? cfg.cargo.zones.slice() : [];
+    ['bike', 'auto', 'car', 'rides', 'sage', 'cargo'].forEach(function(k) {
+      _serviceAllowedZones[k] = (cfg[k] && Array.isArray(cfg[k].zones)) ? cfg[k].zones.slice() : [];
+    });
 
     if (document.getElementById('geofence-master-toggle')) {
       document.getElementById('geofence-master-toggle').value = cfg.masterEnabled ? 'true' : 'false';
     }
+
+    var vehDefaults = {
+      bike: { dist: 15, pick: 4, strict: true },
+      auto: { dist: 25, pick: 6, strict: false },
+      car: { dist: 60, pick: 10, strict: false }
+    };
+    ['bike', 'auto', 'car'].forEach(function(v) {
+      var vCfg = cfg[v] || {};
+      var def = vehDefaults[v];
+      var tEl = document.getElementById('geofence-toggle-' + v);
+      var sEl = document.getElementById('geofence-strict-' + v);
+      var pEl = document.getElementById('geofence-pickup-' + v);
+      var pvEl = document.getElementById('geofence-pickup-' + v + '-val');
+      var dEl = document.getElementById('geofence-' + v + '-slider');
+      var dvEl = document.getElementById('geofence-' + v + '-val');
+      if (tEl) tEl.value = vCfg.enabled ? 'true' : 'false';
+      if (sEl) sEl.checked = (typeof vCfg.strictSelectedOnly === 'boolean') ? vCfg.strictSelectedOnly : def.strict;
+      var pickVal = Number(vCfg.maxPickupKm) || def.pick;
+      var distVal = Number(vCfg.maxDistanceKm) || def.dist;
+      if (pEl) pEl.value = pickVal;
+      if (pvEl) pvEl.textContent = pickVal + ' km';
+      if (dEl) dEl.value = distVal;
+      if (dvEl) dvEl.textContent = distVal + ' km';
+    });
+
     if (document.getElementById('geofence-toggle-sage')) {
       document.getElementById('geofence-toggle-sage').value = (cfg.sage && cfg.sage.enabled) ? 'true' : 'false';
       document.getElementById('geofence-sage-slider').value = (cfg.sage && cfg.sage.maxDistanceKm) || 18;
       document.getElementById('geofence-sage-val').textContent = ((cfg.sage && cfg.sage.maxDistanceKm) || 18) + ' km';
-    }
-    if (document.getElementById('geofence-toggle-rides')) {
-      document.getElementById('geofence-toggle-rides').value = (cfg.rides && cfg.rides.enabled) ? 'true' : 'false';
-      document.getElementById('geofence-rides-slider').value = (cfg.rides && cfg.rides.maxDistanceKm) || 25;
-      document.getElementById('geofence-rides-val').textContent = ((cfg.rides && cfg.rides.maxDistanceKm) || 25) + ' km';
     }
     if (document.getElementById('geofence-toggle-cargo')) {
       document.getElementById('geofence-toggle-cargo').value = (cfg.cargo && cfg.cargo.enabled) ? 'true' : 'false';
@@ -4180,9 +4254,12 @@
     if (!modal) return;
 
     var labels = {
-      rides: '🛵 Bike Taxi, Auto & Car Allowed Places Map',
-      sage: '📦 Sage Parcels Allowed Places Map',
-      cargo: '🚚 AlongWith Cargo Allowed Places Map',
+      bike: '🛵 Bike Taxi — Allowed Places Map',
+      auto: '🛺 Auto Rickshaw — Allowed Places Map',
+      car: '🚗 Car / Cab Taxi — Allowed Places Map',
+      rides: '🛵 Passenger Rides — Allowed Places Map',
+      sage: '📦 Sage Parcels — Allowed Places Map',
+      cargo: '🚚 AlongWith Cargo — Allowed Places Map',
       hub: '📍 Launch City Operating Hub Map'
     };
     document.getElementById('zone-map-modal-title').textContent = labels[_zoneMapActiveTarget] || labels.rides;
@@ -4261,34 +4338,65 @@
       .map(function(s){ return s.trim(); })
       .filter(function(s){ return s.length > 0; });
 
-    var hubOn = document.getElementById('geofence-toggle-hub').value === 'true';
-    var sageOn = document.getElementById('geofence-toggle-sage').value === 'true';
-    var ridesOn = document.getElementById('geofence-toggle-rides').value === 'true';
-    var cargoOn = document.getElementById('geofence-toggle-cargo').value === 'true';
-    var masterOn = document.getElementById('geofence-master-toggle').value === 'true';
+    var hubOn = document.getElementById('geofence-toggle-hub') ? document.getElementById('geofence-toggle-hub').value === 'true' : false;
+    var sageOn = document.getElementById('geofence-toggle-sage') ? document.getElementById('geofence-toggle-sage').value === 'true' : false;
+    var bikeOn = document.getElementById('geofence-toggle-bike') ? document.getElementById('geofence-toggle-bike').value === 'true' : false;
+    var autoOn = document.getElementById('geofence-toggle-auto') ? document.getElementById('geofence-toggle-auto').value === 'true' : false;
+    var carOn = document.getElementById('geofence-toggle-car') ? document.getElementById('geofence-toggle-car').value === 'true' : false;
+    var cargoOn = document.getElementById('geofence-toggle-cargo') ? document.getElementById('geofence-toggle-cargo').value === 'true' : false;
+    var masterOn = document.getElementById('geofence-master-toggle') ? document.getElementById('geofence-master-toggle').value === 'true' : false;
 
     var cfg = {
       masterEnabled: masterOn,
       hub: {
         enabled: hubOn,
-        name: document.getElementById('geofence-hub-name').value.trim() || 'Hyderabad Metropolitan Area',
-        lat: parseFloat(document.getElementById('geofence-hub-lat').value) || 17.3850,
-        lng: parseFloat(document.getElementById('geofence-hub-lng').value) || 78.4867,
-        radiusKm: parseFloat(document.getElementById('geofence-hub-radius').value) || 40
+        name: document.getElementById('geofence-hub-name') ? (document.getElementById('geofence-hub-name').value.trim() || 'Hyderabad Metropolitan Area') : 'Hyderabad Metropolitan Area',
+        lat: document.getElementById('geofence-hub-lat') ? (parseFloat(document.getElementById('geofence-hub-lat').value) || 17.3850) : 17.3850,
+        lng: document.getElementById('geofence-hub-lng') ? (parseFloat(document.getElementById('geofence-hub-lng').value) || 78.4867) : 78.4867,
+        radiusKm: document.getElementById('geofence-hub-radius') ? (parseFloat(document.getElementById('geofence-hub-radius').value) || 40) : 40
+      },
+      bike: {
+        enabled: bikeOn,
+        strictSelectedOnly: document.getElementById('geofence-strict-bike') ? !!document.getElementById('geofence-strict-bike').checked : true,
+        maxDistanceKm: document.getElementById('geofence-bike-slider') ? (parseFloat(document.getElementById('geofence-bike-slider').value) || 15) : 15,
+        maxPickupKm: document.getElementById('geofence-pickup-bike') ? (parseFloat(document.getElementById('geofence-pickup-bike').value) || 4) : 4,
+        zones: (_serviceAllowedZones.bike || []).slice()
+      },
+      auto: {
+        enabled: autoOn,
+        strictSelectedOnly: document.getElementById('geofence-strict-auto') ? !!document.getElementById('geofence-strict-auto').checked : false,
+        maxDistanceKm: document.getElementById('geofence-auto-slider') ? (parseFloat(document.getElementById('geofence-auto-slider').value) || 25) : 25,
+        maxPickupKm: document.getElementById('geofence-pickup-auto') ? (parseFloat(document.getElementById('geofence-pickup-auto').value) || 6) : 6,
+        zones: (_serviceAllowedZones.auto || []).slice()
+      },
+      car: {
+        enabled: carOn,
+        strictSelectedOnly: document.getElementById('geofence-strict-car') ? !!document.getElementById('geofence-strict-car').checked : false,
+        maxDistanceKm: document.getElementById('geofence-car-slider') ? (parseFloat(document.getElementById('geofence-car-slider').value) || 60) : 60,
+        maxPickupKm: document.getElementById('geofence-pickup-car') ? (parseFloat(document.getElementById('geofence-pickup-car').value) || 10) : 10,
+        zones: (_serviceAllowedZones.car || []).slice()
       },
       sage: {
         enabled: sageOn,
-        maxDistanceKm: parseFloat(document.getElementById('geofence-sage-slider').value) || 18,
+        strictSelectedOnly: false,
+        maxDistanceKm: document.getElementById('geofence-sage-slider') ? (parseFloat(document.getElementById('geofence-sage-slider').value) || 18) : 18,
+        maxPickupKm: 5,
         zones: (_serviceAllowedZones.sage || []).slice()
       },
       rides: {
-        enabled: ridesOn,
-        maxDistanceKm: parseFloat(document.getElementById('geofence-rides-slider').value) || 25,
+        enabled: bikeOn || autoOn || carOn,
+        maxDistanceKm: Math.max(
+          document.getElementById('geofence-bike-slider') ? (parseFloat(document.getElementById('geofence-bike-slider').value) || 15) : 15,
+          document.getElementById('geofence-auto-slider') ? (parseFloat(document.getElementById('geofence-auto-slider').value) || 25) : 25
+        ),
+        maxPickupKm: document.getElementById('geofence-pickup-bike') ? (parseFloat(document.getElementById('geofence-pickup-bike').value) || 4) : 4,
         zones: (_serviceAllowedZones.rides || []).slice()
       },
       cargo: {
         enabled: cargoOn,
-        maxDistanceKm: parseFloat(document.getElementById('geofence-cargo-slider').value) || 250,
+        strictSelectedOnly: false,
+        maxDistanceKm: document.getElementById('geofence-cargo-slider') ? (parseFloat(document.getElementById('geofence-cargo-slider').value) || 250) : 250,
+        maxPickupKm: 35,
         zones: (_serviceAllowedZones.cargo || []).slice()
       },
       whitelistPhones: wPhones
