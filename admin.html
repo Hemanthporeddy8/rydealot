@@ -2408,8 +2408,33 @@
     return item;
   }
 
+  async function rawD1Fetch(path, opts, headers) {
+    var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    if (res.status === 404 && (!opts.method || opts.method === 'GET')) return null;
+    var text = await res.text();
+    var data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch (e) { data = text; }
+    }
+    if (!res.ok || (data && typeof data === 'object' && !Array.isArray(data) && data.error)) {
+      var errMsg = (data && data.error) ? data.error : ('HTTP ' + res.status);
+      throw new Error(errMsg);
+    }
+    return data;
+  }
+
+  /**
+   * Executes Admin REST call against Cloudflare D1.
+   * Automatically adapts POST/PATCH/DELETE to D1's (id, json_data, updated_at) wrapper schema
+   * whenever flat SQL columns or unsupported PostgREST operators (in., neq.) are used.
+   */
   async function sb(path, opts) {
     opts = opts || {};
+    var method = (opts.method || 'GET').toUpperCase();
     var headers = { 'Content-Type': 'application/json' };
     var daily = (typeof getDailyAdminSession === 'function') ? getDailyAdminSession() : null;
     if (daily && daily.token) {
@@ -2417,32 +2442,77 @@
     }
     if (opts.prefer) headers['Prefer'] = opts.prefer;
 
+    var qIdx = path.indexOf('?');
+    var table = (qIdx === -1 ? path : path.slice(0, qIdx)).replace(/^\/+|\/+$/g, '');
+    var query = qIdx === -1 ? '' : path.slice(qIdx + 1);
+    var hasComplexFilter = /(?:=|\&)(?:in|neq)\./i.test('&' + query);
+
     try {
-      var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
-        method: opts.method || 'GET',
-        headers: headers,
-        body: opts.body ? JSON.stringify(opts.body) : undefined
-      });
-      if (res.status === 404 && (!opts.method || opts.method === 'GET')) return null;
-      var text = await res.text();
-      var data = null;
-      if (text) {
-        try { data = JSON.parse(text); } catch (e) { data = text; }
+      // Avoid unsafe unfiltered PATCH when PostgREST in./neq. filter is present (worker PATCH only parses eq.)
+      if (method === 'PATCH' && hasComplexFilter && opts.body) {
+        throw new Error('use_json_patch_fallback');
       }
-      if (!res.ok || (data && typeof data === 'object' && !Array.isArray(data) && data.error)) {
-        var errMsg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-        if (opts.method && opts.method !== 'GET') {
-          throw new Error(errMsg);
-        }
-        console.warn('[Admin D1 Query Warning]:', errMsg);
-        return null;
-      }
+
+      var data = await rawD1Fetch(path, Object.assign({}, opts, { method: method }), headers);
       if (Array.isArray(data)) return data.map(unpackD1Row);
       if (data && typeof data === 'object') return unpackD1Row(data);
       return data;
-    } catch(err) {
+    } catch (err) {
+      var msg = (err && err.message) ? err.message : String(err || '');
+      var isColMismatch = /no such column|no column named|use_json_patch_fallback|SQLITE_ERROR/i.test(msg);
+
+      if (isColMismatch && method !== 'GET') {
+        try {
+          var nowIso = new Date().toISOString();
+          if (method === 'POST' && opts.body && typeof opts.body === 'object') {
+            var postRows = (Array.isArray(opts.body) ? opts.body : [opts.body]).map(function(r) {
+              var recId = r.id || ('rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
+              var clone = Object.assign({}, r, { id: recId, updated_at: r.updated_at || nowIso });
+              return { id: recId, json_data: JSON.stringify(clone), updated_at: nowIso };
+            });
+            var wrappedRes = await rawD1Fetch(table, {
+              method: 'POST',
+              body: Array.isArray(opts.body) ? postRows : postRows[0]
+            }, headers);
+            return Array.isArray(wrappedRes) ? wrappedRes.map(unpackD1Row) : unpackD1Row(wrappedRes);
+          }
+
+          if (method === 'PATCH' && opts.body && typeof opts.body === 'object') {
+            var matched = await rawD1Fetch(path, { method: 'GET' }, headers);
+            var list = Array.isArray(matched) ? matched : [];
+            var updatedOut = [];
+            for (var i = 0; i < list.length; i++) {
+              var unpacked = unpackD1Row(list[i]);
+              var merged = Object.assign({}, unpacked, opts.body, { id: unpacked.id, updated_at: nowIso });
+              delete merged.json_data;
+              await rawD1Fetch(table, {
+                method: 'POST',
+                body: { id: unpacked.id, json_data: JSON.stringify(merged), updated_at: nowIso }
+              }, headers);
+              updatedOut.push(merged);
+            }
+            return updatedOut;
+          }
+
+          if (method === 'DELETE' && query) {
+            var delMatched = await rawD1Fetch(path, { method: 'GET' }, headers);
+            var delList = Array.isArray(delMatched) ? delMatched : [];
+            for (var j = 0; j < delList.length; j++) {
+              if (delList[j] && delList[j].id) {
+                await rawD1Fetch(table + '?id=eq.' + encodeURIComponent(delList[j].id), { method: 'DELETE' }, headers);
+              }
+            }
+            return { ok: true, deleted: delList.length };
+          }
+        } catch (fallbackErr) {
+          console.error('[Admin D1 Adapter Error]:', fallbackErr);
+          if (method !== 'GET') throw fallbackErr;
+          return null;
+        }
+      }
+
       console.error('[Admin Cloudflare D1 Error]:', err);
-      if (opts.method && opts.method !== 'GET') throw err;
+      if (method !== 'GET') throw err;
       return null;
     }
   }
@@ -3011,35 +3081,23 @@
     localStorage.setItem('rydealot_fare_config', JSON.stringify(cfg));
 
     try {
-      await sb('fare_settings?id=eq.default', {
-        method: 'PATCH',
-        body: {
-          bike_base: cfg.bike.base, bike_km: cfg.bike.perKm,
-          auto_base: cfg.auto.base, auto_km: cfg.auto.perKm,
-          auto_share_base: cfg.auto_share.base, auto_share_km: cfg.auto_share.perKm,
-          car_base: cfg.car.base, car_km: cfg.car.perKm,
-          surge_mode: cfg.surgeMode, manual_surge: cfg.manualSurge, night_surge: cfg.nightSurge,
-          updated_at: new Date().toISOString()
-        }
+      var nowIso = new Date().toISOString();
+      var fareRowPayload = {
+        id: 'default',
+        bike_base: cfg.bike.base, bike_km: cfg.bike.perKm,
+        auto_base: cfg.auto.base, auto_km: cfg.auto.perKm,
+        auto_share_base: cfg.auto_share.base, auto_share_km: cfg.auto_share.perKm,
+        car_base: cfg.car.base, car_km: cfg.car.perKm,
+        surge_mode: cfg.surgeMode, manual_surge: cfg.manualSurge, night_surge: cfg.nightSurge,
+        updated_at: nowIso
+      };
+      await sb('fare_settings', {
+        method: 'POST',
+        body: { id: 'default', json_data: JSON.stringify(fareRowPayload), updated_at: nowIso }
       });
       toast('✅ Fare settings saved & synced live!');
     } catch(e) {
-      try {
-        await sb('fare_settings', {
-          method: 'POST',
-          body: {
-            id: 'default',
-            bike_base: cfg.bike.base, bike_km: cfg.bike.perKm,
-            auto_base: cfg.auto.base, auto_km: cfg.auto.perKm,
-            auto_share_base: cfg.auto_share.base, auto_share_km: cfg.auto_share.perKm,
-            car_base: cfg.car.base, car_km: cfg.car.perKm,
-            surge_mode: cfg.surgeMode, manual_surge: cfg.manualSurge, night_surge: cfg.nightSurge
-          }
-        });
-        toast('✅ Fare settings saved to Supabase!');
-      } catch(err) {
-        toast('Saved locally in browser!');
-      }
+      toast('Saved locally in browser (cloud sync note: ' + (e.message || 'error') + ')');
     }
   }
 
@@ -4765,20 +4823,13 @@
 
     // Patch legacy individual rows only if this driver still has older non-bundle rows in D1
     if (existing.legacyRows.length > 0) {
-      if (docTypesToUpdate.length >= 4) {
-        await sb('driver_documents?rider_id=eq.' + riderId + '&doc_type=neq.kyc_bundle', {
-          method: 'PATCH',
-          body: { status: newStatus, admin_notes: reasonText || '' }
-        }).catch(function(){});
-      } else {
-        for (var i = 0; i < docTypesToUpdate.length; i++) {
-          var dt = docTypesToUpdate[i];
-          if (existing.legacyRows.some(function(lr) { return lr.doc_type === dt; })) {
-            await sb('driver_documents?rider_id=eq.' + riderId + '&doc_type=eq.' + dt, {
-              method: 'PATCH',
-              body: { status: newStatus, admin_notes: reasonText || '' }
-            }).catch(function(){});
-          }
+      for (var i = 0; i < docTypesToUpdate.length; i++) {
+        var dt = docTypesToUpdate[i];
+        if (existing.legacyRows.some(function(lr) { return lr.doc_type === dt; })) {
+          await sb('driver_documents?rider_id=eq.' + riderId + '&doc_type=eq.' + dt, {
+            method: 'PATCH',
+            body: { status: newStatus, admin_notes: reasonText || '' }
+          }).catch(function(){});
         }
       }
     }
@@ -5286,8 +5337,9 @@
     try {
       // 1. Unban rider in Supabase
       await sb('riders?id=eq.' + currentAppealDriver.id, { method: 'PATCH', body: { status: 'offline' } });
-      // 2. Remove ban record & appeal record
-      try { await sb('driver_documents?rider_id=eq.' + currentAppealDriver.id + '&doc_type=in.(ban_record,ban_appeal)', { method: 'DELETE' }); } catch(e){}
+      // 2. Remove ban record & appeal record explicitly
+      try { await sb('driver_documents?rider_id=eq.' + currentAppealDriver.id + '&doc_type=eq.ban_record', { method: 'DELETE' }); } catch(e){}
+      try { await sb('driver_documents?rider_id=eq.' + currentAppealDriver.id + '&doc_type=eq.ban_appeal', { method: 'DELETE' }); } catch(e){}
       
       // 3. Clear local cache
       var banList = JSON.parse(localStorage.getItem('rydealot_banned_drivers') || '{}');
@@ -5380,8 +5432,11 @@
 
   async function setAllOffline() {
     try {
-      await sb('riders?status=in.(available,busy)', { method: 'PATCH', body: { status: 'offline' } });
-      toast('All drivers set offline');
+      var activeDrivers = allDrivers.filter(function(r){ return r.status === 'available' || r.status === 'busy'; });
+      for (var i = 0; i < activeDrivers.length; i++) {
+        await sb('riders?id=eq.' + activeDrivers[i].id, { method: 'PATCH', body: { status: 'offline' } });
+      }
+      toast('Set ' + activeDrivers.length + ' active driver(s) offline');
       loadDrivers();
     } catch(err) {
       alert('Failed to set offline: ' + err.message);
@@ -5461,9 +5516,15 @@
     var active = allBookings.filter(function(b){ return ['requested','accepted','arrived','in_progress'].includes(b.status); });
     if(!active.length){ toast('No active bookings'); return; }
     if(!confirm('Cancel all ' + active.length + ' active booking(s)?')) return;
-    await sb('bookings?status=in.(requested,accepted,arrived,in_progress)', { method: 'PATCH', body: { status: 'cancelled' } });
-    toast('All active bookings cancelled');
-    loadBookings();
+    try {
+      for (var i = 0; i < active.length; i++) {
+        await sb('bookings?id=eq.' + active[i].id, { method: 'PATCH', body: { status: 'cancelled' } });
+      }
+      toast('Cancelled ' + active.length + ' active booking(s)');
+      loadBookings();
+    } catch(err) {
+      alert('Failed to cancel active bookings: ' + err.message);
+    }
   }
 
   async function deleteOldBookings() {
@@ -6774,9 +6835,10 @@
     localStorage.setItem('rydealot_authorized_admin_emails', emails.join(','));
 
     try {
-      sb('platform_services?id=eq.titans_admins', {
-        method: 'PATCH',
-        body: { config: list, updated_at: new Date().toISOString() }
+      var nowIso = new Date().toISOString();
+      sb('platform_services', {
+        method: 'POST',
+        body: { id: 'titans_admins', json_data: JSON.stringify({ config: list, updated_at: nowIso }), updated_at: nowIso }
       }).catch(function(){});
     } catch(e){}
   }
@@ -7010,9 +7072,10 @@
     localStorage.setItem('rydealot_custom_emergency_hash', newEmergencyHash);
 
     try {
-      sb('platform_services?id=eq.emergency_security', {
-        method: 'PATCH',
-        body: { emergency_hash: newEmergencyHash, updated_at: new Date().toISOString() }
+      var nowSecIso = new Date().toISOString();
+      sb('platform_services', {
+        method: 'POST',
+        body: { id: 'emergency_security', json_data: JSON.stringify({ emergency_hash: newEmergencyHash, updated_at: nowSecIso }), updated_at: nowSecIso }
       }).catch(function(){});
     } catch(e){}
 

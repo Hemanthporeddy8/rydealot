@@ -514,11 +514,31 @@
     }).setLngLat([lng, lat]);
   }
 
-  SupermapsMarkerAdapter.prototype.addTo = function(mapAdapter) {
-    this._mapAdapter = mapAdapter;
-    var target = mapAdapter._map || mapAdapter;
+  SupermapsMarkerAdapter.prototype.addTo = function(targetAdapter) {
+    if (targetAdapter && typeof targetAdapter.addLayer === 'function' && targetAdapter._isLayerGroup) {
+      targetAdapter.addLayer(this);
+      return this;
+    }
+    this._mapAdapter = targetAdapter;
+    var target = targetAdapter._map || targetAdapter;
     this._marker.addTo(target);
-    if (mapAdapter._layers) mapAdapter._layers.push(this);
+    if (targetAdapter._layers) targetAdapter._layers.push(this);
+    return this;
+  };
+
+  SupermapsMarkerAdapter.prototype.bindPopup = function(html) {
+    this._popupHtml = html;
+    if (typeof maplibregl !== 'undefined' && typeof maplibregl.Popup === 'function') {
+      try {
+        var popup = new maplibregl.Popup({ offset: 20, closeButton: true }).setHTML(html);
+        this._marker.setPopup(popup);
+      } catch (e) {}
+    }
+    return this;
+  };
+
+  SupermapsMarkerAdapter.prototype.openPopup = function() {
+    try { this._marker.togglePopup(); } catch (e) {}
     return this;
   };
 
@@ -725,6 +745,41 @@
   SupermapsTileLayerDummy.prototype.setUrl = function(url) { this._url = url; return this; };
   SupermapsTileLayerDummy.prototype.remove = function() { return this; };
 
+  // 6b. LayerGroup Adapter (Supports L.layerGroup().addTo(map) & clearLayers())
+  function SupermapsLayerGroupAdapter() {
+    this._isLayerGroup = true;
+    this._layers = [];
+    this._mapAdapter = null;
+  }
+  SupermapsLayerGroupAdapter.prototype.addTo = function(mapAdapter) {
+    this._mapAdapter = mapAdapter;
+    var self = this;
+    this._layers.forEach(function(layer) {
+      if (layer && typeof layer.addTo === 'function') layer.addTo(self._mapAdapter);
+    });
+    return this;
+  };
+  SupermapsLayerGroupAdapter.prototype.addLayer = function(layer) {
+    if (!layer) return this;
+    this._layers.push(layer);
+    if (this._mapAdapter && typeof layer.addTo === 'function') {
+      layer.addTo(this._mapAdapter);
+    }
+    return this;
+  };
+  SupermapsLayerGroupAdapter.prototype.removeLayer = function(layer) {
+    this._layers = this._layers.filter(function(l) { return l !== layer; });
+    if (layer && typeof layer.remove === 'function') layer.remove();
+    return this;
+  };
+  SupermapsLayerGroupAdapter.prototype.clearLayers = function() {
+    this._layers.forEach(function(layer) {
+      if (layer && typeof layer.remove === 'function') layer.remove();
+    });
+    this._layers = [];
+    return this;
+  };
+
   // 7. Global L Namespace Interface
   window.L = {
     map: function(container, opts) {
@@ -735,6 +790,9 @@
     },
     polyline: function(coords, opts) {
       return new SupermapsPolylineAdapter(coords, opts);
+    },
+    layerGroup: function() {
+      return new SupermapsLayerGroupAdapter();
     },
     tileLayer: function(url, opts) {
       return new SupermapsTileLayerDummy(url, opts);
