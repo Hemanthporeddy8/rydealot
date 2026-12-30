@@ -992,7 +992,8 @@
           <div>
             <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">Surge Mode</label>
             <select id="fare-surge-mode" class="auth-input" style="text-align:left; font-size:0.85rem;" onchange="toggleSurgeModeInputs()">
-              <option value="auto">⚡ Automatic (Demand Scarcity)</option>
+              <option value="off">🔴 Surge OFF (Fixed Base Fares)</option>
+              <option value="auto">⚡ Automatic (Peak Hours Scarcity)</option>
               <option value="manual">🎛️ Manual Fixed Override</option>
             </select>
           </div>
@@ -1123,7 +1124,13 @@
 
   <!-- ===== CUSTOMER PROMO COUPONS SECTION ===== -->
   <div style="background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; max-width:900px; margin-top:20px;">
-    <h3 style="font-size:1.1rem; font-weight:900; margin-bottom:4px; color:var(--amber);">🎟️ Customer Coupon &amp; Promo Manager</h3>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+      <h3 style="font-size:1.1rem; font-weight:900; margin:0; color:var(--amber);">🎟️ Customer Coupon &amp; Promo Manager</h3>
+      <select id="svc-toggle-promos" class="auth-input" style="width:auto; padding:6px 10px; font-size:0.8rem; font-weight:800; margin-bottom:0;" onchange="savePlatformServices()">
+        <option value="false">🔒 Promo Box Hidden</option>
+        <option value="true">🟢 Promo Box Live in App</option>
+      </select>
+    </div>
     <p style="font-size:0.85rem; color:var(--mute); margin-bottom:20px;">Create and publish valid promo codes that work live in the Rydealot app</p>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin-bottom:20px;">
@@ -1191,8 +1198,8 @@
       <div>
         <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">REFERRAL PROGRAM STATUS</label>
         <select id="ref-program-status" class="auth-input" style="text-align:left; font-size:0.85rem;">
+          <option value="disabled">🔒 Program Paused (Hidden in App)</option>
           <option value="active">🎉 Active (Earn ₹50 Free Ride per Friend)</option>
-          <option value="disabled">🔒 Program Paused</option>
         </select>
       </div>
     </div>
@@ -3232,7 +3239,9 @@
       bonuses: false,
       commission: false,
       carpool: true,
-      sage_repeat: true
+      sage_repeat: true,
+      promos: false,
+      referrals: false
     };
 
     try {
@@ -3255,6 +3264,8 @@
         if (typeof p.commission === 'boolean') def.commission = p.commission;
         if (typeof p.carpool === 'boolean') def.carpool = p.carpool;
         if (typeof p.sage_repeat === 'boolean') def.sage_repeat = p.sage_repeat;
+        if (typeof p.promos === 'boolean') def.promos = p.promos;
+        if (typeof p.referrals === 'boolean') def.referrals = p.referrals;
       }
 
       try {
@@ -3289,6 +3300,8 @@
           if (typeof r.commission_enabled === 'boolean') def.commission = r.commission_enabled;
           if (typeof r.carpool_enabled === 'boolean') def.carpool = r.carpool_enabled;
           if (typeof r.sage_repeat_enabled === 'boolean') def.sage_repeat = r.sage_repeat_enabled;
+          if (typeof r.promos_enabled === 'boolean') def.promos = r.promos_enabled;
+          if (typeof r.referrals_enabled === 'boolean') def.referrals = r.referrals_enabled;
           localStorage.setItem('rydealot_services_config', JSON.stringify(def));
         }
       } catch(e){}
@@ -3331,6 +3344,9 @@
         }
         if (document.getElementById('svc-toggle-sage-repeat')) {
           document.getElementById('svc-toggle-sage-repeat').value = def.sage_repeat ? 'true' : 'false';
+        }
+        if (document.getElementById('svc-toggle-promos')) {
+          document.getElementById('svc-toggle-promos').value = def.promos ? 'true' : 'false';
         }
         updateServiceBadge();
       }
@@ -3889,6 +3905,8 @@
       commission_enabled: !!cfg.commission,
       carpool_enabled: cfg.carpool !== false,
       sage_repeat_enabled: cfg.sage_repeat !== false,
+      promos_enabled: !!cfg.promos,
+      referrals_enabled: !!cfg.referrals,
       updated_at: nowIso
     };
     await sb('platform_services', {
@@ -3919,6 +3937,8 @@
     var carpoolEl = document.getElementById('svc-toggle-carpool') || document.getElementById('admin-carpool-master-toggle');
     var carpoolVal = carpoolEl ? carpoolEl.value === 'true' : true;
     var sageRepeatVal = document.getElementById('svc-toggle-sage-repeat') ? document.getElementById('svc-toggle-sage-repeat').value === 'true' : true;
+    var promosVal = document.getElementById('svc-toggle-promos') ? document.getElementById('svc-toggle-promos').value === 'true' : false;
+    var referralsVal = document.getElementById('ref-program-status') ? document.getElementById('ref-program-status').value === 'active' : false;
 
     var cfg = {
       bike: bikeVal,
@@ -3936,7 +3956,9 @@
       bonuses: bonusesVal,
       commission: commissionVal,
       carpool: carpoolVal,
-      sage_repeat: sageRepeatVal
+      sage_repeat: sageRepeatVal,
+      promos: promosVal,
+      referrals: referralsVal
     };
 
     localStorage.setItem('rydealot_services_config', JSON.stringify(cfg));
@@ -4554,21 +4576,24 @@
 
   // ===== REFER & EARN SETTINGS =====
   function loadReferralSettings() {
-    var refCfg = JSON.parse(localStorage.getItem('rydealot_referral_config') || '{"inviter":50,"friend":30,"status":"active"}');
+    var svcCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+    var refCfg = JSON.parse(localStorage.getItem('rydealot_referral_config') || '{"inviter":50,"friend":30,"status":"disabled"}');
     if (document.getElementById('ref-inviter-reward')) document.getElementById('ref-inviter-reward').value = refCfg.inviter || 50;
     if (document.getElementById('ref-friend-reward')) document.getElementById('ref-friend-reward').value = refCfg.friend || 30;
-    if (document.getElementById('ref-program-status')) document.getElementById('ref-program-status').value = refCfg.status || 'active';
+    var statusVal = (typeof svcCfg.referrals === 'boolean') ? (svcCfg.referrals ? 'active' : 'disabled') : (refCfg.status || 'disabled');
+    if (document.getElementById('ref-program-status')) document.getElementById('ref-program-status').value = statusVal;
     loadReferralStats();
   }
 
-  function saveReferralSettings() {
+  async function saveReferralSettings() {
     var refCfg = {
       inviter: parseFloat(document.getElementById('ref-inviter-reward').value || 50),
       friend: parseFloat(document.getElementById('ref-friend-reward').value || 30),
       status: document.getElementById('ref-program-status').value
     };
     localStorage.setItem('rydealot_referral_config', JSON.stringify(refCfg));
-    toast('🤝 Refer & Earn rules saved live!');
+    await savePlatformServices();
+    toast('🤝 Refer & Earn rules saved & synced live!');
   }
 
   async function loadReferralStats() {

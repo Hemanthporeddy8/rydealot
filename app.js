@@ -5213,7 +5213,7 @@ function toServiceBool(val) {
       
       var dropInput = document.getElementById('drop-input');
       dropInput.value = 'Locating place...';
-      updateMapAddressPill(lat, lng);
+      updateMapAddressPill(lat, lng, true);
     });
 
     setupMapInitialized = true;
@@ -5247,7 +5247,7 @@ function toServiceBool(val) {
   }
 
   var reverseGeoTimer = null;
-  function updateMapAddressPill(lat, lng) {
+  function updateMapAddressPill(lat, lng, isDest) {
     var pill = document.getElementById('map-address-pill');
     var txt = document.getElementById('map-address-text');
     if (!pill || !txt) return;
@@ -5260,19 +5260,23 @@ function toServiceBool(val) {
       var resolved = await supermapsReverseFirst(lat, lng);
       if (resolved) {
         txt.textContent = resolved.full;
-        var dropInput = document.getElementById('drop-input');
-        if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0 || dropInput.value.indexOf('Pinned Destination') === 0)) {
-          dropInput.value = resolved.friendly;
-          state.drop = resolved.friendly;
-        } else if (dropInput && dropInput.value) {
-          state.drop = dropInput.value;
+        if (isDest) {
+          var dropInput = document.getElementById('drop-input');
+          if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0 || dropInput.value.indexOf('Pinned Destination') === 0)) {
+            dropInput.value = resolved.friendly;
+            state.drop = resolved.friendly;
+          } else if (dropInput && dropInput.value) {
+            state.drop = dropInput.value;
+          }
         }
       } else {
         txt.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
-        var dropInput = document.getElementById('drop-input');
-        if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0)) {
-          dropInput.value = 'Pinned Destination (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
-          state.drop = dropInput.value;
+        if (isDest) {
+          var dropInput = document.getElementById('drop-input');
+          if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0)) {
+            dropInput.value = 'Pinned Destination (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
+            state.drop = dropInput.value;
+          }
         }
       }
       updateTripDistanceAndFares();
@@ -5365,13 +5369,13 @@ function toServiceBool(val) {
       } else {
         state.setupDropMarker.setLatLng([state.destLat, state.destLng]);
       }
-      updateMapAddressPill(state.destLat, state.destLng);
+      updateMapAddressPill(state.destLat, state.destLng, true);
     } else {
       if (state.setupDropMarker) {
         state.destMap.removeLayer(state.setupDropMarker);
         state.setupDropMarker = null;
       }
-      if (state.lat && state.lng) updateMapAddressPill(state.lat, state.lng);
+      if (state.lat && state.lng) updateMapAddressPill(state.lat, state.lng, false);
     }
 
     // 3. Polyline and Bounds Fitting (Real Hex WebGL Color + fitBounds)
@@ -6902,7 +6906,9 @@ function toServiceBool(val) {
     parcels: true,
     trucks: true,
     rentals: false,
-    carpool: true
+    carpool: true,
+    promos: false,
+    referrals: false
   };
 
   async function loadPlatformServicesConfig() {
@@ -6919,6 +6925,8 @@ function toServiceBool(val) {
         if (typeof parsed.trucks === 'boolean') PLATFORM_SERVICES.trucks = parsed.trucks;
         if (typeof parsed.rentals === 'boolean') PLATFORM_SERVICES.rentals = parsed.rentals;
         if (typeof parsed.carpool === 'boolean') PLATFORM_SERVICES.carpool = parsed.carpool;
+        if (typeof parsed.promos === 'boolean') PLATFORM_SERVICES.promos = parsed.promos;
+        if (typeof parsed.referrals === 'boolean') PLATFORM_SERVICES.referrals = parsed.referrals;
       }
       prevConfigStr = JSON.stringify(PLATFORM_SERVICES);
     } catch(e) {}
@@ -6939,6 +6947,8 @@ function toServiceBool(val) {
         var rentalsVal = toServiceBool(r.rentals_enabled);
         var goodzVal = toServiceBool(r.goodz_enabled);
         var carpoolVal = toServiceBool(r.carpool_enabled);
+        var promosVal = toServiceBool(r.promos_enabled);
+        var referralsVal = toServiceBool(r.referrals_enabled);
         if (typeof bikeVal === 'boolean') PLATFORM_SERVICES.bike = bikeVal;
         if (typeof autoVal === 'boolean') PLATFORM_SERVICES.auto = autoVal;
         if (typeof carVal === 'boolean') PLATFORM_SERVICES.car = carVal;
@@ -6951,6 +6961,8 @@ function toServiceBool(val) {
         if (typeof rentalsVal === 'boolean') PLATFORM_SERVICES.rentals = rentalsVal;
         if (typeof goodzVal === 'boolean') PLATFORM_SERVICES.goodz = goodzVal;
         if (typeof carpoolVal === 'boolean') PLATFORM_SERVICES.carpool = carpoolVal;
+        if (typeof promosVal === 'boolean') PLATFORM_SERVICES.promos = promosVal;
+        if (typeof referralsVal === 'boolean') PLATFORM_SERVICES.referrals = referralsVal;
         var existingCfg = {};
         try { existingCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {}; } catch (e) {}
         localStorage.setItem('rydealot_services_config', JSON.stringify(Object.assign({}, existingCfg, PLATFORM_SERVICES)));
@@ -7122,8 +7134,8 @@ function toServiceBool(val) {
       }
 
       if (headerRidesBtn) {
-        headerRidesBtn.textContent = '📦 Orders';
-        headerRidesBtn.title = 'My Orders & Rides';
+        headerRidesBtn.textContent = '🧾 My Rides';
+        headerRidesBtn.title = 'My Rides & Orders';
         headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
@@ -7132,8 +7144,14 @@ function toServiceBool(val) {
         renderServiceSwitcherButtons(switcherBar, true, isCarpoolEnabled, isRentalsEnabled);
       }
 
-      // Per-vehicle card visibility (Bike / Auto / Car)
-      document.querySelectorAll('.simple-ride-card[data-type]').forEach(function(card) {
+      // Gate Promo Codes & Referral Card by Admin flags (OFF unless explicitly enabled)
+      var promoBox = document.getElementById('promo-field-container');
+      if (promoBox) promoBox.style.display = (PLATFORM_SERVICES.promos === true) ? 'block' : 'none';
+      var refBox = document.getElementById('referral-card-container');
+      if (refBox) refBox.style.display = (PLATFORM_SERVICES.referrals === true) ? 'block' : 'none';
+
+      // Per-vehicle card visibility (Bike / Auto / Car) across Simple View & Lot Grid
+      document.querySelectorAll('.simple-ride-card[data-type], .ride-type-card[data-type]').forEach(function(card) {
         var dt = card.getAttribute('data-type');
         if (dt === 'bike') card.style.display = (PLATFORM_SERVICES.bike === false) ? 'none' : 'flex';
         else if (dt === 'auto' || dt === 'auto_share') card.style.display = (PLATFORM_SERVICES.auto === false) ? 'none' : 'flex';
@@ -7216,7 +7234,7 @@ function toServiceBool(val) {
     auto: { base: 35, perKm: 12 },
     auto_share: { base: 20, perKm: 6 },
     car: { base: 60, perKm: 16 },
-    surgeMode: 'auto',
+    surgeMode: 'off',
     manualSurge: 1.0,
     nightSurge: 1.2
   };
@@ -7236,12 +7254,12 @@ function toServiceBool(val) {
       }
       var rows = await sbFetch('fare_settings?id=eq.default');
       if(rows && rows.length > 0){
-        var remote = rows[0];
+        var remote = parsePlatformServiceRow(rows[0]);
         FARE_CONFIG.bike = { base: remote.bike_base || 25, perKm: remote.bike_km || 7 };
         FARE_CONFIG.auto = { base: remote.auto_base || 35, perKm: remote.auto_km || 12 };
         FARE_CONFIG.auto_share = { base: remote.auto_share_base || 20, perKm: remote.auto_share_km || 6 };
         FARE_CONFIG.car = { base: remote.car_base || 60, perKm: remote.car_km || 16 };
-        FARE_CONFIG.surgeMode = remote.surge_mode || 'auto';
+        FARE_CONFIG.surgeMode = remote.surge_mode || 'off';
         FARE_CONFIG.manualSurge = remote.manual_surge || 1.0;
         FARE_CONFIG.nightSurge = remote.night_surge || 1.2;
         localStorage.setItem('rydealot_fare_config', JSON.stringify(FARE_CONFIG));
@@ -7308,6 +7326,7 @@ function toServiceBool(val) {
   }
 
   function surgeMultiplierFor(type){
+    if(FARE_CONFIG.surgeMode === 'off') return 1.0;
     if(FARE_CONFIG.surgeMode === 'manual'){
       return FARE_CONFIG.manualSurge || 1.0;
     }
@@ -7380,9 +7399,9 @@ function toServiceBool(val) {
 
     var mult = surgeMultiplierFor(type);
 
-    // Night surge check (10 PM to 6 AM: 20% driver night bonus)
+    // Night surge check (10 PM to 6 AM: only when surgeMode is not OFF)
     var hr = new Date().getHours();
-    if(hr >= 22 || hr < 6){
+    if(FARE_CONFIG.surgeMode !== 'off' && (hr >= 22 || hr < 6)){
       mult = mult * (FARE_CONFIG.nightSurge || 1.2);
     }
 
@@ -7419,7 +7438,7 @@ function toServiceBool(val) {
 
       var countEl = document.getElementById('rt-count-' + type);
       var priceEl = document.getElementById('rt-price-' + type);
-      if(countEl) countEl.textContent = count > 0 ? (count + ' waiting') : (type === 'auto_share' ? 'Shared' : 'none waiting');
+      if(countEl) countEl.textContent = count > 0 ? (count + ' nearby') : (type === 'auto_share' ? 'Shared' : 'On demand');
       if(priceEl){
         priceEl.textContent = 'Rs ' + price;
         priceEl.classList.toggle('surge', mult > 1);

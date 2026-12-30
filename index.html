@@ -287,6 +287,63 @@
       box-shadow: 0 8px 20px rgba(245, 158, 11, 0.30);
       letter-spacing: -0.2px;
     }
+    /* Modern Choose-Your-Ride Grid (#screen-lot) */
+    #user-app-root #ride-type-row.ride-type-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      padding: 0 16px;
+      margin: 0;
+    }
+    #user-app-root #ride-type-row .ride-type-card {
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      padding: 12px 12px;
+      border-radius: 14px;
+      border: 1.5px solid #e2e8f0;
+      background: #fff;
+      min-height: 68px;
+      gap: 8px;
+    }
+    #user-app-root #ride-type-row .ride-type-card.selected {
+      border-color: #10b981;
+      background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%);
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.16);
+      transform: translateY(-2px);
+    }
+    #user-app-root #ride-type-row .rt-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    #user-app-root #ride-type-row .ride-type-card .rt-icon {
+      width: 30px;
+      height: 30px;
+      margin-bottom: 0;
+      flex-shrink: 0;
+    }
+    #user-app-root #ride-type-row .ride-type-card .rt-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.15;
+    }
+    #user-app-root #ride-type-row .ride-type-card .rt-count {
+      font-size: 10.5px;
+      color: #64748b;
+      font-weight: 600;
+    }
+    #user-app-root #ride-type-row .ride-type-card .rt-price {
+      font-size: 13.5px;
+      font-weight: 900;
+      color: #0f172a;
+      margin-top: 0;
+      flex-shrink: 0;
+    }
   </style>
 <script src="offline-detector.js"></script>
 </head>
@@ -334,16 +391,13 @@
         <div style="display:flex; align-items:center; gap:8px;">
           <img src="logo.png" alt="Rydealot" style="width:34px; height:34px; object-fit:contain; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
           <div>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <h2 style="font-size: 1.15rem; font-weight: 900; color: var(--text); margin:0; line-height:1.1;">Rydealot</h2>
-              <span style="font-size:9px; font-weight:900; background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; padding:1.5px 6px; border-radius:99px; letter-spacing:0.4px;">SUPERMAPS</span>
-            </div>
+            <h2 style="font-size: 1.18rem; font-weight: 900; color: var(--text); margin:0; line-height:1.1;">Rydealot</h2>
             <p style="font-size: 11.5px; color: var(--text-mute); margin:2px 0 0; font-weight:600;" id="user-greeting-text">Hey there! Where are you heading today? 👋</p>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
           <img src="assets/mascot-namaste.png" id="home-mascot-img" alt="Rydo" style="width:38px; height:auto; object-fit:contain; filter:drop-shadow(0 2px 5px rgba(0,0,0,0.14));">
-          <a href="orders.html" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:99px; padding:6px 10px; font-size:11.5px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Orders">📦 Orders</a>
+          <a href="orders.html" id="btn-open-my-rides" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:99px; padding:6px 10px; font-size:11.5px; font-weight:800; text-decoration:none; display:flex; align-items:center; gap:4px; color:var(--text);" title="My Rides & Orders">🧾 My Rides</a>
           <a href="profile.html" id="btn-open-user-profile" style="background:var(--bg); border:1.5px solid var(--border); border-radius:50%; width:34px; height:34px; display:flex; align-items:center; justify-content:center; font-size:15px; text-decoration:none; color:inherit; overflow:hidden;" title="My Profile"><span id="user-avatar-slot">👤</span></a>
         </div>
       </div>
@@ -649,52 +703,54 @@
         <i class="ti ti-bolt"></i>
         <span id="surge-text">Peak time &mdash; prices are higher than usual</span>
       </div>
-      <p class="recent-title" style="margin:14px 18px 8px;">Choose your ride</p>
+      <p class="recent-title" style="margin:12px 16px 8px; font-weight:800; font-size:13px; color:#0f172a;">Choose your ride</p>
       <div class="ride-type-row" id="ride-type-row">
         <button class="ride-type-card selected" data-type="bike" id="ridetype-bike">
           <span class="rt-icon" id="rt-icon-bike"></span>
-          <span class="rt-name">Bike</span>
-          <span class="rt-count" id="rt-count-bike">3 waiting</span>
+          <span class="rt-meta">
+            <span class="rt-name">Bike</span>
+            <span class="rt-count" id="rt-count-bike">On demand</span>
+          </span>
           <span class="rt-price" id="rt-price-bike">Rs 35</span>
         </button>
         <button class="ride-type-card" data-type="auto" id="ridetype-auto">
           <span class="rt-icon" id="rt-icon-auto"></span>
-          <span class="rt-name">Auto</span>
-          <span class="rt-count" id="rt-count-auto">3 waiting</span>
+          <span class="rt-meta">
+            <span class="rt-name">Auto</span>
+            <span class="rt-count" id="rt-count-auto">On demand</span>
+          </span>
           <span class="rt-price" id="rt-price-auto">Rs 55</span>
         </button>
         <button class="ride-type-card" data-type="auto_share" id="ridetype-auto_share">
           <span class="rt-icon" id="rt-icon-auto_share">👥</span>
-          <span class="rt-name">Auto Share</span>
-          <span class="rt-count" id="rt-count-auto_share">Shared</span>
+          <span class="rt-meta">
+            <span class="rt-name">Auto Share</span>
+            <span class="rt-count" id="rt-count-auto_share">Shared</span>
+          </span>
           <span class="rt-price" id="rt-price-auto_share">Rs 25</span>
         </button>
-        <a href="sage.html" class="ride-type-card" id="ridetype-sage" style="text-decoration:none; color:inherit; border-color:#38bdf8; background:#f0f9ff;">
-          <span class="rt-icon">📦</span>
-          <span class="rt-name" style="color:#0369a1; font-weight:800;">Sage Parcel</span>
-          <span class="rt-count" style="color:#0284c7; font-weight:700;">Fast Bike</span>
-          <span class="rt-price" style="color:#0369a1; font-weight:900;">Rs 45</span>
-        </a>
         <button class="ride-type-card" data-type="car" id="ridetype-car">
           <span class="rt-icon" id="rt-icon-car"></span>
-          <span class="rt-name">Car / Cab</span>
-          <span class="rt-count" id="rt-count-car">2 waiting</span>
+          <span class="rt-meta">
+            <span class="rt-name">Car / Cab</span>
+            <span class="rt-count" id="rt-count-car">On demand</span>
+          </span>
           <span class="rt-price" id="rt-price-car">Rs 89</span>
         </button>
       </div>
-      <p class="hint">Tap any vehicle in the lot to see rider details before booking</p>
+      <p class="hint" style="margin:10px 16px 0; font-size:11px; color:#64748b;">Select a vehicle above or tap a waiting captain in the lot</p>
       
-      <!-- Promo Code & Smart Discount Field -->
-      <div style="padding: 10px 18px 0;" id="promo-field-container">
+      <!-- Promo Code & Smart Discount Field (Hidden unless enabled by Admin) -->
+      <div style="padding: 10px 16px 0; display: none;" id="promo-field-container">
         <div style="display:flex; gap:8px;">
-          <input type="text" id="input-promo-code" placeholder="Enter Promo Code (e.g. FIRST3, WARANGAL)" style="flex:1; text-transform:uppercase; font-size:11.5px; font-weight:700; padding:8px 12px; border-radius:10px; border:1.5px solid var(--border); background:var(--bg); color:var(--text);">
-          <button type="button" id="btn-apply-promo" style="background:var(--accent); color:#fff; border:none; border-radius:10px; padding:8px 14px; font-size:12px; font-weight:800; cursor:pointer;">Apply</button>
+          <input type="text" id="input-promo-code" placeholder="Enter Promo Code" style="flex:1; text-transform:uppercase; font-size:12px; font-weight:700; padding:10px 12px; border-radius:10px; border:1.5px solid var(--border); background:var(--bg); color:var(--text);">
+          <button type="button" id="btn-apply-promo" style="background:#0f172a; color:#fff; border:none; border-radius:10px; padding:10px 16px; font-size:12px; font-weight:800; cursor:pointer;">Apply</button>
         </div>
         <div id="promo-status-msg" style="font-size:11px; font-weight:700; margin-top:4px; display:none;"></div>
       </div>
 
-      <!-- Refer & Earn Free Rides Card -->
-      <div style="margin: 12px 18px 0; background: linear-gradient(135deg, rgba(255,176,32,0.12), rgba(29,158,117,0.12)); border: 1.5px solid rgba(255,176,32,0.3); border-radius: 14px; padding: 14px;" id="referral-card-container">
+      <!-- Refer & Earn Free Rides Card (Hidden unless Referral Program is enabled in Admin) -->
+      <div style="display:none; margin: 12px 16px 0; background: linear-gradient(135deg, rgba(255,176,32,0.12), rgba(29,158,117,0.12)); border: 1.5px solid rgba(255,176,32,0.3); border-radius: 14px; padding: 14px;" id="referral-card-container">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <div style="font-weight:900; font-size:12.5px; color:var(--text); display:flex; align-items:center; gap:6px;">
             <span>🎁 Refer & Earn Free Rides</span>
@@ -711,7 +767,7 @@
 
         <div style="display:flex; gap:6px;">
           <input type="text" id="input-friend-ref-code" placeholder="Enter Friend's Referral Code" style="flex:1; text-transform:uppercase; font-size:11px; font-weight:700; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text);">
-          <button type="button" id="btn-claim-ref-code" onclick="claimFriendRefCode()" style="background:var(--accent-teal); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:800; cursor:pointer;">Claim Bonus</button>
+          <button type="button" id="btn-claim-ref-code" onclick="claimFriendRefCode()" style="background:#0d9488; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:11px; font-weight:800; cursor:pointer;">Claim Bonus</button>
         </div>
         <div id="ref-status-msg" style="font-size:11px; font-weight:700; margin-top:6px; display:none;"></div>
       </div>
@@ -756,7 +812,7 @@
           Standard ride without escort observation.
         </div>
       </div>
-      <button class="btn" id="book-btn">Book nearest bike &mdash; Rs 35</button>
+      <button class="btn rd-cta-primary" id="book-btn">Book nearest bike &mdash; Rs 35</button>
     </div>
   </div>
 
