@@ -587,6 +587,13 @@
     this.remove();
   };
 
+  function normalizeMapColor(c, fallback) {
+    if (typeof c !== 'string' || !c.trim() || c.indexOf('var(') !== -1) {
+      return fallback || '#2563EB';
+    }
+    return c.trim();
+  }
+
   // 5. Polyline Adapter (WebGL GeoJSON LineString)
   var _polyCounter = 0;
   function SupermapsPolylineAdapter(coords, options) {
@@ -629,7 +636,7 @@
       });
 
       var paint = {
-        'line-color': self.options.color || '#38BDF8',
+        'line-color': normalizeMapColor(self.options.color, '#2563EB'),
         'line-width': self.options.weight || 4,
         'line-opacity': self.options.opacity !== undefined ? self.options.opacity : 0.85
       };
@@ -677,6 +684,32 @@
     return this;
   };
 
+  SupermapsPolylineAdapter.prototype.setStyle = function(styleOpts) {
+    if (!styleOpts || typeof styleOpts !== 'object') return this;
+    this.options = Object.assign({}, this.options, styleOpts);
+    if (!this._mapAdapter) return this;
+    var self = this;
+    var ml = this._mapAdapter._map || this._mapAdapter;
+    this._mapAdapter.whenReady(function() {
+      try {
+        if (!ml.getLayer(self.id)) return;
+        if (styleOpts.color !== undefined) {
+          ml.setPaintProperty(self.id, 'line-color', normalizeMapColor(styleOpts.color, '#2563EB'));
+        }
+        if (styleOpts.weight !== undefined) {
+          ml.setPaintProperty(self.id, 'line-width', styleOpts.weight);
+        }
+        if (styleOpts.opacity !== undefined) {
+          ml.setPaintProperty(self.id, 'line-opacity', styleOpts.opacity);
+        }
+        if (styleOpts.dashArray !== undefined) {
+          ml.setPaintProperty(self.id, 'line-dasharray', styleOpts.dashArray ? [2, 2] : [1, 0]);
+        }
+      } catch (e) {}
+    });
+    return this;
+  };
+
   SupermapsPolylineAdapter.prototype.remove = function() {
     if (!this._mapAdapter) return this;
     var ml = this._mapAdapter._map || this._mapAdapter;
@@ -711,7 +744,7 @@
       });
 
       var paint = {
-        'line-color': this.options.color || '#38BDF8',
+        'line-color': normalizeMapColor(this.options.color, '#2563EB'),
         'line-width': this.options.weight || 4,
         'line-opacity': this.options.opacity !== undefined ? this.options.opacity : 0.85
       };

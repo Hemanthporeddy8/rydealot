@@ -425,6 +425,8 @@ function toServiceBool(val) {
 
         var nameInput = document.getElementById('login-name');
         if (nameInput) nameInput.value = sess.name || '';
+        var nameWrap = document.getElementById('rd-name-wrapper');
+        if (nameWrap && sess.name && sess.name.trim()) nameWrap.style.display = 'none';
         if (typeof state !== 'undefined') state.userName = sess.name || '';
         try {
           localStorage.setItem('rydealot_user', JSON.stringify({ name: sess.name, phone: sess.phone, email: sess.email }));
@@ -479,6 +481,8 @@ function toServiceBool(val) {
 
         var nameInput = document.getElementById('login-name');
         if (nameInput) nameInput.value = sess.name || '';
+        var nameWrap = document.getElementById('rd-name-wrapper');
+        if (nameWrap && sess.name && sess.name.trim()) nameWrap.style.display = 'none';
         var pName = document.getElementById('prof-name');
         var pEmail = document.getElementById('prof-email');
         var pAvatar = document.getElementById('prof-avatar');
@@ -5257,14 +5261,16 @@ function toServiceBool(val) {
       if (resolved) {
         txt.textContent = resolved.full;
         var dropInput = document.getElementById('drop-input');
-        if (dropInput) {
+        if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0 || dropInput.value.indexOf('Pinned Destination') === 0)) {
           dropInput.value = resolved.friendly;
           state.drop = resolved.friendly;
+        } else if (dropInput && dropInput.value) {
+          state.drop = dropInput.value;
         }
       } else {
         txt.textContent = lat.toFixed(4) + ', ' + lng.toFixed(4);
         var dropInput = document.getElementById('drop-input');
-        if (dropInput) {
+        if (dropInput && (!dropInput.value || dropInput.value.indexOf('Locating') === 0)) {
           dropInput.value = 'Pinned Destination (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')';
           state.drop = dropInput.value;
         }
@@ -5274,18 +5280,8 @@ function toServiceBool(val) {
   }
 
   function renderSetupMapLandmarks() {
-    if (!state.destMap || typeof TELANGANA_LANDMARKS === 'undefined') return;
-    TELANGANA_LANDMARKS.slice(0, 16).forEach(function(lm) {
-      var iconEmoji = lm.type === 'bus_stop' ? '🚌' : (lm.type === 'station' ? '🚆' : (lm.type === 'hospital' ? '🏥' : (lm.type === 'school' ? '🏫' : (lm.type === 'temple' ? '🛕' : (lm.type === 'restaurant' ? '🍗' : '📍')))));
-      L.marker([lm.lat, lm.lng], {
-        icon: L.divIcon({
-          html: '<div style="background:rgba(255,255,255,0.92); border:1.5px solid #1c1e21; color:#1c1e21; padding:2px 6px; border-radius:6px; font-weight:800; font-size:10px; display:flex; align-items:center; gap:3px; box-shadow:0 3px 8px rgba(0,0,0,0.25); white-space:nowrap;"><span>'+iconEmoji+'</span><span>'+lm.name.split('(')[0].trim()+'</span></div>',
-          className: 'custom-map-landmark-badge',
-          iconSize: [110, 20],
-          iconAnchor: [55, 10]
-        })
-      }).addTo(state.destMap);
-    });
+    // Kept clean so vector map labels, Pickup/Drop pins, and route polyline stay unobstructed.
+    return;
   }
 
   // ── RESILIENT MULTI-PROVIDER ROUTING ENGINE (Zero Rate Limits & Auto-Failover) ──
@@ -5334,15 +5330,15 @@ function toServiceBool(val) {
   function updateSetupMapMarkers() {
     if (!state.destMap) return;
 
-    // 1. Pickup Marker (Green Dot)
+    // 1. Pickup Marker (High-visibility Emerald Pin)
     if (state.lat && state.lng) {
       if (!state.setupPickupMarker) {
         state.setupPickupMarker = L.marker([state.lat, state.lng], {
           icon: L.divIcon({
-            html: '<div style="background-color:var(--green); width:14px; height:14px; border-radius:50%; border:2px solid white; box-shadow:0 0 5px rgba(0,0,0,0.4);"></div>',
+            html: '<div style="background:#10b981; color:#fff; width:24px; height:24px; border-radius:50%; border:2.5px solid #fff; box-shadow:0 4px 12px rgba(16,185,129,0.5); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; position:relative; z-index:20;">P</div>',
             className: 'custom-pickup-pin',
-            iconSize: [14, 14],
-            iconAnchor: [7, 7]
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
           })
         }).addTo(state.destMap);
       } else {
@@ -5355,15 +5351,15 @@ function toServiceBool(val) {
       }
     }
 
-    // 2. Drop Marker (Red Dot)
+    // 2. Drop Marker (High-visibility Crimson Pin)
     if (state.destLat && state.destLng) {
       if (!state.setupDropMarker) {
         state.setupDropMarker = L.marker([state.destLat, state.destLng], {
           icon: L.divIcon({
-            html: '<div style="background-color:var(--red); width:14px; height:14px; border-radius:50%; border:2px solid white; box-shadow:0 0 5px rgba(0,0,0,0.4);"></div>',
+            html: '<div style="background:#ef4444; color:#fff; width:24px; height:24px; border-radius:8px; border:2.5px solid #fff; box-shadow:0 4px 12px rgba(239,68,68,0.5); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; position:relative; z-index:21;">D</div>',
             className: 'custom-drop-pin',
-            iconSize: [14, 14],
-            iconAnchor: [7, 7]
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
           })
         }).addTo(state.destMap);
       } else {
@@ -5378,25 +5374,24 @@ function toServiceBool(val) {
       if (state.lat && state.lng) updateMapAddressPill(state.lat, state.lng);
     }
 
-    // 3. Polyline and Bounds Fitting (Actual Street Routing using Multi-Provider Router)
+    // 3. Polyline and Bounds Fitting (Real Hex WebGL Color + fitBounds)
     if (state.lat && state.lng && state.destLat && state.destLng) {
       fetchRydealotRoute(state.lng, state.lat, state.destLng, state.destLat, { overview: 'full' })
         .then(function(data) {
           if (data && data.routes && data.routes.length > 0) {
             var coords = data.routes[0].geometry.coordinates;
-            var path = coords.map(function(c) { return [c[1], c[0]]; }); // Convert [lng, lat] to [lat, lng]
-            
+            var path = coords.map(function(c) { return [c[1], c[0]]; });
             if (state.setupPolyline) {
               state.setupPolyline.setLatLngs(path);
-              state.setupPolyline.setStyle({ color: 'var(--accent)', dashArray: null, weight: 4 });
+              state.setupPolyline.setStyle({ color: '#2563EB', dashArray: null, weight: 5, opacity: 0.92 });
             } else {
               state.setupPolyline = L.polyline(path, {
-                color: 'var(--accent)',
-                weight: 4,
-                opacity: 0.8
+                color: '#2563EB',
+                weight: 5,
+                opacity: 0.92
               }).addTo(state.destMap);
             }
-            state.destMap.fitBounds(L.latLngBounds(path), { padding: [50, 50] });
+            state.destMap.fitBounds(L.latLngBounds(path), { padding: [55, 55] });
           } else {
             drawStraightLine();
           }
@@ -5423,15 +5418,16 @@ function toServiceBool(val) {
       ];
       if (state.setupPolyline) {
         state.setupPolyline.setLatLngs(points);
-        state.setupPolyline.setStyle({ color: 'var(--accent)', dashArray: '4, 6', weight: 3 });
+        state.setupPolyline.setStyle({ color: '#D97706', dashArray: '4, 6', weight: 3.5, opacity: 0.9 });
       } else {
         state.setupPolyline = L.polyline(points, {
-          color: 'var(--accent)',
+          color: '#D97706',
           dashArray: '4, 6',
-          weight: 3
+          weight: 3.5,
+          opacity: 0.9
         }).addTo(state.destMap);
       }
-      state.destMap.fitBounds(L.latLngBounds(points), { padding: [50, 50] });
+      state.destMap.fitBounds(L.latLngBounds(points), { padding: [55, 55] });
     }
   }
 
