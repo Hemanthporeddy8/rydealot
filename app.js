@@ -7095,8 +7095,8 @@ function toServiceBool(val) {
       }
 
       if (headerRidesBtn) {
-        headerRidesBtn.textContent = '📦 Orders';
-        headerRidesBtn.title = 'My Orders & Deliveries';
+        headerRidesBtn.textContent = '🕒 History';
+        headerRidesBtn.title = 'Order & Ride History';
         headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
@@ -7134,8 +7134,8 @@ function toServiceBool(val) {
       }
 
       if (headerRidesBtn) {
-        headerRidesBtn.textContent = '🧾 My Rides';
-        headerRidesBtn.title = 'My Rides & Orders';
+        headerRidesBtn.textContent = '🕒 History';
+        headerRidesBtn.title = 'Ride & Order History';
         headerRidesBtn.setAttribute('href', 'orders.html');
       }
 
@@ -8663,7 +8663,11 @@ function toServiceBool(val) {
       var dropInput = document.getElementById('drop-input');
       if (nameInput && saved.userName) nameInput.value = saved.userName;
       if (pickupInput && saved.pickup) pickupInput.value = saved.pickup;
-      if (dropInput && saved.drop) dropInput.value = saved.drop;
+      if (dropInput && saved.destLat && saved.destLng && saved.drop && saved.drop !== 'Destination') {
+        dropInput.value = saved.drop;
+      } else if (dropInput) {
+        dropInput.value = '';
+      }
 
       // Update lot screen header & info
       var lotTitle = document.getElementById('lot-title');
