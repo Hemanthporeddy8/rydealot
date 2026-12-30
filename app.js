@@ -5903,36 +5903,34 @@ function toServiceBool(val) {
   function updateSimpleViewPrices() {
     ['bike', 'auto', 'auto_share', 'car'].forEach(function(t){
       var tKey = t.replace('_', '-');
-      var priceEl = document.getElementById('simple-price-' + tKey);
-      if (priceEl) priceEl.textContent = 'Rs ' + currentPriceFor(t);
+      var info = getRideCardDisplayState(t);
+      var priceEl = document.getElementById('simple-price-' + t) || document.getElementById('simple-price-' + tKey);
+      if (priceEl) priceEl.textContent = info.priceText;
       var card = document.querySelector('.simple-ride-card[data-type="' + t + '"]');
       if (card) {
         var lockBadgeId = 'simple-zone-lock-' + tKey;
         var existingLock = document.getElementById(lockBadgeId);
-        if (window.RydealotGeofence && typeof window.RydealotGeofence.isPickupAllowedForService === 'function') {
-          var pCoords = (state.lat && state.lng) ? { lat: state.lat, lng: state.lng } : null;
-          var clientPhone = state.phone || state.userPhone;
-          var zoneCheck = window.RydealotGeofence.isPickupAllowedForService(t, pCoords, clientPhone);
-          if (!zoneCheck.allowed) {
-            card.style.opacity = '0.68';
-            var lockText = (zoneCheck.liveCities && zoneCheck.liveCities.length)
-              ? ('📍 Live only in: ' + zoneCheck.liveCities.join(', '))
-              : '📍 Not live in your area yet';
-            if (!existingLock) {
-              var badge = document.createElement('div');
-              badge.id = lockBadgeId;
-              badge.style.cssText = 'font-size:10px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:2px 6px; margin-top:4px; display:inline-block;';
-              badge.textContent = lockText;
-              var metaCol = card.querySelector('div > div:last-child');
-              if (metaCol) metaCol.appendChild(badge);
-            } else {
-              existingLock.textContent = lockText;
-              existingLock.style.display = 'inline-block';
-            }
+        if (info.isBlocked || info.isEmpty) {
+          card.style.opacity = info.isBlocked ? '0.55' : '0.68';
+          var badgeText = info.isBlocked
+            ? ((info.geoStatus.liveCities && info.geoStatus.liveCities.length)
+                ? ('📍 Live only in: ' + info.geoStatus.liveCities.join(', '))
+                : ('📍 ' + info.subText))
+            : 'No riders nearby';
+          if (!existingLock) {
+            var badge = document.createElement('div');
+            badge.id = lockBadgeId;
+            badge.style.cssText = 'font-size:10px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:2px 6px; margin-top:4px; display:inline-block;';
+            badge.textContent = badgeText;
+            var metaCol = card.querySelector('div > div:last-child');
+            if (metaCol) metaCol.appendChild(badge);
           } else {
-            card.style.opacity = '1';
-            if (existingLock) existingLock.style.display = 'none';
+            existingLock.textContent = badgeText;
+            existingLock.style.display = 'inline-block';
           }
+        } else {
+          card.style.opacity = '1';
+          if (existingLock) existingLock.style.display = 'none';
         }
         if (state.selectedRideType === t) {
           card.classList.add('active');
@@ -7481,42 +7479,82 @@ function toServiceBool(val) {
     return { allowed: true };
   }
 
+  function getRideCardDisplayState(type) {
+    var count = countByType(type);
+    var price = currentPriceFor(type);
+    var mult = surgeMultiplierFor(type);
+    var geoStatus = getVehicleGeofenceStatus(type);
+    var isBlocked = !geoStatus.allowed;
+    var isEmpty = !isBlocked && count <= 0;
+
+    if (isBlocked) {
+      return {
+        count: count,
+        price: price,
+        mult: mult,
+        geoStatus: geoStatus,
+        isBlocked: true,
+        isEmpty: false,
+        opacity: '0.52',
+        subText: geoStatus.reason === 'DISTANCE_EXCEEDED' ? ('Max ' + geoStatus.maxAllowedKm + ' km') : 'No service in area',
+        subColor: '#dc2626',
+        subWeight: '800',
+        priceText: 'Unavailable',
+        hasSurge: false
+      };
+    }
+    if (isEmpty) {
+      return {
+        count: 0,
+        price: price,
+        mult: mult,
+        geoStatus: geoStatus,
+        isBlocked: false,
+        isEmpty: true,
+        opacity: '0.62',
+        subText: 'No riders nearby',
+        subColor: '#64748b',
+        subWeight: '700',
+        priceText: '--',
+        hasSurge: false
+      };
+    }
+    return {
+      count: count,
+      price: price,
+      mult: mult,
+      geoStatus: geoStatus,
+      isBlocked: false,
+      isEmpty: false,
+      opacity: '1',
+      subText: count + ' nearby',
+      subColor: '',
+      subWeight: '',
+      priceText: 'Rs ' + price,
+      hasSurge: mult > 1
+    };
+  }
+
   function refreshSurgeAndFares(){
     var types = ['bike', 'auto', 'auto_share', 'car'];
     var anySurge = false;
     types.forEach(function(type){
-      var count = countByType(type);
-      var price = currentPriceFor(type);
-      var mult = surgeMultiplierFor(type);
-      var geoStatus = getVehicleGeofenceStatus(type);
-      if(mult > 1 && geoStatus.allowed) anySurge = true;
+      var info = getRideCardDisplayState(type);
+      if(info.hasSurge) anySurge = true;
 
       var cardEl = document.getElementById('ridetype-' + type);
       var countEl = document.getElementById('rt-count-' + type);
       var priceEl = document.getElementById('rt-price-' + type);
 
-      if (!geoStatus.allowed) {
-        if (cardEl) cardEl.style.opacity = '0.52';
-        if (countEl) {
-          countEl.textContent = geoStatus.reason === 'DISTANCE_EXCEEDED' ? ('Max ' + geoStatus.maxAllowedKm + ' km') : 'No service in area';
-          countEl.style.color = '#dc2626';
-          countEl.style.fontWeight = '800';
-        }
-        if (priceEl) {
-          priceEl.textContent = 'Unavailable';
-          priceEl.classList.remove('surge');
-        }
-      } else {
-        if (cardEl) cardEl.style.opacity = '1';
-        if (countEl) {
-          countEl.textContent = count > 0 ? (count + ' nearby') : (type === 'auto_share' ? 'Shared' : 'On demand');
-          countEl.style.color = '';
-          countEl.style.fontWeight = '';
-        }
-        if (priceEl) {
-          priceEl.textContent = 'Rs ' + price;
-          priceEl.classList.toggle('surge', mult > 1);
-        }
+      if (cardEl) cardEl.style.opacity = info.opacity;
+      if (countEl) {
+        countEl.textContent = info.subText;
+        countEl.style.color = info.subColor;
+        countEl.style.fontWeight = info.subWeight;
+      }
+      if (priceEl) {
+        priceEl.textContent = info.priceText;
+        priceEl.classList.toggle('surge', info.hasSurge);
       }
     });
     updateReferralCardUI();
@@ -7537,19 +7575,32 @@ function toServiceBool(val) {
     }
   }
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('rydealot_geofence_updated', function() {
+      if (typeof refreshSurgeAndFares === 'function') {
+        refreshSurgeAndFares();
+      }
+    });
+  }
+
   function updateBookButton(){
     var btn = document.getElementById('book-btn');
     if (!btn) return;
     var type = state.selectedRideType || 'bike';
-    var price = currentPriceFor(type);
-    var count = countByType(type);
+    var info = getRideCardDisplayState(type);
     var typeLabel = vehicleLabelOf(type);
-    var geoStatus = getVehicleGeofenceStatus(type);
 
-    if (!geoStatus.allowed) {
-      btn.textContent = (geoStatus.reason === 'DISTANCE_EXCEEDED')
-        ? ('🚫 ' + typeLabel + ' limit ' + geoStatus.maxAllowedKm + ' km — Tap for Cargo')
+    if (info.isBlocked) {
+      btn.textContent = (info.geoStatus.reason === 'DISTANCE_EXCEEDED')
+        ? ('🚫 ' + typeLabel + ' limit ' + info.geoStatus.maxAllowedKm + ' km — Tap for Cargo')
         : ('🚫 No ' + typeLabel + ' service in this area');
+      btn.style.opacity = '0.78';
+      btn.classList.remove('btn-pop-anim');
+      return;
+    }
+
+    if (info.isEmpty) {
+      btn.textContent = 'No ' + typeLabel + ' riders nearby';
       btn.style.opacity = '0.78';
       btn.classList.remove('btn-pop-anim');
       return;
@@ -7565,13 +7616,9 @@ function toServiceBool(val) {
       escortFee = 49;
       escortTag = ' + Standby Escort';
     }
-    var totalPrice = price + escortFee;
+    var totalPrice = info.price + escortFee;
 
-    if(count > 0 || type === 'auto_share'){
-      btn.textContent = 'Book ' + typeLabel + escortTag + ' \u2014 Rs ' + totalPrice;
-    } else {
-      btn.textContent = 'Find ' + typeLabel + escortTag + ' nearby \u2014 Rs ' + totalPrice;
-    }
+    btn.textContent = 'Book ' + typeLabel + escortTag + ' \u2014 Rs ' + totalPrice;
     btn.classList.remove('btn-pop-anim');
     void btn.offsetWidth;
     btn.classList.add('btn-pop-anim');
