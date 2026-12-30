@@ -39,7 +39,7 @@
 <script src="supermaps/vendor/maplibre-gl.js"></script>
 <script src="supermaps/vendor/pmtiles.js"></script>
 <script src="supermaps/vendor/basemaps.js"></script>
-<script src="supermaps-adapter.js?v=7"></script>
+<script src="supermaps-adapter.js?v=8"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -389,8 +389,9 @@
 
           <div class="rd-route-row">
             <span class="rd-dot-drop"></span>
-            <div style="position:relative; flex:1; min-width:0;">
-              <input type="text" id="drop-input" class="rd-route-input" placeholder="Where to? Search city, landmark or village..." autocomplete="off">
+            <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center;">
+              <input type="text" id="drop-input" name="ryde_drop_search" class="rd-route-input" placeholder="Where to? Search city, landmark or village..." autocomplete="new-password">
+              <button type="button" id="btn-clear-drop" style="display:none; background:none; border:none; color:#94a3b8; font-size:14px; font-weight:800; cursor:pointer; padding:4px 6px; line-height:1;" title="Clear destination">✕</button>
               <div id="drop-suggestions" class="autocomplete-dropdown"></div>
             </div>
             <button type="button" id="btn-pick-drop-on-map" class="rd-inline-action" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">🗺️ Map</button>
@@ -454,8 +455,6 @@
           var link = document.getElementById('apk-download-link');
           if (isNativeShell) {
             if (card && card.parentNode) card.parentNode.removeChild(card);
-            var drvTab = document.getElementById('tab-link-driver');
-            if (drvTab && drvTab.parentNode) drvTab.parentNode.removeChild(drvTab);
           } else if (card && link) {
             link.setAttribute('href', 'https://play.google.com/store/apps/details?id=com.rydealot.www.twa');
             link.setAttribute('target', '_blank');
@@ -1041,6 +1040,6 @@
 
 <script src="geofence.js?v=4"></script>
 <script src="animations.js?v=3.4"></script>
-<script src="app.js?v=6.8"></script>
+<script src="app.js?v=6.9"></script>
 </body>
 </html>

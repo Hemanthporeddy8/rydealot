@@ -506,6 +506,9 @@
         el.style.width = options.icon.options.iconSize[0] + 'px';
         el.style.height = options.icon.options.iconSize[1] + 'px';
       }
+      el.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+      });
     }
 
     this._marker = new maplibregl.Marker({

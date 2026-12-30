@@ -5334,15 +5334,15 @@ function toServiceBool(val) {
   function updateSetupMapMarkers() {
     if (!state.destMap) return;
 
-    // 1. Pickup Marker (High-visibility Emerald Pin)
+    // 1. Pickup Marker (GPS Bullseye Pin)
     if (state.lat && state.lng) {
       if (!state.setupPickupMarker) {
         state.setupPickupMarker = L.marker([state.lat, state.lng], {
           icon: L.divIcon({
-            html: '<div style="background:#10b981; color:#fff; width:24px; height:24px; border-radius:50%; border:2.5px solid #fff; box-shadow:0 4px 12px rgba(16,185,129,0.5); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; position:relative; z-index:20;">P</div>',
+            html: '<div title="Pickup Location" style="width:22px; height:22px; border-radius:50%; background:rgba(16,185,129,0.22); display:flex; align-items:center; justify-content:center; position:relative; z-index:20;"><div style="width:13px; height:13px; border-radius:50%; background:#10b981; border:2.5px solid #fff; box-shadow:0 2px 8px rgba(16,185,129,0.55); display:flex; align-items:center; justify-content:center;"><div style="width:4px; height:4px; border-radius:50%; background:#fff;"></div></div></div>',
             className: 'custom-pickup-pin',
-            iconSize: [24, 24],
-            iconAnchor: [12, 12]
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
           })
         }).addTo(state.destMap);
       } else {
@@ -5355,15 +5355,15 @@ function toServiceBool(val) {
       }
     }
 
-    // 2. Drop Marker (High-visibility Crimson Pin)
+    // 2. Drop Marker (Crimson Pin)
     if (state.destLat && state.destLng) {
       if (!state.setupDropMarker) {
         state.setupDropMarker = L.marker([state.destLat, state.destLng], {
           icon: L.divIcon({
-            html: '<div style="background:#ef4444; color:#fff; width:24px; height:24px; border-radius:8px; border:2.5px solid #fff; box-shadow:0 4px 12px rgba(239,68,68,0.5); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; position:relative; z-index:21;">D</div>',
+            html: '<div title="Destination" style="width:20px; height:20px; border-radius:6px; background:#ef4444; border:2.5px solid #fff; box-shadow:0 4px 12px rgba(239,68,68,0.55); display:flex; align-items:center; justify-content:center; position:relative; z-index:21;"><div style="width:6px; height:6px; border-radius:50%; background:#fff;"></div></div>',
             className: 'custom-drop-pin',
-            iconSize: [24, 24],
-            iconAnchor: [12, 12]
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
           })
         }).addTo(state.destMap);
       } else {
@@ -5720,9 +5720,29 @@ function toServiceBool(val) {
     setupAutocomplete('drop-input', 'drop-suggestions', function(lat, lng){
       state.destLat = lat;
       state.destLng = lng;
+      var clearBtn = document.getElementById('btn-clear-drop');
+      if (clearBtn) clearBtn.style.display = 'inline-block';
       updateSetupMapMarkers();
       updateTripDistanceAndFares();
     });
+
+    var dropInputEl = document.getElementById('drop-input');
+    var clearDropBtn = document.getElementById('btn-clear-drop');
+    if (dropInputEl && clearDropBtn) {
+      var syncClearBtn = function() {
+        clearDropBtn.style.display = dropInputEl.value.trim() ? 'inline-block' : 'none';
+      };
+      dropInputEl.addEventListener('input', syncClearBtn);
+      clearDropBtn.addEventListener('click', function() {
+        dropInputEl.value = '';
+        state.drop = '';
+        state.destLat = null;
+        state.destLng = null;
+        clearDropBtn.style.display = 'none';
+        updateSetupMapMarkers();
+        updateTripDistanceAndFares();
+      });
+    }
 
     // Swap Pickup <-> Drop button
     var swapBtn = document.getElementById('btn-swap-route');
@@ -6752,10 +6772,30 @@ function toServiceBool(val) {
         }
         return expandedZone;
       } else {
-        if (countLabel) countLabel.textContent = 'No drivers available nearby';
-        if (bonusBanner) {
-          bonusBanner.style.display = 'flex';
-          if (bonusText) bonusText.textContent = 'No drivers active within 12 km. Searching nearby highway corridors...';
+        var allGeoBlocked = false;
+        var blockedCitiesHint = '';
+        if (window.RydealotGeofence && typeof window.RydealotGeofence.isPickupAllowedForService === 'function' && state.lat && state.lng) {
+          var pCoords = { lat: state.lat, lng: state.lng };
+          var cPhone = state.phone || state.userPhone;
+          var checks = ['bike', 'auto', 'car'].map(function(vt) {
+            return window.RydealotGeofence.isPickupAllowedForService(vt, pCoords, cPhone);
+          });
+          allGeoBlocked = checks.every(function(c) { return !c.allowed; });
+          var liveSet = checks.find(function(c) { return c.liveCities && c.liveCities.length > 0; });
+          if (liveSet) blockedCitiesHint = ' Live only in: ' + liveSet.liveCities.join(', ') + '.';
+        }
+        if (allGeoBlocked) {
+          if (countLabel) countLabel.textContent = 'No service in this area';
+          if (bonusBanner) {
+            bonusBanner.style.display = 'flex';
+            if (bonusText) bonusText.textContent = '📍 No service in this area yet.' + blockedCitiesHint;
+          }
+        } else {
+          if (countLabel) countLabel.textContent = 'No drivers available nearby';
+          if (bonusBanner) {
+            bonusBanner.style.display = 'flex';
+            if (bonusText) bonusText.textContent = 'No drivers active within 12 km. Searching nearby highway corridors...';
+          }
         }
         return [];
       }
@@ -7003,9 +7043,7 @@ function toServiceBool(val) {
     var rentalsBtn = isRentalsEnabled
       ? '<a id="tab-link-rentals" href="rentals.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_rentals_1797579290415.jpg" referrerpolicy="no-referrer" alt="Rentals" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Rentals</span></a>'
       : '';
-    var driverBtn = isNativeShell
-      ? ''
-      : '<a id="tab-link-driver" href="driver.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
+    var driverBtn = '<a id="tab-link-driver" href="driver.html" class="svc-switch-btn"><img src="/src/assets/images/mascot_driver_captain_1797587494875.jpg" referrerpolicy="no-referrer" alt="Driver" style="width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; flex-shrink:0;"><span>Driver</span></a>';
 
     switcherBar.innerHTML = ridesActive
       ? (ridesBtn + carpoolBtn + sageBtn + cargoBtn + rentalsBtn + driverBtn)
@@ -7427,6 +7465,22 @@ function toServiceBool(val) {
     return Math.max(15, total);
   }
 
+  function getVehicleGeofenceStatus(type) {
+    if (!window.RydealotGeofence) return { allowed: true };
+    var pCoords = (state.lat && state.lng) ? { lat: state.lat, lng: state.lng } : null;
+    var clientPhone = state.phone || state.userPhone;
+    if (typeof window.RydealotGeofence.isPickupAllowedForService === 'function') {
+      var res = window.RydealotGeofence.isPickupAllowedForService(type, pCoords, clientPhone);
+      if (!res.allowed) return res;
+    }
+    if (state.destLat && state.destLng && typeof window.RydealotGeofence.validateTrip === 'function') {
+      var dCoords = { lat: state.destLat, lng: state.destLng };
+      var tripRes = window.RydealotGeofence.validateTrip(type, pCoords, dCoords, state.tripDistanceKm, clientPhone);
+      if (!tripRes.allowed) return tripRes;
+    }
+    return { allowed: true };
+  }
+
   function refreshSurgeAndFares(){
     var types = ['bike', 'auto', 'auto_share', 'car'];
     var anySurge = false;
@@ -7434,14 +7488,35 @@ function toServiceBool(val) {
       var count = countByType(type);
       var price = currentPriceFor(type);
       var mult = surgeMultiplierFor(type);
-      if(mult > 1) anySurge = true;
+      var geoStatus = getVehicleGeofenceStatus(type);
+      if(mult > 1 && geoStatus.allowed) anySurge = true;
 
+      var cardEl = document.getElementById('ridetype-' + type);
       var countEl = document.getElementById('rt-count-' + type);
       var priceEl = document.getElementById('rt-price-' + type);
-      if(countEl) countEl.textContent = count > 0 ? (count + ' nearby') : (type === 'auto_share' ? 'Shared' : 'On demand');
-      if(priceEl){
-        priceEl.textContent = 'Rs ' + price;
-        priceEl.classList.toggle('surge', mult > 1);
+
+      if (!geoStatus.allowed) {
+        if (cardEl) cardEl.style.opacity = '0.52';
+        if (countEl) {
+          countEl.textContent = geoStatus.reason === 'DISTANCE_EXCEEDED' ? ('Max ' + geoStatus.maxAllowedKm + ' km') : 'No service in area';
+          countEl.style.color = '#dc2626';
+          countEl.style.fontWeight = '800';
+        }
+        if (priceEl) {
+          priceEl.textContent = 'Unavailable';
+          priceEl.classList.remove('surge');
+        }
+      } else {
+        if (cardEl) cardEl.style.opacity = '1';
+        if (countEl) {
+          countEl.textContent = count > 0 ? (count + ' nearby') : (type === 'auto_share' ? 'Shared' : 'On demand');
+          countEl.style.color = '';
+          countEl.style.fontWeight = '';
+        }
+        if (priceEl) {
+          priceEl.textContent = 'Rs ' + price;
+          priceEl.classList.toggle('surge', mult > 1);
+        }
       }
     });
     updateReferralCardUI();
@@ -7469,7 +7544,18 @@ function toServiceBool(val) {
     var price = currentPriceFor(type);
     var count = countByType(type);
     var typeLabel = vehicleLabelOf(type);
+    var geoStatus = getVehicleGeofenceStatus(type);
 
+    if (!geoStatus.allowed) {
+      btn.textContent = (geoStatus.reason === 'DISTANCE_EXCEEDED')
+        ? ('🚫 ' + typeLabel + ' limit ' + geoStatus.maxAllowedKm + ' km — Tap for Cargo')
+        : ('🚫 No ' + typeLabel + ' service in this area');
+      btn.style.opacity = '0.78';
+      btn.classList.remove('btn-pop-anim');
+      return;
+    }
+
+    btn.style.opacity = '1';
     var escortFee = 0;
     var escortTag = '';
     if (state.selectedEscortPlan === 'plan1') {
@@ -7765,6 +7851,15 @@ function toServiceBool(val) {
 
   document.getElementById('book-btn').addEventListener('click', function(){
     var type = state.selectedRideType || 'bike';
+    var geoStatus = getVehicleGeofenceStatus(type);
+    if (!geoStatus.allowed) {
+      if (window.RydealotGeofence && typeof window.RydealotGeofence.showGeofenceModal === 'function') {
+        window.RydealotGeofence.showGeofenceModal(geoStatus);
+      } else {
+        toast('🚫 No ' + vehicleLabelOf(type) + ' service in this area');
+      }
+      return;
+    }
     var id = nearestId(type);
     if(!id){
       document.getElementById('bonus-text').textContent = 'No ' + type + 's nearby right now. Try a different vehicle type, or check back shortly.';
