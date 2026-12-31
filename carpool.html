@@ -738,11 +738,8 @@
           </label>
 
           <div>
-            <div style="font-size:10.5px; font-weight:800; color:#64748B;">Popular Routes:</div>
-            <div class="chip-row">
-              <button type="button" class="route-chip" onclick="quickFilterRoute('Hyderabad', 'Warangal')">Hyderabad → Warangal</button>
-              <button type="button" class="route-chip" onclick="quickFilterRoute('Warangal', 'Hyderabad')">Warangal → Hyderabad</button>
-              <button type="button" class="route-chip" onclick="quickFilterRoute('Miyapur', 'HITEC City')">Miyapur → HITEC City</button>
+            <div style="font-size:10.5px; font-weight:800; color:#64748B;">Active Routes:</div>
+            <div class="chip-row" id="cp-dynamic-route-chips">
               <button type="button" class="route-chip" onclick="quickFilterRoute('', '')">All Rides</button>
             </div>
           </div>
@@ -897,8 +894,8 @@
 
           <label class="toggle-row" style="cursor:pointer;">
             <div>
-              <div style="font-size:12px; font-weight:800; color:#0F766E;">🪪 Optional Govt ID Badge (Aadhaar / DL)</div>
-              <div style="font-size:10.5px; color:#64748B;">Optional — boosts co-passenger trust (No corporate email needed)</div>
+              <div style="font-size:12px; font-weight:800; color:#0F766E;">🪪 Willing to Show Govt ID at Pickup (Aadhaar / DL)</div>
+              <div style="font-size:10.5px; color:#64748B;">Optional — assure co-passengers you carry original ID on trip</div>
             </div>
             <input type="checkbox" id="cp-offer-id-badge" style="width:18px; height:18px; accent-color:#0D9488;">
           </label>
@@ -1320,7 +1317,7 @@
     _supermapsLoadPromise = loadScriptOnce('supermaps/vendor/maplibre-gl.js')
       .then(function() { return loadScriptOnce('supermaps/vendor/pmtiles.js'); })
       .then(function() { return loadScriptOnce('supermaps/vendor/basemaps.js'); })
-      .then(function() { return loadScriptOnce('supermaps-adapter.js?v=7'); })
+      .then(function() { return loadScriptOnce('supermaps-adapter.js?v=8'); })
       .then(function() { return !!(window.L && window.maplibregl); })
       .catch(function() {
         _supermapsLoadPromise = null;
@@ -2016,6 +2013,82 @@
     } catch (e) {}
   }
 
+  function matchesPlaceQuery(rideText, rawQuery) {
+    if (!rawQuery) return true;
+    var text = String(rideText || '').toLowerCase().replace(/[,./-]+/g, ' ');
+    var q = String(rawQuery || '').trim().toLowerCase().replace(/[,./-]+/g, ' ');
+    if (!q) return true;
+    if (text.indexOf(q) !== -1) return true;
+    var tokens = q.split(/\s+/).filter(function(t) { return t.length >= 2; });
+    return tokens.length > 0 && tokens.every(function(tok) {
+      return text.indexOf(tok) !== -1;
+    });
+  }
+
+  function renderDynamicRouteChips() {
+    var box = document.getElementById('cp-dynamic-route-chips');
+    if (!box) return;
+    var seen = {};
+    var routePairs = [];
+    carpoolRides.forEach(function(r) {
+      if (!r || r.status !== 'active' || isRideExpired(r)) return;
+      var fromCity = String(r.from || '').split(',')[0].trim();
+      var toCity = String(r.to || '').split(',')[0].trim();
+      if (!fromCity || !toCity) return;
+      var key = fromCity.toLowerCase() + '->' + toCity.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        routePairs.push({ from: fromCity, to: toCity });
+      }
+    });
+    var html = routePairs.slice(0, 4).map(function(p) {
+      var safeFrom = escapeHtml(p.from);
+      var safeTo = escapeHtml(p.to);
+      return '<button type="button" class="route-chip" data-from="' + safeFrom + '" data-to="' + safeTo + '">' + safeFrom + ' → ' + safeTo + '</button>';
+    }).join('');
+    html += '<button type="button" class="route-chip" data-from="" data-to="">All Rides</button>';
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.route-chip'), function(btn) {
+      btn.addEventListener('click', function() {
+        quickFilterRoute(btn.getAttribute('data-from') || '', btn.getAttribute('data-to') || '');
+      });
+    });
+  }
+
+  function updateMyTripsBadge(myReqs, myRides) {
+    var tabBtn = document.getElementById('cp-tab-my');
+    if (!tabBtn) return;
+    var myRideIdsMap = {};
+    (myRides || []).forEach(function(r) { myRideIdsMap[r.id] = true; });
+    var pendingIncoming = carpoolRequests.filter(function(rq) {
+      return myRideIdsMap[rq.rideId] && rq.status === 'pending';
+    }).length;
+    var waitingPay = (myReqs || []).filter(function(rq) {
+      return rq.status === 'approved' && (rq.contactLocked || (rq.matchFeeStatus === 'awaiting_payment' && (Number(rq.matchFeeDue) || 0) > 0));
+    }).length;
+    var totalAlerts = pendingIncoming + waitingPay;
+    tabBtn.textContent = totalAlerts > 0 ? ('🎫 My Trips (' + totalAlerts + ')') : '🎫 My Trips';
+  }
+
+  var _lastSeenPendingKeys = {};
+  function notifyOnNewActivity() {
+    var myPhone = normalizePhone(currentUser.phone);
+    var currentAlerts = 0;
+    carpoolRequests.forEach(function(rq) {
+      var isDriverAction = myPhone && rq.driverPhone && normalizePhone(rq.driverPhone) === myPhone && rq.status === 'pending';
+      var isPassengerApproved = myPhone && rq.passengerPhone && normalizePhone(rq.passengerPhone) === myPhone && rq.status === 'approved';
+      var sig = rq.id + ':' + rq.status;
+      if ((isDriverAction || isPassengerApproved) && !_lastSeenPendingKeys[sig]) {
+        currentAlerts++;
+      }
+      _lastSeenPendingKeys[sig] = true;
+    });
+    if (notifyOnNewActivity.initialized && currentAlerts > 0) {
+      showToast('🔔 Carpool update! Check My Trips for new request or approval.');
+    }
+    notifyOnNewActivity.initialized = true;
+  }
+
   window.loadCarpoolData = async function() {
     var loadedFromApi = false;
     try {
@@ -2043,7 +2116,9 @@
     }
 
     carpoolRides = carpoolRides.filter(function(r) { return !isRideExpired(r); });
+    notifyOnNewActivity();
     updateDriverCooldownBanner();
+    renderDynamicRouteChips();
     renderFindRides();
     renderMyCarpools();
   };
@@ -2068,8 +2143,8 @@
         return false;
       }
       if ((parseInt(r.seatsLeft, 10) || 0) < seatsQ) return false;
-      if (fromQ && String(r.from || '').toLowerCase().indexOf(fromQ) === -1) return false;
-      if (toQ && String(r.to || '').toLowerCase().indexOf(toQ) === -1) return false;
+      if (fromQ && !matchesPlaceQuery(r.from, fromQ)) return false;
+      if (toQ && !matchesPlaceQuery(r.to, toQ)) return false;
       if (dateQ && r.date && r.date !== dateQ) return false;
       if (womenOnlyQ && !r.womenOnly) return false;
       return true;
@@ -2103,7 +2178,7 @@
       var relLabel = '🛡️ ' + relScore + '% Reliable' + ((r.driverConfirmedCancels || 0) > 0 ? (' (' + r.driverConfirmedCancels + ' cancel)') : '');
       var badges = '<span class="badge ' + relClass + '">' + relLabel + '</span>' +
         ' <span class="badge badge-teal">📱 Phone Verified</span>';
-      if (r.idVerified) badges += ' <span class="badge badge-blue">🪪 Govt ID Verified</span>';
+      if (r.idVerified) badges += ' <span class="badge badge-blue">🪪 Original ID at Pickup</span>';
       if (r.womenOnly) badges += ' <span class="badge badge-rose">👩 Women Only</span>';
       if (r.ac !== false) badges += ' <span class="badge badge-slate">❄️ AC</span>';
       var expText = formatRideExpiry(r);
@@ -2357,10 +2432,13 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reqPayload)
       });
-      if (res.ok) {
-        var rData = await res.json();
-        reqPayload = (rData && rData.request) ? rData.request : rData;
+      var rData = await res.json().catch(function() { return {}; });
+      if (!res.ok) {
+        showToast(rData.error || 'Could not send seat request.');
+        await loadCarpoolData();
+        return;
       }
+      reqPayload = (rData && rData.request) ? rData.request : rData;
     } catch (e) {}
 
     carpoolRequests.unshift(reqPayload);
@@ -2572,8 +2650,7 @@
         var stColor = rq.status === 'approved' ? 'badge-teal' : (rq.status === 'pending' ? 'badge-amber' : 'badge-rose');
         var needsUnlock = rq.status === 'approved' && (rq.contactLocked || (rq.matchFeeStatus === 'awaiting_payment' && (Number(rq.matchFeeDue) || 0) > 0));
         var isUnlocked = rq.status === 'approved' && !needsUnlock;
-        var trackUrl = window.location.origin + '/track.html?id=' + encodeURIComponent(rq.rideId) + '&type=carpool';
-        var waMsg = encodeURIComponent('I am sharing a Rydealot Carpool ride: ' + rq.route + ' on ' + (rq.date || '') + ' ' + (rq.time || '') + '. Car: ' + (rq.carModel || '') + ' (' + (rq.carPlate || '') + '), Driver: ' + (rq.driverName || '') + ' (' + (rq.driverPhone || '') + '). Track live: ' + trackUrl);
+        var waMsg = encodeURIComponent('I am sharing a Rydealot Carpool ride: ' + rq.route + ' on ' + (rq.date || '') + ' ' + (rq.time || '') + '. Car: ' + (rq.carModel || '') + ' (' + (rq.carPlate || '') + '), Car Owner: ' + (rq.driverName || '') + ' (' + (rq.driverPhone || '') + '). Booked via Rydealot Carpool.');
 
         var statusBody = '';
         if (needsUnlock) {
@@ -2594,8 +2671,7 @@
               ? '<div style="font-size:11px; color:#047857; font-weight:700;">✅ Match Fee Paid: ₹' + rq.matchFeePaid + ' • Contact Unlocked (Non-Refundable)</div>'
               : '') +
             '<div style="display:flex; gap:6px; flex-wrap:wrap;">' +
-              '<a href="tel:' + escapeHtml(rq.driverPhone) + '" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center;">📞 Call Driver</a>' +
-              '<a href="track.html?id=' + encodeURIComponent(rq.rideId) + '&type=carpool" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center; color:#0369A1; border-color:#BAE6FD; background:#F0F9FF;">📍 Live Track</a>' +
+              '<a href="tel:' + escapeHtml(rq.driverPhone) + '" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center;">📞 Call Owner</a>' +
               '<a href="https://wa.me/?text=' + waMsg + '" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="text-decoration:none; flex:1; text-align:center; color:#15803D; border-color:#86EFAC; background:#F0FDF4;">📲 Share Trip</a>' +
             '</div>' +
             '<button type="button" class="btn-secondary" style="color:#B91C1C; border-color:#FECACA; font-size:11px;" onclick="requestPassengerCancel(\'' + escapeHtml(rq.id) + '\')">Cancel My Seat</button>';
@@ -2671,66 +2747,14 @@
           reqHtml +
           (r.status === 'active'
             ? '<div style="display:flex; gap:6px; margin-top:8px;">' +
-                '<button type="button" class="btn-secondary" style="flex:1; ' + (activeCarpoolWatchRideId === r.id ? 'background:#ECFDF5; color:#047857; border-color:#6EE7B7;' : 'color:#0369A1; border-color:#BAE6FD; background:#F0F9FF;') + '" onclick="toggleCarpoolLiveGps(\'' + escapeHtml(r.id) + '\')">' + (activeCarpoolWatchRideId === r.id ? '🟢 Sharing Live GPS (Tap to Stop)' : '📡 Share Live GPS') + '</button>' +
                 '<button type="button" class="btn-secondary" style="flex:1; color:#B91C1C; border-color:#FECACA;" onclick="cancelPublishedRide(\'' + escapeHtml(r.id) + '\')">Cancel Ride</button>' +
               '</div>'
             : '') +
         '</div>';
       }).join('');
     }
+    updateMyTripsBadge(myReqs, myRides);
   }
-
-  var activeCarpoolWatchId = null;
-  var activeCarpoolWatchRideId = null;
-  var lastCarpoolGpsSentAt = 0;
-
-  window.toggleCarpoolLiveGps = function(rideId) {
-    if (activeCarpoolWatchId !== null) {
-      var stoppedRideId = activeCarpoolWatchRideId;
-      try { navigator.geolocation.clearWatch(activeCarpoolWatchId); } catch (_) {}
-      activeCarpoolWatchId = null;
-      activeCarpoolWatchRideId = null;
-      fetch('/api/track/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: stoppedRideId, ended: true })
-      }).catch(function() {});
-      renderMyCarpools();
-      showToast('⏹ Live GPS sharing stopped.');
-      if (stoppedRideId === rideId) return;
-    }
-
-    if (!navigator.geolocation) {
-      showToast('GPS is not supported on this browser.');
-      return;
-    }
-
-    var ride = carpoolRides.find(function(r) { return r.id === rideId; });
-    activeCarpoolWatchRideId = rideId;
-    lastCarpoolGpsSentAt = 0;
-    activeCarpoolWatchId = navigator.geolocation.watchPosition(function(pos) {
-      var now = Date.now();
-      if (now - lastCarpoolGpsSentAt < 4000) return;
-      lastCarpoolGpsSentAt = now;
-      fetch('/api/track/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookingId: rideId,
-          riderId: ride && ride.driverPhone ? ride.driverPhone : 'carpool_owner',
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          heading: pos.coords.heading || 0,
-          speed: pos.coords.speed || 0
-        })
-      }).catch(function() {});
-    }, function() {
-      showToast('Please allow Location access to share live GPS.');
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
-
-    renderMyCarpools();
-    showToast('📡 Live GPS sharing started! Passengers can now track your ride.');
-  };
 
   var offerPhoneEl = document.getElementById('cp-offer-phone');
   if (offerPhoneEl) {
@@ -2754,14 +2778,35 @@
   checkCarpoolAdminSwitch();
   loadCarpoolData();
 
+  function hasActiveCarpoolInvolvement() {
+    var myPhone = normalizePhone(currentUser.phone);
+    var hasOwnRide = carpoolRides.some(function(r) { return r && r.status === 'active' && !isRideExpired(r) && isMyRide(r); });
+    if (hasOwnRide) return true;
+    return carpoolRequests.some(function(rq) {
+      if (!rq || (rq.status !== 'pending' && rq.status !== 'approved')) return false;
+      if (!myPhone) return true;
+      return normalizePhone(rq.passengerPhone) === myPhone || normalizePhone(rq.driverPhone) === myPhone;
+    });
+  }
+
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible' && hasActiveCarpoolInvolvement()) {
+      loadCarpoolData();
+    }
+  });
+
   setInterval(function() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible' && hasActiveCarpoolInvolvement()) {
+      loadCarpoolData();
+    }
     var before = carpoolRides.length;
     carpoolRides = carpoolRides.filter(function(r) { return !isRideExpired(r); });
     if (carpoolRides.length !== before) {
+      renderDynamicRouteChips();
       renderFindRides();
       renderMyCarpools();
     }
-  }, 60000);
+  }, 45000);
 })();
 </script>
 </body>

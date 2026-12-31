@@ -1498,7 +1498,8 @@ async function saveCarpoolStore(env, store) {
 }
 
 async function handleCarpool(request, path, url, method, env, corsHeaders) {
-  const store = await loadCarpoolStore(env);
+  // Always bypass 15s RAM cache before mutating writes so concurrent bookings don't overwrite each other
+  const store = await loadCarpoolStore(env, method !== 'GET');
 
   if (path === '/api/carpool/config' && method === 'GET') {
     return jsonResponse(store.config, 200, corsHeaders);
