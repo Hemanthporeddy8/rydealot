@@ -243,11 +243,23 @@
       } catch(e) {}
     }
 
+    if (!phoneToCheck) {
+      try {
+        phoneToCheck = localStorage.getItem('rydealot_phone') ||
+                       localStorage.getItem('ridelot_phone') ||
+                       localStorage.getItem('ridelot_rider_phone') || '';
+      } catch(e) {}
+    }
+
     if (!phoneToCheck && typeof document !== 'undefined') {
       var domPhone = document.getElementById('sage-sender-phone') ||
                      document.getElementById('phone') ||
                      document.getElementById('login-phone') ||
-                     document.getElementById('sender-phone');
+                     document.getElementById('sender-phone') ||
+                     document.getElementById('rd-rider-phone') ||
+                     document.getElementById('cp-offer-phone') ||
+                     document.getElementById('book-sender-phone') ||
+                     document.getElementById('drv-phone');
       if (domPhone && domPhone.value) phoneToCheck = domPhone.value;
     }
 
@@ -474,12 +486,17 @@
     };
   }
 
+  function isWellnessUser(userPhoneOrSession) {
+    return isWhitelistedUser(getConfig(), userPhoneOrSession);
+  }
+
   // Public API
   window.RydealotGeofence = {
     haversineKm: haversineKm,
     getConfig: getConfig,
     saveConfig: saveConfig,
     syncCloudConfig: syncCloudConfig,
+    isWellnessUser: isWellnessUser,
     getMaxPickupKm: getMaxPickupKm,
     checkPickupDistance: checkPickupDistance,
     getLiveServiceZones: getLiveServiceZones,

@@ -1814,6 +1814,29 @@ function toServiceBool(val) {
     applyDriverServiceRestrictionsUI();
   }
 
+  function isWellnessBypassActive() {
+    try {
+      if (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function') {
+        return window.RydealotGeofence.isWellnessUser();
+      }
+      var sessRaw = localStorage.getItem('rydealot_user_session');
+      if (sessRaw) {
+        var sess = JSON.parse(sessRaw);
+        if (sess && (sess.is_founder || sess.role === 'admin' || sess.role === 'founder')) return true;
+        var cleanSessPhone = String((sess && sess.phone) || '').replace(/[^0-9]/g, '');
+        if (cleanSessPhone.length >= 10) {
+          var geoRaw = localStorage.getItem('rydealot_geofence_config');
+          var wPhones = geoRaw ? (JSON.parse(geoRaw).whitelistPhones || ['9876543210']) : ['9876543210'];
+          return wPhones.some(function(wp) {
+            var c = String(wp || '').replace(/[^0-9]/g, '');
+            return c.length >= 10 && cleanSessPhone.endsWith(c.slice(-10));
+          });
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function applyDriverServiceRestrictionsUI() {
     var drvPassengerTab = document.getElementById('rd-tab-passenger');
     var drvPassengerPanel = document.getElementById('rd-passenger-panel');
@@ -1822,7 +1845,9 @@ function toServiceBool(val) {
     var drvNotice = document.getElementById('rd-rides-paused-profile-notice');
     if (drvNotice && drvNotice.parentNode) drvNotice.parentNode.removeChild(drvNotice);
 
-    if (!DRIVER_PLATFORM_SERVICES.rides) {
+    var showRidesForDriver = isWellnessBypassActive() || DRIVER_PLATFORM_SERVICES.rides;
+
+    if (!showRidesForDriver) {
       if (drvPassengerTab) {
         drvPassengerTab.style.display = 'none';
       }
@@ -7081,20 +7106,22 @@ function toServiceBool(val) {
       }
     } catch(e){}
 
+    var isWellness = isWellnessBypassActive();
+
     var escortCard = document.getElementById('escort-addon-card');
     if (escortCard) {
-      escortCard.style.display = isEscortEnabled ? 'block' : 'none';
+      escortCard.style.display = (isWellness || isEscortEnabled) ? 'block' : 'none';
     }
 
     // Carpooling feature gatekeeping
-    var isCarpoolEnabled = (PLATFORM_SERVICES.carpool !== false);
+    var isCarpoolEnabled = isWellness || (PLATFORM_SERVICES.carpool !== false);
     var carpoolCard = document.getElementById('home-carpool-card');
     if (carpoolCard) {
       carpoolCard.style.display = isCarpoolEnabled ? 'flex' : 'none';
     }
 
     // Rentals feature gatekeeping
-    var isRentalsEnabled = (PLATFORM_SERVICES.rentals === true);
+    var isRentalsEnabled = isWellness || (PLATFORM_SERVICES.rentals === true);
     var rentalsCard = document.getElementById('home-rentals-card');
     if (rentalsCard) {
       rentalsCard.style.display = isRentalsEnabled ? 'flex' : 'none';
@@ -7107,7 +7134,9 @@ function toServiceBool(val) {
       }
     }
 
-    if (!PLATFORM_SERVICES.rides) {
+    var isRidesVisible = isWellness || PLATFORM_SERVICES.rides;
+
+    if (!isRidesVisible) {
       if (document.documentElement) document.documentElement.classList.add('rides-disabled');
 
       // Replace map with the welcoming Namaste Hero
@@ -7154,7 +7183,18 @@ function toServiceBool(val) {
       }
       if (namasteHero) namasteHero.style.display = 'none';
 
-      if (banner) banner.style.display = 'none';
+      if (banner) {
+        var hasAnyPausedPublicSvc = !PLATFORM_SERVICES.rides ||
+          PLATFORM_SERVICES.bike === false ||
+          PLATFORM_SERVICES.auto === false ||
+          PLATFORM_SERVICES.car === false;
+        if (isWellness && hasAnyPausedPublicSvc) {
+          banner.style.display = 'block';
+          banner.textContent = '👑 Wellness Mode Active: Viewing paused services (hidden for customers)';
+        } else {
+          banner.style.display = 'none';
+        }
+      }
       if (fieldsContainer) fieldsContainer.style.display = 'block';
       if (logisticsHub) logisticsHub.style.display = 'none';
 
@@ -7180,14 +7220,15 @@ function toServiceBool(val) {
         renderServiceSwitcherButtons(switcherBar, true, isCarpoolEnabled, isRentalsEnabled);
       }
 
-      // Gate Promo Codes & Referral Card by Admin flags (OFF unless explicitly enabled)
+      // Gate Promo Codes & Referral Card by Admin flags (unlocked for Wellness account)
       var promoBox = document.getElementById('promo-field-container');
-      if (promoBox) promoBox.style.display = (PLATFORM_SERVICES.promos === true) ? 'block' : 'none';
+      if (promoBox) promoBox.style.display = (isWellness || PLATFORM_SERVICES.promos === true) ? 'block' : 'none';
       var refBox = document.getElementById('referral-card-container');
-      if (refBox) refBox.style.display = (PLATFORM_SERVICES.referrals === true) ? 'block' : 'none';
+      if (refBox) refBox.style.display = (isWellness || PLATFORM_SERVICES.referrals === true) ? 'block' : 'none';
 
       // Per-vehicle card visibility (Bike / Auto / Car) across Simple View & Lot Grid
       document.querySelectorAll('.simple-ride-card[data-type], .ride-type-card[data-type]').forEach(function(card) {
+        if (isWellness) { card.style.display = 'flex'; return; }
         var dt = card.getAttribute('data-type');
         if (dt === 'bike') card.style.display = (PLATFORM_SERVICES.bike === false) ? 'none' : 'flex';
         else if (dt === 'auto' || dt === 'auto_share') card.style.display = (PLATFORM_SERVICES.auto === false) ? 'none' : 'flex';
@@ -7203,7 +7244,7 @@ function toServiceBool(val) {
     var drvNotice = document.getElementById('rd-rides-paused-profile-notice');
     if (drvNotice && drvNotice.parentNode) drvNotice.parentNode.removeChild(drvNotice);
 
-    if (!PLATFORM_SERVICES.rides) {
+    if (!isRidesVisible) {
       if (drvPassengerTab) {
         drvPassengerTab.style.display = 'none';
       }
@@ -7577,9 +7618,9 @@ function toServiceBool(val) {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('rydealot_geofence_updated', function() {
-      if (typeof refreshSurgeAndFares === 'function') {
-        refreshSurgeAndFares();
-      }
+      if (typeof applyServiceRestrictionsUI === 'function') applyServiceRestrictionsUI();
+      if (typeof applyDriverServiceRestrictionsUI === 'function') applyDriverServiceRestrictionsUI();
+      if (typeof refreshSurgeAndFares === 'function') refreshSurgeAndFares();
     });
   }
 

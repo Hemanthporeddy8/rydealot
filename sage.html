@@ -1239,7 +1239,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="geofence.js"></script>
+<script src="geofence.js?v=5"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND (Plan B promoted to Primary)
   var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -1511,8 +1511,13 @@
 
   var sageRepeatEnabled = true;
 
+  function isSageRepeatActive() {
+    if (sageRepeatEnabled) return true;
+    return !!(window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function' && window.RydealotGeofence.isWellnessUser());
+  }
+
   function onRepeatSlotPillClick(el) {
-    if (sageRepeatEnabled) {
+    if (isSageRepeatActive()) {
       selectCategory(el, 'repeat', 45);
     } else {
       selectCategory(el, 'clothes', 45);
@@ -1520,16 +1525,17 @@
   }
 
   function applySageRepeatModeUI() {
+    var active = isSageRepeatActive();
     var pill = document.getElementById('pill-sage-repeat-slot');
     var panel = document.getElementById('sage-repeat-panel');
     var inlineSave = document.getElementById('btn-save-sage-details-inline');
     if (pill) {
-      pill.innerHTML = sageRepeatEnabled ? '<span>🔁</span> Repeat / Stock' : '<span>👕</span> Clothes';
+      pill.innerHTML = active ? '<span>🔁</span> Repeat / Stock' : '<span>👕</span> Clothes';
     }
     if (inlineSave) {
-      inlineSave.style.display = sageRepeatEnabled ? 'inline-block' : 'none';
+      inlineSave.style.display = active ? 'inline-block' : 'none';
     }
-    if (!sageRepeatEnabled) {
+    if (!active) {
       if (panel) panel.style.display = 'none';
       if (selectedCategory === 'repeat') {
         selectedCategory = 'clothes';
@@ -1548,8 +1554,9 @@
     categoryBasePrice = base;
     var repeatPanel = document.getElementById('sage-repeat-panel');
     if (repeatPanel) {
-      repeatPanel.style.display = (cat === 'repeat' && sageRepeatEnabled) ? 'flex' : 'none';
-      if (cat === 'repeat' && sageRepeatEnabled) renderSavedSageDetails();
+      var repeatActive = isSageRepeatActive();
+      repeatPanel.style.display = (cat === 'repeat' && repeatActive) ? 'flex' : 'none';
+      if (cat === 'repeat' && repeatActive) renderSavedSageDetails();
     }
     recalculateFare();
   }
@@ -2761,6 +2768,10 @@
       }
     } catch (e) {}
   }
+
+  window.addEventListener('rydealot_geofence_updated', function() {
+    applySageRepeatModeUI();
+  });
 
   window.addEventListener('storage', function(e) {
     if (e.key === 'rydealot_services_config') {

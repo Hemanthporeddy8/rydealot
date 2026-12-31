@@ -54,13 +54,28 @@
     document.documentElement.classList.add('app-is-offline');
   }
   try {
+    var _isHeadWellness = false;
+    var _sessStr = localStorage.getItem('rydealot_user_session');
+    if (_sessStr) {
+      var _sObj = JSON.parse(_sessStr);
+      if (_sObj && (_sObj.is_founder || _sObj.role === 'admin' || _sObj.role === 'founder')) _isHeadWellness = true;
+      var _sp = String((_sObj && _sObj.phone) || '').replace(/[^0-9]/g, '');
+      if (!_isHeadWellness && _sp.length >= 10) {
+        var _gRaw = localStorage.getItem('rydealot_geofence_config');
+        var _wList = _gRaw ? (JSON.parse(_gRaw).whitelistPhones || ['9876543210']) : ['9876543210'];
+        _isHeadWellness = _wList.some(function(wp) {
+          var c = String(wp || '').replace(/[^0-9]/g, '');
+          return c.length >= 10 && _sp.endsWith(c.slice(-10));
+        });
+      }
+    }
     var _svcCfg = localStorage.getItem('rydealot_services_config');
     if (_svcCfg) {
       var _parsedSvc = JSON.parse(_svcCfg);
-      if (_parsedSvc.rides === false) {
+      if (_parsedSvc.rides === false && !_isHeadWellness) {
         document.documentElement.classList.add('rides-disabled');
       }
-      if (_parsedSvc.rentals === true) {
+      if (_parsedSvc.rentals === true || _isHeadWellness) {
         document.documentElement.classList.add('rentals-enabled');
       }
     }
@@ -1038,8 +1053,8 @@
 <!-- ===================== RIDER (DRIVER) ROOT ===================== -->
 <!-- Driver UI has been moved to driver.html for clean separation -->
 
-<script src="geofence.js?v=4"></script>
+<script src="geofence.js?v=5"></script>
 <script src="animations.js?v=3.4"></script>
-<script src="app.js?v=7.0"></script>
+<script src="app.js?v=7.1"></script>
 </body>
 </html>

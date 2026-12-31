@@ -1497,7 +1497,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- ==================== LOGIC JAVASCRIPT ==================== -->
-<script src="geofence.js"></script>
+<script src="geofence.js?v=5"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND
   var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -4025,6 +4025,9 @@
 
   // Initialize after all definitions are ready
   function applyGoodzVisibility(isEnabled) {
+    if (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function' && window.RydealotGeofence.isWellnessUser()) {
+      isEnabled = true;
+    }
     var card = document.getElementById('alongwith-goodz-card');
     if (document.documentElement) {
       document.documentElement.classList.toggle('goodz-disabled', isEnabled === false);
@@ -4064,6 +4067,10 @@
       }
     }).catch(function() {});
   }
+
+  window.addEventListener('rydealot_geofence_updated', function() {
+    syncGoodzServiceToggle();
+  });
 
   window.addEventListener('storage', function(e) {
     if (e.key === 'rydealot_services_config' && e.newValue) {
