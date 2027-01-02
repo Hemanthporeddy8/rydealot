@@ -381,7 +381,7 @@
             try {
               var selfieEntry = {
                 url: cUrl,
-                status: 'approved',
+                status: 'pending',
                 type: 'live_face',
                 hasFaceVector: !!(vecArr && vecArr.length),
                 updated_at: new Date().toISOString()
@@ -392,7 +392,7 @@
               } else {
                 d1Fetch('driver_documents', {
                   method: 'POST',
-                  body: { id: riderId + '_selfie_kyc', rider_id: riderId, doc_type: 'selfie', file_url: cUrl, status: 'approved' }
+                  body: { id: riderId + '_selfie_kyc', rider_id: riderId, doc_type: 'selfie', file_url: cUrl, status: 'pending' }
                 });
               }
 
@@ -501,9 +501,10 @@
           var vArr = Array.from(res.vector);
           localStorage.setItem('rydealot_driver_kyc_descriptor_512', JSON.stringify(vArr));
           if (riderId) {
-            d1Fetch('face_profiles?rider_id=eq.' + riderId, {
-              method: 'PATCH',
-              body: { descriptor: vArr }
+            d1Fetch('face_profiles', {
+              method: 'POST',
+              body: { id: riderId, rider_id: riderId, descriptor: vArr, photo_url: cUrl || kycUrl },
+              prefer: 'resolution=merge-duplicates'
             }).catch(function(){});
           }
           return res.vector;
@@ -554,7 +555,16 @@
     var refDescriptorPromise = getDriverBaselineDescriptor(riderId, kycPhotoUrl);
     loadArcFaceModel();
 
+    var activeThumbInterval = null;
+    function clearThumbInterval() {
+      if (activeThumbInterval) {
+        clearInterval(activeThumbInterval);
+        activeThumbInterval = null;
+      }
+    }
+
     var startScan = function() {
+      clearThumbInterval();
       if (faceRetryBtn) faceRetryBtn.style.display = 'none';
       if (faceCircle) {
         faceCircle.style.borderColor = '#10b981';
@@ -576,7 +586,8 @@
           try { faceVideo.play(); } catch(pErr){}
 
           // Update live thumbnail
-          var updateThumbInterval = setInterval(function() {
+          clearThumbInterval();
+          activeThumbInterval = setInterval(function() {
             if (!shiftMediaStream || faceVideo.readyState < 2) return;
             if (faceLiveThumb) {
               var tCtx = faceLiveThumb.getContext('2d');
@@ -602,8 +613,8 @@
               if (facePortalBtn) {
                 facePortalBtn.style.display = 'block';
                 facePortalBtn.onclick = function() {
+                  clearThumbInterval();
                   stopShiftFaceCamera();
-                  clearInterval(updateThumbInterval);
                   faceModal.style.display = 'none';
                   openKycGuidedModal();
                 };
@@ -657,7 +668,7 @@
               if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
 
               setTimeout(function() {
-                clearInterval(updateThumbInterval);
+                clearThumbInterval();
                 stopShiftFaceCamera();
                 faceModal.style.display = 'none';
                 if (faceVerifyBtn) faceVerifyBtn.disabled = false;
@@ -694,18 +705,21 @@
       faceFlipBtn.onclick = function() {
         currentFacingMode = (currentFacingMode === 'user') ? 'environment' : 'user';
         faceFlipBtn.textContent = (currentFacingMode === 'user') ? '🔄 Flip' : '🔄 Front';
+        clearThumbInterval();
         stopShiftFaceCamera();
         startScan();
       };
     }
     if (faceRetryBtn) {
       faceRetryBtn.onclick = function() {
+        clearThumbInterval();
         stopShiftFaceCamera();
         startScan();
       };
     }
     if (faceCancelBtn) {
       faceCancelBtn.onclick = function() {
+        clearThumbInterval();
         stopShiftFaceCamera();
         faceModal.style.display = 'none';
       };

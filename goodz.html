@@ -27,7 +27,7 @@
   <script src="supermaps/vendor/maplibre-gl.js"></script>
   <script src="supermaps/vendor/pmtiles.js"></script>
   <script src="supermaps/vendor/basemaps.js"></script>
-  <script src="supermaps-adapter.js?v=6"></script>
+  <script src="supermaps-adapter.js?v=8"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="razorpay-helper.js"></script>
 
@@ -846,7 +846,7 @@
           Along With Goodz is in private pilot for Warangal ⇄ Hyderabad. Enter your merchant access code to dispatch today.
         </div>
         <div class="input-group" style="margin: 0;">
-          <input type="text" class="input-field" id="pilot-code-input" placeholder="ENTER 6-DIGIT PILOT CODE (e.g. GOODZ2026)" style="font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; text-align: center; border-color: #6366f1; background: #ffffff;">
+          <input type="text" class="input-field" id="pilot-code-input" placeholder="ENTER MERCHANT PILOT ACCESS CODE" style="font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; text-align: center; border-color: #6366f1; background: #ffffff;">
         </div>
         <div id="pilot-code-error" style="display: none; font-size: 11px; font-weight: 700; color: #dc2626; margin-top: 6px;">
           ❌ Invalid pilot code. Goodz is currently in closed merchant testing.
@@ -1013,7 +1013,7 @@
           <br><br>
           • <strong>Top Bar (🏍️ Bike):</strong> Local Captain picks up from your doorstep & drops at the partner bus counter.<br>
           • <strong>Diagonal Slash (🚌 Bus):</strong> High-speed passenger bus carries your parcel across NH 163 highway in 2.5 hours.<br>
-          • <strong>Bottom Bar (🛵 Bike):</strong> Destination Captain delivers to the receiver's doorstep (or self-pickup for ₹349!).
+          • <strong>Bottom Bar (🛵 Bike):</strong> Destination Captain delivers to the receiver's doorstep (or self-pickup at the bus office counter!).
         </div>
       </div>
 
@@ -1211,11 +1211,37 @@
     if (!raw) return DEFAULT_GOODZ_PRICING;
     try {
       var parsed = JSON.parse(raw);
+      // Map both Admin's flat schema and nested GOODZ config schema seamlessly
+      var flatCab = {
+        enabled: parsed.cabEnabled !== undefined ? !!parsed.cabEnabled : DEFAULT_GOODZ_PRICING.cab.enabled,
+        doorstepFare: parseFloat(parsed.cabDoorstep) || DEFAULT_GOODZ_PRICING.cab.doorstepFare,
+        highwayMeetFare: parseFloat(parsed.cabHighway) || DEFAULT_GOODZ_PRICING.cab.highwayMeetFare,
+        driverDoorstepPayout: parseFloat(parsed.cabDriverDoorstep) || DEFAULT_GOODZ_PRICING.cab.driverDoorstepPayout,
+        driverHighwayPayout: parseFloat(parsed.cabDriverHighway) || DEFAULT_GOODZ_PRICING.cab.driverHighwayPayout
+      };
+      var flatBus = {
+        enabled: parsed.busEnabled !== undefined ? !!parsed.busEnabled : DEFAULT_GOODZ_PRICING.bus.enabled,
+        doorstepFare: parseFloat(parsed.busDoorstep) || DEFAULT_GOODZ_PRICING.bus.doorstepFare,
+        officeFare: parseFloat(parsed.busOffice) || DEFAULT_GOODZ_PRICING.bus.officeFare,
+        busDoorstepPayout: parseFloat(parsed.busPayoutDoorstep) || DEFAULT_GOODZ_PRICING.bus.busDoorstepPayout,
+        busOfficePayout: parseFloat(parsed.busPayoutOffice) || DEFAULT_GOODZ_PRICING.bus.busOfficePayout
+      };
+      var flatFees = {
+        commissionPct: parsed.platformPct !== undefined ? (parseFloat(parsed.platformPct) || 0) : DEFAULT_GOODZ_PRICING.fees.commissionPct,
+        securitySealFee: parsed.sealFee !== undefined ? (parseFloat(parsed.sealFee) || 0) : DEFAULT_GOODZ_PRICING.fees.securitySealFee,
+        weightTier2: parsed.weightMed !== undefined ? (parseFloat(parsed.weightMed) || 0) : DEFAULT_GOODZ_PRICING.fees.weightTier2,
+        weightTier3: parsed.weightHigh !== undefined ? (parseFloat(parsed.weightHigh) || 0) : DEFAULT_GOODZ_PRICING.fees.weightTier3
+      };
+      var flatPilot = {
+        requireCode: parsed.pilotRequired !== undefined ? !!parsed.pilotRequired : DEFAULT_GOODZ_PRICING.pilot.requireCode,
+        accessCode: parsed.pilotCode || DEFAULT_GOODZ_PRICING.pilot.accessCode,
+        dailyQuota: parseInt(parsed.pilotQuota, 10) || DEFAULT_GOODZ_PRICING.pilot.dailyQuota
+      };
       var res = Object.assign({}, DEFAULT_GOODZ_PRICING, parsed);
-      res.cab = Object.assign({}, DEFAULT_GOODZ_PRICING.cab, parsed.cab || {});
-      res.bus = Object.assign({}, DEFAULT_GOODZ_PRICING.bus, parsed.bus || {});
-      res.fees = Object.assign({}, DEFAULT_GOODZ_PRICING.fees, parsed.fees || {});
-      res.pilot = Object.assign({}, DEFAULT_GOODZ_PRICING.pilot, parsed.pilot || {});
+      res.cab = Object.assign({}, DEFAULT_GOODZ_PRICING.cab, flatCab, parsed.cab || {});
+      res.bus = Object.assign({}, DEFAULT_GOODZ_PRICING.bus, flatBus, parsed.bus || {});
+      res.fees = Object.assign({}, DEFAULT_GOODZ_PRICING.fees, flatFees, parsed.fees || {});
+      res.pilot = Object.assign({}, DEFAULT_GOODZ_PRICING.pilot, flatPilot, parsed.pilot || {});
       return res;
     } catch(e) {
       return DEFAULT_GOODZ_PRICING;
@@ -1591,13 +1617,51 @@
     // Success! Increment today's booked quota counter
     incrementTodayStats();
 
+    var relayOrderId = 'GDZ-' + Date.now().toString().slice(-6);
+    var pCity = CITIES_DATABASE[selectedPickupCity] || { shortName: 'Warangal' };
+    var dCity = CITIES_DATABASE[selectedDropCity] || { shortName: 'Hyderabad' };
+    var dropAddrInput = document.getElementById('drop-doorstep-address');
+    var dropAddr = (dropAddrInput && dropAddrInput.value.trim()) || (dCity.shortName + ' Terminal Counter');
+    var sess = {};
+    try { sess = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}'); } catch (e) {}
+
+    // Sync order to D1 cargo_bookings so dispatch/admin can track real Goodz orders
+    try {
+      var apiBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+        ? (window.location.origin + '/api/d1')
+        : 'https://rydealot-api.rydealotoffical.workers.dev';
+      fetch(apiBase + '/rest/v1/cargo_bookings', {
+        method: 'POST',
+        headers: {
+          'apikey': 'rydealot_d1_edge_key',
+          'Authorization': 'Bearer rydealot_d1_edge_key',
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation'
+        },
+        body: JSON.stringify({
+          trip_id: null,
+          sender_name: sess.name || ('Goodz Merchant (' + rName + ')'),
+          sender_phone: (sess.phone || cleanPhone || '').replace(/\D/g, '').slice(-10),
+          cargo_weight_kg: selectedWeightSurcharge >= 80 ? 12 : selectedWeightSurcharge >= 40 ? 7 : 3,
+          cargo_description: '[GOODZ_RELAY:' + relayOrderId + '|MODE:' + currentVehicleMode + '-' + currentDeliveryMode + '|RCV:' + rName + ' ' + cleanPhone + '] ' + pCity.shortName + ' to ' + dCity.shortName + (payId ? (' [PAY_ID:' + payId + ']') : ' [HANDOVER]'),
+          pickup_address: pickupAddr,
+          drop_address: dropAddr,
+          total_price: currentGoodzTotal || 249,
+          commission: Math.round((currentGoodzTotal || 249) * 0.08),
+          driver_earning: Math.max(0, (currentGoodzTotal || 249) - Math.round((currentGoodzTotal || 249) * 0.08)),
+          status: 'pending'
+        })
+      }).catch(function() {});
+    } catch (e) {}
+
     try {
       var history = JSON.parse(localStorage.getItem('rydealot_goodz_bookings') || '[]');
       history.unshift({
-        id: 'GDZ-' + Date.now().toString().slice(-6),
+        id: relayOrderId,
         pickupCity: selectedPickupCity,
         dropCity: selectedDropCity,
         pickupAddress: pickupAddr,
+        dropAddress: dropAddr,
         receiverName: rName,
         receiverPhone: cleanPhone,
         vehicleMode: currentVehicleMode,
@@ -1613,12 +1677,12 @@
     var payBadge = document.getElementById('goodz-track-pay-badge');
     if (payBadge) {
       if (payType === 'razorpay') {
-        payBadge.textContent = '⚡ Paid ₹' + currentGoodzTotal + ' via Razorpay' + (payId ? (' (' + payId.slice(0, 12) + ')') : '');
+        payBadge.textContent = '⚡ ' + relayOrderId + ' • Paid ₹' + currentGoodzTotal + (payId ? (' (' + payId.slice(0, 10) + ')') : '');
         payBadge.style.background = '#EFF6FF';
         payBadge.style.color = '#1E40AF';
         payBadge.style.borderColor = '#BFDBFE';
       } else {
-        payBadge.textContent = '💵 Pay ₹' + currentGoodzTotal + ' on Handover';
+        payBadge.textContent = '💵 ' + relayOrderId + ' • Pay ₹' + currentGoodzTotal + ' on Handover';
         payBadge.style.background = '#F0FDF4';
         payBadge.style.color = '#15803D';
         payBadge.style.borderColor = '#BBF7D0';
@@ -1678,7 +1742,7 @@
 
       if (!enteredCode || enteredCode !== expectedCode) {
         if (errEl) errEl.style.display = 'block';
-        showGoodzToast('🔑 Invalid Pilot Access Code. Enter your merchant code (e.g. ' + expectedCode + ').');
+        showGoodzToast('🔑 Invalid Pilot Access Code. Contact Rydealot Admin for merchant invite.');
         if (codeInput) { codeInput.focus(); codeInput.select(); }
         return;
       } else {
@@ -1826,59 +1890,59 @@
       highwayBox.style.display = 'none';
       badge.textContent = 'STAGE 1: FIRST-MILE PICKUP (' + pCity.shortName.toUpperCase() + ')';
       icon.textContent = (currentVehicleMode === 'cab') ? '🚗' : '🛵';
-      name.textContent = (currentVehicleMode === 'cab') ? 'Cab Captain Ramesh (Maruti Dzire)' : 'Captain Ramesh (Hero Splendor)';
-      sub.textContent = 'Approaching pickup address with tamper-proof security bag';
-      eta.textContent = 'ETA: ~5 mins';
+      name.textContent = (currentVehicleMode === 'cab') ? 'Dispatching Verified Cab Pilot' : 'Assigning Verified Pickup Rider';
+      sub.textContent = 'Dispatch request logged for ' + pCity.shortName + ' pickup';
+      eta.textContent = 'Awaiting Match';
       meetup.textContent = (currentVehicleMode === 'cab')
-        ? 'Direct handover to Cab Captain Ramesh • Loaded safely into locked car boot.'
-        : 'Handover to Captain Ramesh • He takes package to ' + pCity.shortName + ' Bus Cargo Desk.';
+        ? 'Planned workflow: Direct handover to verified Cab Pilot • Loaded safely into locked boot.'
+        : 'Planned workflow: Handover to pickup rider • Dropped at ' + pCity.shortName + ' Bus Cargo Desk.';
       if (map) {
         map.setView(pCity.coords, 14);
-        renderMapMarker(pCity.coords[0], pCity.coords[1], (currentVehicleMode === 'cab' ? '🚗' : '🏍️'), 'Pickup Pilot');
+        renderMapMarker(pCity.coords[0], pCity.coords[1], (currentVehicleMode === 'cab' ? '🚗' : '🏍️'), 'Pickup Hub');
       }
     } else if (stageNum === 2) {
       highwayBox.style.display = 'flex';
       trackHighwayCorridor.textContent = pCity.shortName + ' ➔ ' + dCity.shortName + ' Intercity';
       if (currentVehicleMode === 'cab') {
         if (highwayBadge) highwayBadge.textContent = '🚗 STAGE 2: DIRECT CAB BOOT ON ' + routeConfig.highway;
-        if (highwayDesc) highwayDesc.textContent = 'Commercial cab trunk cargo. Fast direct car transit along ' + routeConfig.highway + ' without depot delay.';
+        if (highwayDesc) highwayDesc.textContent = 'Commercial cab trunk cargo. Planned direct car transit along ' + routeConfig.highway + '.';
         badge.textContent = 'STAGE 2: DIRECT CAR BOOT EXPRESS (' + routeConfig.highway + ')';
         icon.textContent = '🚗';
-        name.textContent = 'Cab Captain Venkatesh (Toyota Etios TS-03-ET-1944)';
-        sub.textContent = 'Trunk Seal Barcode #' + pCity.shortName.substring(0,3).toUpperCase() + '-' + dCity.shortName.substring(0,3).toUpperCase() + '-8824';
-        eta.textContent = 'ETA: 1h 45m';
-        meetup.textContent = 'En route on ' + routeConfig.highway + ' • ' + routeConfig.milestone;
+        name.textContent = 'Assigned Cab Express Carrier';
+        sub.textContent = 'Corridor ' + pCity.shortName.substring(0,3).toUpperCase() + ' ➔ ' + dCity.shortName.substring(0,3).toUpperCase();
+        eta.textContent = 'Est. 2.5 - 3h';
+        meetup.textContent = 'Corridor: ' + routeConfig.highway + ' • ' + routeConfig.milestone;
       } else {
         if (highwayBadge) highwayBadge.textContent = '🚌 STAGE 2: HIGHWAY TRANSIT ON ' + routeConfig.highway;
-        if (highwayDesc) highwayDesc.textContent = 'Scheduled Express Travel Bus. Package traveling safely in official cargo hold.';
+        if (highwayDesc) highwayDesc.textContent = 'Scheduled Express Travel Bus cargo hold via ' + routeConfig.highway + '.';
         badge.textContent = 'STAGE 2: HIGHWAY EXPRESS BUS LINEHAUL (' + routeConfig.highway + ')';
         icon.textContent = '🚌';
-        name.textContent = 'Express Bus TS-09-UB-4821 (Orange / TSRTC)';
-        sub.textContent = 'Luggage Tag #' + pCity.shortName.substring(0,3).toUpperCase() + '-' + dCity.shortName.substring(0,3).toUpperCase() + '-8824';
-        eta.textContent = 'ETA: 2h 15m';
-        meetup.textContent = 'Transit on ' + routeConfig.highway + ' • ' + routeConfig.milestone;
+        name.textContent = 'Partner Bus Cargo Desk (' + pCity.shortName + ')';
+        sub.textContent = 'Corridor ' + pCity.shortName.substring(0,3).toUpperCase() + ' ➔ ' + dCity.shortName.substring(0,3).toUpperCase();
+        eta.textContent = 'Est. 3.5 - 4.5h';
+        meetup.textContent = 'Route: ' + routeConfig.highway + ' • ' + routeConfig.milestone;
       }
     } else if (stageNum === 3) {
       highwayBox.style.display = 'none';
       if (currentDeliveryMode === 'doorstep') {
         badge.textContent = 'STAGE 3: DESTINATION DOORSTEP HANDOVER (' + dCity.shortName.toUpperCase() + ')';
         icon.textContent = (currentVehicleMode === 'cab') ? '🚗' : '🛵';
-        name.textContent = (currentVehicleMode === 'cab') ? 'Cab Captain Venkatesh' : 'Captain Syed (Honda Activa)';
-        sub.textContent = (currentVehicleMode === 'cab') ? 'Arrived in destination area • Direct doorstep handover' : 'Collected from ' + dCity.shortName + ' Terminal • Heading to receiver doorstep';
-        eta.textContent = 'ETA: ~15 mins';
-        meetup.textContent = 'Receiver must provide secret 4-digit PIN upon arrival.';
+        name.textContent = (currentVehicleMode === 'cab') ? 'Destination Cab Delivery' : 'Destination Drop Rider';
+        sub.textContent = (currentVehicleMode === 'cab') ? 'Direct receiver handover in ' + dCity.shortName : 'Final-mile bike delivery in ' + dCity.shortName;
+        eta.textContent = 'On Arrival';
+        meetup.textContent = 'Receiver provides secret 4-digit PIN upon handover.';
         if (map) {
           map.setView(dCity.coords, 14);
-          renderMapMarker(dCity.coords[0], dCity.coords[1], (currentVehicleMode === 'cab' ? '🚗' : '🛵'), 'Drop Captain');
+          renderMapMarker(dCity.coords[0], dCity.coords[1], (currentVehicleMode === 'cab' ? '🚗' : '🛵'), 'Drop Zone');
         }
       } else {
         if (currentVehicleMode === 'cab') {
           badge.textContent = 'STAGE 3: HIGHWAY MEET / RING ROAD TOLL (' + dCity.shortName.toUpperCase() + ')';
           icon.textContent = '🛣️';
-          name.textContent = 'Cab Captain Venkatesh (Toyota Etios)';
-          sub.textContent = 'Arriving at designated Highway Ring Road Toll / Meetup Point';
-          eta.textContent = 'ETA: ~10 mins';
-          meetup.textContent = 'Receiver meets driver at designated highway point. Provide 4-digit PIN.';
+          name.textContent = 'Destination Highway Meetup (' + dCity.shortName + ')';
+          sub.textContent = 'Receiver meetup at designated Highway Toll / Ring Road';
+          eta.textContent = 'On Arrival';
+          meetup.textContent = 'Receiver meets carrier at designated highway point with 4-digit PIN.';
           if (map) {
             map.setView(dCity.coords, 14);
             renderMapMarker(dCity.coords[0], dCity.coords[1], '🛣️', 'Meetup Point');
@@ -1886,9 +1950,9 @@
         } else {
           badge.textContent = 'STAGE 3: BUS OFFICE COUNTER SELF-PICKUP (' + dCity.shortName.toUpperCase() + ')';
           icon.textContent = '🏬';
-          name.textContent = 'Terminal Counter #4 (' + dCity.shortName + ' Hub)';
-          sub.textContent = 'Package arrived and safely shelved';
-          eta.textContent = 'READY FOR PICKUP';
+          name.textContent = dCity.shortName + ' Partner Bus Terminal Counter';
+          sub.textContent = 'Parcel held at destination cargo desk';
+          eta.textContent = 'At Counter';
           meetup.textContent = 'Show secret PIN to desk staff to claim your parcel.';
           if (map) {
             map.setView(dCity.coords, 15);

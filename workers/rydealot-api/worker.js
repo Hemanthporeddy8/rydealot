@@ -93,9 +93,12 @@ export default {
       if (path === '/api/auth/login' && method === 'POST') {
         return await handleAuthLogin(request, env, corsHeaders);
       }
+      if (path === '/api/auth/allocate-pin' && (method === 'GET' || method === 'POST')) {
+        return await handleAllocatePin(request, env, corsHeaders);
+      }
 
-      // 4e. RAZORPAY ORDERS & SIGNATURE VERIFICATION
-      if (path.startsWith('/api/razorpay/')) {
+      // 4e. RAZORPAY ORDERS & SIGNATURE VERIFICATION (supports /api/payment-config & /api/razorpay/* aliases)
+      if (path === '/api/payment-config' || path.startsWith('/api/razorpay/')) {
         return await handleRazorpay(request, path, method, env, corsHeaders);
       }
 
@@ -444,38 +447,27 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     return _cachedTableCols;
   }
 
-  // Parse query parameters
-  const params = url.searchParams;
-  const limitParam = params.get('limit');
-  const offsetParam = params.get('offset');
-  const orderParam = params.get('order');
+  const colExprFor = (tableCols, col) => {
+    if (tableCols && !tableCols.has(col) && tableCols.has('json_data')) {
+      return `json_extract(json_data, '$.${col}')`;
+    }
+    return `"${col}"`;
+  };
 
-  // Handle GET
-  if (method === 'GET') {
-    const tableCols = await getTableCols();
-
-    const colExpr = (col) => {
-      if (tableCols && !tableCols.has(col) && tableCols.has('json_data')) {
-        return `json_extract(json_data, '$.${col}')`;
-      }
-      return `"${col}"`;
-    };
-
-    let sql = `SELECT * FROM "${table}"`;
+  function buildPostgrestWhere(searchParams, tableCols) {
     const whereClauses = [];
     const values = [];
-
-    for (const [key, val] of params.entries()) {
+    for (const [key, val] of searchParams.entries()) {
       if (['limit', 'offset', 'order', 'select'].includes(key)) continue;
       const cleanCol = sanitizeIdentifier(key);
       if (!cleanCol) continue;
-      const expr = colExpr(cleanCol);
+      const expr = colExprFor(tableCols, cleanCol);
 
       if (val.startsWith('eq.')) {
         whereClauses.push(`${expr} = ?`);
         values.push(val.slice(3));
       } else if (val.startsWith('neq.')) {
-        whereClauses.push(`${expr} != ?`);
+        whereClauses.push(`(${expr} IS NULL OR ${expr} != ?)`);
         values.push(val.slice(4));
       } else if (val.startsWith('gte.')) {
         whereClauses.push(`${expr} >= ?`);
@@ -492,12 +484,47 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
         whereClauses.push(`CAST(${expr} AS TEXT) LIKE ?`);
         values.push(pattern);
       } else if (val.startsWith('in.(') && val.endsWith(')')) {
-        const inItems = val.slice(4, -1).split(',').map(s => s.trim());
-        const placeholders = inItems.map(() => '?').join(',');
-        whereClauses.push(`${expr} IN (${placeholders})`);
-        values.push(...inItems);
+        const inItems = val.slice(4, -1).split(',').map(s => s.trim()).filter(Boolean);
+        if (inItems.length > 0) {
+          const placeholders = inItems.map(() => '?').join(',');
+          whereClauses.push(`${expr} IN (${placeholders})`);
+          values.push(...inItems);
+        }
+      } else if (val === 'not.is.null') {
+        whereClauses.push(`${expr} IS NOT NULL`);
+      } else if (val === 'is.null') {
+        whereClauses.push(`${expr} IS NULL`);
       }
     }
+    return { whereClauses, values };
+  }
+
+  function unpackPostgrestRow(row) {
+    if (!row || typeof row !== 'object') return row;
+    let out = { ...row };
+    if (typeof row.json_data === 'string' && row.json_data.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(row.json_data);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          out = { ...parsed, ...row, json_data: row.json_data };
+        }
+      } catch (_) {}
+    }
+    if ('password_hash' in out) delete out.password_hash;
+    return out;
+  }
+
+  // Parse query parameters
+  const params = url.searchParams;
+  const limitParam = params.get('limit');
+  const offsetParam = params.get('offset');
+  const orderParam = params.get('order');
+
+  // Handle GET
+  if (method === 'GET') {
+    const tableCols = await getTableCols();
+    let sql = `SELECT * FROM "${table}"`;
+    const { whereClauses, values } = buildPostgrestWhere(params, tableCols);
 
     if (whereClauses.length > 0) {
       sql += ' WHERE ' + whereClauses.join(' AND ');
@@ -507,7 +534,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
       const parts = orderParam.split('.');
       const col = sanitizeIdentifier(parts[0]);
       const dir = parts[1]?.toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-      if (col) sql += ` ORDER BY ${colExpr(col)} ${dir}`;
+      if (col) sql += ` ORDER BY ${colExprFor(tableCols, col)} ${dir}`;
     }
 
     const limit = Math.min(Number(limitParam) || 500, 1000);
@@ -517,7 +544,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     try {
       const stmt = env.DB.prepare(sql).bind(...values);
       const { results } = await stmt.all();
-      return jsonResponse(results || [], 200, corsHeaders);
+      return jsonResponse((results || []).map(unpackPostgrestRow), 200, corsHeaders);
     } catch (e) {
       // If table doesn't exist yet, return empty list gracefully
       console.warn(`[D1 Query Note ${table}]:`, e.message);
@@ -589,7 +616,7 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     return jsonResponse(rows, 201, corsHeaders);
   }
 
-  // Handle PATCH (Update)
+  // Handle PATCH (Schema-aware Update with json_data sync & full PostgREST filter support)
   if (method === 'PATCH') {
     let updates;
     try {
@@ -598,24 +625,61 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
       return jsonResponse({ error: 'Invalid JSON payload' }, 400, corsHeaders);
     }
 
-    const updateCols = Object.keys(updates).map(sanitizeIdentifier).filter(Boolean);
-    if (updateCols.length === 0) return jsonResponse({ updated: 0 }, 200, corsHeaders);
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      return jsonResponse({ error: 'Updates object is required' }, 400, corsHeaders);
+    }
 
-    const setClauses = updateCols.map(c => `"${c}" = ?`);
-    const values = updateCols.map(c => {
+    const tableCols = await getTableCols();
+    const hasSchema = !!(tableCols && tableCols.size > 0);
+    const nowIso = new Date().toISOString();
+    const rawUpdateCols = Object.keys(updates).map(sanitizeIdentifier).filter(Boolean);
+    if (rawUpdateCols.length === 0) return jsonResponse({ ok: true, updated: 0 }, 200, corsHeaders);
+
+    const physicalCols = hasSchema ? rawUpdateCols.filter(c => tableCols.has(c) && c !== 'json_data') : rawUpdateCols;
+    const setClauses = [];
+    const values = [];
+
+    for (const c of physicalCols) {
+      setClauses.push(`"${c}" = ?`);
       const v = updates[c];
-      if (v !== null && typeof v === 'object') return JSON.stringify(v);
-      return v === undefined ? null : v;
-    });
+      if (v !== null && typeof v === 'object') values.push(JSON.stringify(v));
+      else values.push(v === undefined ? null : v);
+    }
 
-    const whereClauses = [];
-    for (const [key, val] of params.entries()) {
-      const cleanCol = sanitizeIdentifier(key);
-      if (val.startsWith('eq.') && cleanCol) {
-        whereClauses.push(`"${cleanCol}" = ?`);
-        values.push(val.slice(3));
+    if (hasSchema && tableCols.has('updated_at') && !physicalCols.includes('updated_at')) {
+      setClauses.push(`"updated_at" = ?`);
+      values.push(nowIso);
+    }
+
+    if (hasSchema && tableCols.has('json_data')) {
+      if (typeof updates.json_data === 'string' && updates.json_data.trim().startsWith('{')) {
+        setClauses.push(`"json_data" = ?`);
+        values.push(updates.json_data);
+      } else {
+        const jsonPairs = [];
+        for (const c of rawUpdateCols) {
+          if (c === 'json_data') continue;
+          const v = updates[c];
+          if (v !== null && typeof v === 'object') {
+            jsonPairs.push(`'$.${c}', json(?)`);
+            values.push(JSON.stringify(v));
+          } else {
+            jsonPairs.push(`'$.${c}', ?`);
+            values.push(v === undefined ? null : v);
+          }
+        }
+        if (jsonPairs.length > 0) {
+          setClauses.push(`"json_data" = json_set(CASE WHEN json_valid(json_data) THEN json_data ELSE '{}' END, ${jsonPairs.join(', ')})`);
+        }
       }
     }
+
+    if (setClauses.length === 0) {
+      return jsonResponse({ ok: true, updated: 0 }, 200, corsHeaders);
+    }
+
+    const { whereClauses, values: whereValues } = buildPostgrestWhere(params, tableCols);
+    values.push(...whereValues);
 
     let sql = `UPDATE "${table}" SET ` + setClauses.join(', ');
     if (whereClauses.length > 0) {
@@ -623,8 +687,17 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
     }
 
     try {
-      await env.DB.prepare(sql).bind(...values).run();
-      return jsonResponse({ ok: true }, 200, corsHeaders);
+      const result = await env.DB.prepare(sql).bind(...values).run();
+      const updatedCount = (result && result.meta && typeof result.meta.changes === 'number') ? result.meta.changes : 0;
+      const prefer = (request.headers.get('prefer') || '').toLowerCase();
+      if (prefer.includes('return=representation')) {
+        let selSql = `SELECT * FROM "${table}"`;
+        if (whereClauses.length > 0) selSql += ' WHERE ' + whereClauses.join(' AND ');
+        selSql += ' LIMIT 50';
+        const selRes = await env.DB.prepare(selSql).bind(...whereValues).all().catch(() => ({ results: [] }));
+        return jsonResponse((selRes.results || []).map(unpackPostgrestRow), 200, corsHeaders);
+      }
+      return jsonResponse({ ok: true, updated: updatedCount }, 200, corsHeaders);
     } catch (e) {
       return jsonResponse({ error: e.message }, 500, corsHeaders);
     }
@@ -632,15 +705,8 @@ async function handlePostgrest(request, path, url, method, env, corsHeaders) {
 
   // Handle DELETE
   if (method === 'DELETE') {
-    const whereClauses = [];
-    const values = [];
-    for (const [key, val] of params.entries()) {
-      const cleanCol = sanitizeIdentifier(key);
-      if (val.startsWith('eq.') && cleanCol) {
-        whereClauses.push(`"${cleanCol}" = ?`);
-        values.push(val.slice(3));
-      }
-    }
+    const tableCols = await getTableCols();
+    const { whereClauses, values } = buildPostgrestWhere(params, tableCols);
 
     let sql = `DELETE FROM "${table}"`;
     if (whereClauses.length > 0) {
@@ -859,10 +925,15 @@ async function handleTrackingUpdate(request, env, corsHeaders) {
 
   const key = String(body.bookingId);
 
-  // If trip is ended/completed/cancelled, clear from memory and close sockets cleanly
+  // If trip is ended/completed/cancelled, clear from memory, restore driver presence if online, and close sockets cleanly
   if (body.ended || body.status === 'completed' || body.status === 'cancelled') {
     liveLocations.delete(key);
     liveChats.delete(key);
+    if (body.riderId && liveDrivers.has(String(body.riderId))) {
+      const drv = liveDrivers.get(String(body.riderId));
+      drv.status = 'available';
+      drv.timestamp = Date.now();
+    }
     const sockets = activeSockets.get(key);
     if (sockets) {
       const out = JSON.stringify({ type: 'ended', bookingId: key });
@@ -872,6 +943,13 @@ async function handleTrackingUpdate(request, env, corsHeaders) {
       activeSockets.delete(key);
     }
     return jsonResponse({ ok: true, ended: true }, 200, corsHeaders);
+  }
+
+  // Mark driver busy in Edge RAM immediately while on an active trip so other riders don't see them as available
+  if (body.riderId && liveDrivers.has(String(body.riderId))) {
+    const drv = liveDrivers.get(String(body.riderId));
+    drv.status = 'busy';
+    drv.timestamp = Date.now();
   }
 
   const payload = {
@@ -1010,9 +1088,9 @@ async function handleAccountDelete(request, env, corsHeaders) {
     const cleanupOps = [];
     for (const p of phoneVariants) {
       cleanupOps.push(env.DB.prepare('DELETE FROM users WHERE phone = ?').bind(p).run().catch(() => {}));
-      cleanupOps.push(env.DB.prepare('DELETE FROM riders WHERE phone = ?').bind(p).run().catch(() => {}));
-      cleanupOps.push(env.DB.prepare('DELETE FROM face_profiles WHERE phone = ?').bind(p).run().catch(() => {}));
-      cleanupOps.push(env.DB.prepare('DELETE FROM driver_documents WHERE phone = ?').bind(p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM riders WHERE phone = ? OR json_extract(json_data, \'$.phone\') = ?').bind(p, p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM face_profiles WHERE rider_id IN (SELECT id FROM riders WHERE phone = ? OR json_extract(json_data, \'$.phone\') = ?)').bind(p, p).run().catch(() => {}));
+      cleanupOps.push(env.DB.prepare('DELETE FROM driver_documents WHERE rider_id IN (SELECT id FROM riders WHERE phone = ? OR json_extract(json_data, \'$.phone\') = ?)').bind(p, p).run().catch(() => {}));
     }
     await Promise.all(cleanupOps);
   }
@@ -1186,13 +1264,32 @@ async function hmacSha256Hex(secret, message) {
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+async function handleAllocatePin(request, env, corsHeaders) {
+  const randomPin = () => String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+  if (!env.DB) return jsonResponse({ pin: randomPin() }, 200, corsHeaders);
+
+  for (let i = 0; i < 8; i++) {
+    const candidate = randomPin();
+    try {
+      const hit = await env.DB.prepare(
+        `SELECT id FROM riders WHERE CAST(json_extract(json_data, '$.permanent_ride_pin') AS TEXT) = ? OR permanent_ride_pin = ? LIMIT 1`
+      ).bind(candidate, candidate).first().catch(() => null);
+      if (!hit) return jsonResponse({ pin: candidate }, 200, corsHeaders);
+    } catch (_) {
+      return jsonResponse({ pin: candidate }, 200, corsHeaders);
+    }
+  }
+  return jsonResponse({ pin: randomPin() }, 200, corsHeaders);
+}
+
 async function handleRazorpay(request, path, method, env, corsHeaders) {
   const keyId = String(env.RAZORPAY_KEY_ID || '').trim();
   const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim();
 
-  if (path === '/api/razorpay/config' && method === 'GET') {
+  if ((path === '/api/razorpay/config' || path === '/api/payment-config') && method === 'GET') {
     return jsonResponse({
       razorpayKeyId: keyId,
+      ridesKeyId: keyId,
       serverOrderEnabled: Boolean(keyId && keySecret)
     }, 200, corsHeaders);
   }
@@ -1265,7 +1362,7 @@ async function handleRazorpay(request, path, method, env, corsHeaders) {
     }, 200, corsHeaders);
   }
 
-  if (path === '/api/razorpay/verify-signature' && method === 'POST') {
+  if ((path === '/api/razorpay/verify-signature' || path === '/api/razorpay/verify') && method === 'POST') {
     if (!keySecret) {
       return jsonResponse({ verified: false, error: 'Server verification key is not configured.' }, 400, corsHeaders);
     }

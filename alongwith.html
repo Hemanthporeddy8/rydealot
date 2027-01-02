@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@600;700&display=swap" rel="stylesheet">
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="razorpay-helper.js"></script>
   <!-- Instant Offline & Service Toggle Guard: Prevents flash when offline or when Goodz is paused -->
   <script>
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -715,7 +716,7 @@
     <!-- Post Trip Card -->
     <div style="background: var(--card-bg); border: 1.5px solid var(--card-border); border-radius: 16px; padding: 18px; margin-bottom: 20px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <h3 style="font-size: 15px; font-weight: 900; color: #fff;">Post a Trip</h3>
+        <h3 style="font-size: 15px; font-weight: 900; color: var(--text);">Post a Trip</h3>
         <span class="badge badge-open">Live Freight Parking</span>
       </div>
 
@@ -1237,12 +1238,12 @@
     </div>
 
     <!-- Mode 3: Dedicated Whole Truck Banner & Multi-Item List -->
-    <div id="wh-input-full-section" style="display:none; background:rgba(37,99,235,0.12); border:1.5px solid #3b82f6; border-radius:12px; padding:12px; margin-bottom:14px;">
+    <div id="wh-input-full-section" style="display:none; background:rgba(37,99,235,0.08); border:1.5px solid #3b82f6; border-radius:12px; padding:12px; margin-bottom:14px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span style="font-size:12px; font-weight:800; color:#93c5fd;">🔒 Whole Truck (One Pay — Load Multiple Items)</span>
+        <span style="font-size:12px; font-weight:800; color:#1E3A8A;">🔒 Whole Truck (One Pay — Load Multiple Items)</span>
         <span style="font-size:10px; background:#1d4ed8; color:#fff; padding:2px 8px; border-radius:6px; font-weight:800;">1 Fixed Pay</span>
       </div>
-      <p style="font-size:11px; color:#cbd5e1; margin:0 0 10px; line-height:1.4;">
+      <p style="font-size:11px; color:#334155; margin:0 0 10px; line-height:1.4;">
         Add all different items you want to put in this truck (Water bottles, Paper plates, Glasses, Sacks). Everything is included in <strong>1 Single Payment</strong>!
       </p>
 
@@ -1277,7 +1278,7 @@
     <div class="form-group">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
         <label class="form-label" style="margin-bottom:0;">Pickup Location / Shop Address</label>
-        <button type="button" onclick="getSenderLocation('pickup')" style="background:none; border:none; color:#D97706; font-size:10.5px; font-weight:800; cursor:pointer;">📍 Use Current GPS</button>
+        <button type="button" onclick="getSenderLocation('pickup', 'wh')" style="background:none; border:none; color:#D97706; font-size:10.5px; font-weight:800; cursor:pointer;">📍 Use Current GPS</button>
       </div>
       <input type="text" id="wh-post-pickup" class="form-input" placeholder="e.g. Shop 12, Begum Bazar, Hyderabad">
     </div>
@@ -1285,7 +1286,7 @@
     <div class="form-group">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
         <label class="form-label" style="margin-bottom:0;">Drop Destination Address</label>
-        <button type="button" onclick="getSenderLocation('drop')" style="background:none; border:none; color:#D97706; font-size:10.5px; font-weight:800; cursor:pointer;">📍 Use Current GPS</button>
+        <button type="button" onclick="getSenderLocation('drop', 'wh')" style="background:none; border:none; color:#D97706; font-size:10.5px; font-weight:800; cursor:pointer;">📍 Use Current GPS</button>
       </div>
       <input type="text" id="wh-post-drop" class="form-input" placeholder="e.g. Hanamkonda Main Road, Warangal">
     </div>
@@ -1416,12 +1417,12 @@
     </div>
 
     <!-- Mode 3: Whole Truck Dedicated Banner & Multi-Item List -->
-    <div id="book-input-full-section" style="display:none; background:rgba(34,197,94,0.1); border:1.5px solid #22c55e; border-radius:12px; padding:12px; margin-bottom:14px;">
+    <div id="book-input-full-section" style="display:none; background:rgba(34,197,94,0.08); border:1.5px solid #22c55e; border-radius:12px; padding:12px; margin-bottom:14px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span style="font-size:12px; font-weight:800; color:#86efac;">🔒 Whole Truck (One Pay — Load Multiple Items)</span>
+        <span style="font-size:12px; font-weight:800; color:#166534;">🔒 Whole Truck (One Pay — Load Multiple Items)</span>
         <span style="font-size:10px; background:#15803d; color:#fff; padding:2px 8px; border-radius:6px; font-weight:800;">1 Fixed Pay</span>
       </div>
-      <p style="font-size:11px; color:#cbd5e1; margin:0 0 10px; line-height:1.4;">
+      <p style="font-size:11px; color:#334155; margin:0 0 10px; line-height:1.4;">
         Add all different items you want to put in this truck (Water bottles, Paper plates, Glasses, Sacks). Everything is included in <strong>1 Single Payment</strong>!
       </p>
 
@@ -1854,9 +1855,13 @@
       return;
     }
 
+    window._awTripsById = {};
     var html = '';
     for (var i = 0; i < trips.length; i++) {
       var t = trips[i];
+      if (t && t.id !== undefined && t.id !== null) {
+        window._awTripsById[String(t.id)] = t;
+      }
       var depDate = new Date(t.departure_time);
       var timeStr = depDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' at ' + depDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
       var avail = t.available_capacity_kg || t.total_capacity_kg || 1000;
@@ -1893,7 +1898,7 @@
             '<span style="font-size:10px; color:var(--text-muted); text-transform:uppercase; font-weight:700; display:block;">Trip Freight</span>' +
             '<span style="font-size:18px; font-weight:900; color:#16A34A;">₹' + (t.price_per_kg || 2500) + '</span>' +
           '</div>' +
-          '<button class="btn-action" style="width:auto; padding:8px 18px; font-size:12.5px; background:linear-gradient(135deg,#FFB020,#F59E0B); color:#0F172A; font-weight:900;" onclick=\'openBookingModal(' + JSON.stringify(t) + ')\'>📦 Book This Truck</button>' +
+          '<button class="btn-action" style="width:auto; padding:8px 18px; font-size:12.5px; background:linear-gradient(135deg,#FFB020,#F59E0B); color:#0F172A; font-weight:900;" onclick="openBookingModalById(\'' + String(t.id || '').replace(/[^a-zA-Z0-9_-]/g, '') + '\')">📦 Book This Truck</button>' +
         '</div>' +
       '</div>';
     }
@@ -1903,6 +1908,15 @@
   // ── SENDER: BOOKING MODAL ──
   var activeTripForBooking = null;
   var currentSenderLoadMode = 'weight';
+
+  function openBookingModalById(tripId) {
+    var trip = (window._awTripsById && window._awTripsById[String(tripId)]) || null;
+    if (!trip) {
+      showToast('⚠️ Truck details refreshed. Please tap again.');
+      return;
+    }
+    openBookingModal(trip);
+  }
 
   function openBookingModal(trip) {
     activeTripForBooking = trip;
@@ -2012,63 +2026,64 @@
 
   // ── RAZORPAY PAYMENT CHECKOUT HANDLER ──
   function launchRazorpayBookingCheckout(bookingData, isWarehouse, onPaymentSuccess) {
-    var commCfg = {};
-    try { commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}'); } catch(e) {}
-    var rzpKey = commCfg.rzpKey || 'rzp_test_TP8cQcN108C2KZ';
     var tokenAmt = 49; // Fixed flat ₹49 platform booking token for every delivery
+    var btn = document.getElementById(isWarehouse ? 'btn-confirm-warehouse-post' : 'btn-confirm-booking');
+    function resetPayBtn() {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = isWarehouse ? '💳 Pay Token & Post to Warehouse' : '💳 Pay Token & Confirm Booking';
+      }
+    }
 
-    if (typeof Razorpay === 'undefined') {
-      // Fallback if script blocked
-      onPaymentSuccess({ razorpay_payment_id: 'COD_VERIFIED_' + Math.random().toString(36).substr(2,7).toUpperCase() });
+    if (!window.RydealotRazorpay || typeof window.RydealotRazorpay.openCheckout !== 'function') {
+      showToast('⚠️ Razorpay checkout unavailable right now. Please refresh.');
+      resetPayBtn();
       return;
     }
 
-    var options = {
-      "key": rzpKey,
-      "amount": tokenAmt * 100, // Amount in paise (₹49 = 4900)
-      "currency": "INR",
-      "name": "Rydealot Along With",
-      "description": "Platform Booking Token (₹49) — " + (isWarehouse ? "Warehouse Load" : "Freight Bay"),
-      "config": {
-        "display": {
-          "blocks": {
-            "utib": {
-              "name": "Pay via UPI (GPay, PhonePe, Paytm, QR)",
-              "instruments": [{ "method": "upi" }]
-            }
-          },
-          "sequence": ["block.utib"]
-        }
+    window.RydealotRazorpay.openCheckout({
+      service: 'alongwith',
+      amountInr: tokenAmt,
+      name: 'Rydealot Along With',
+      description: 'Platform Booking Token (₹49) — ' + (isWarehouse ? 'Warehouse Load' : 'Freight Bay'),
+      customerName: bookingData.sender_name,
+      customerPhone: bookingData.sender_phone,
+      themeColor: '#2563eb',
+      onSuccess: function(response) {
+        onPaymentSuccess(response || {});
       },
-      "handler": function (response) {
-        onPaymentSuccess(response);
+      onFailure: function() {
+        resetPayBtn();
       },
-      "prefill": {
-        "name": bookingData.sender_name,
-        "contact": bookingData.sender_phone,
-        "method": "upi"
-      },
-      "theme": {
-        "color": "#2563eb"
-      },
-      "modal": {
-        "ondismiss": function() {
-          showToast('Payment cancelled. You can retry anytime.');
-          var btn = document.getElementById(isWarehouse ? 'btn-confirm-warehouse-post' : 'btn-confirm-booking');
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = isWarehouse ? '💳 Pay Token & Post to Warehouse' : '💳 Pay Token & Confirm Booking';
-          }
-        }
+      onNotify: function(msg) {
+        showToast(msg);
       }
-    };
+    });
+  }
 
-    try {
-      var rzp = new Razorpay(options);
-      rzp.open();
-    } catch(err) {
-      onPaymentSuccess({ razorpay_payment_id: 'DIRECT_PAY_' + Math.random().toString(36).substr(2,7).toUpperCase() });
+  var AW_CITY_COORDS = {
+    warangal: { lat: 17.9689, lng: 79.5941 },
+    hanamkonda: { lat: 18.0080, lng: 79.5519 },
+    kazipet: { lat: 17.9776, lng: 79.5127 },
+    hyderabad: { lat: 17.3850, lng: 78.4867 },
+    karimnagar: { lat: 18.4386, lng: 79.1288 },
+    khammam: { lat: 17.2473, lng: 80.1514 },
+    nizamabad: { lat: 18.6725, lng: 78.0941 },
+    suryapet: { lat: 17.1314, lng: 79.6336 },
+    jangaon: { lat: 17.7267, lng: 79.1520 },
+    vijayawada: { lat: 16.5062, lng: 80.6480 }
+  };
+
+  function getAlongWithRouteGeo(fromCity, toCity, fallbackDist) {
+    var fKey = String(fromCity || '').trim().toLowerCase();
+    var tKey = String(toCity || '').trim().toLowerCase();
+    var pCoords = AW_CITY_COORDS[fKey] || { lat: 17.9689, lng: 79.5941 };
+    var dCoords = AW_CITY_COORDS[tKey] || { lat: 17.3850, lng: 78.4867 };
+    var dist = parseFloat(fallbackDist) || 0;
+    if (!dist && window.RydealotGeofence && typeof window.RydealotGeofence.haversineKm === 'function') {
+      dist = Math.round(window.RydealotGeofence.haversineKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng) * 1.25);
     }
+    return { pCoords: pCoords, dCoords: dCoords, distKm: dist };
   }
 
   // ── MULTI-ITEM WHOLE TRUCK MANIFEST HELPERS ──
@@ -2125,8 +2140,12 @@
 
     // Geofencing & Operational Service Radius Check
     if (window.RydealotGeofence) {
-      var cargoDist = (activeTripForBooking && activeTripForBooking.trip_distance_km) || 0;
-      var vResult = window.RydealotGeofence.validateTrip('cargo', null, null, cargoDist);
+      var routeGeo = getAlongWithRouteGeo(
+        activeTripForBooking && activeTripForBooking.from_city,
+        activeTripForBooking && activeTripForBooking.to_city,
+        activeTripForBooking && activeTripForBooking.trip_distance_km
+      );
+      var vResult = window.RydealotGeofence.validateTrip('cargo', routeGeo.pCoords, routeGeo.dCoords, routeGeo.distKm);
       if (!vResult.allowed) {
         window.RydealotGeofence.showGeofenceModal(vResult);
         return;
@@ -2667,7 +2686,7 @@
     });
   }
 
-  function getSenderLocation(type) {
+  function getSenderLocation(type, mode) {
     if (!navigator.geolocation) {
       showToast('⚠️ Geolocation not supported by your browser');
       return;
@@ -2676,7 +2695,10 @@
     navigator.geolocation.getCurrentPosition(function(pos) {
       var lat = pos.coords.latitude.toFixed(6);
       var lng = pos.coords.longitude.toFixed(6);
-      var input = type === 'pickup' ? document.getElementById('book-pickup-addr') : document.getElementById('book-drop-addr');
+      var targetId = mode === 'wh'
+        ? (type === 'pickup' ? 'wh-post-pickup' : 'wh-post-drop')
+        : (type === 'pickup' ? 'book-pickup-addr' : 'book-drop-addr');
+      var input = document.getElementById(targetId);
       if (input) {
         input.value = '📍 GPS: ' + lat + ', ' + lng;
         showToast('✅ ' + (type === 'pickup' ? 'Pickup' : 'Drop') + ' GPS Captured!');
@@ -2800,7 +2822,8 @@
   }
 
   function updateBookingStatus(bookingId, status, tripId, route, cargoWeight) {
-    var weight = parseInt(cargoWeight) || 0;
+    var weight = parseInt(cargoWeight, 10) || 0;
+    var hasTrip = !!(tripId && String(tripId) !== 'null' && String(tripId) !== 'undefined');
 
     sbRequest('PATCH', 'cargo_bookings?id=eq.' + bookingId, { status: status })
       .then(function() {
@@ -2808,7 +2831,7 @@
           showToast('✅ Order Accepted! Heading to pickup.');
 
           // If a Full Truck Load (or >= 1000kg) was accepted, auto-decline other pending orders for this trip
-          if (weight >= 1000) {
+          if (hasTrip && weight >= 1000) {
             sbRequest('GET', 'cargo_bookings?trip_id=eq.' + tripId + '&status=eq.pending')
               .then(function(otherPending) {
                 if (Array.isArray(otherPending)) {
@@ -2830,17 +2853,24 @@
           showToast('🎉 Order Marked as Delivered!');
         } else if (status === 'rejected') {
           showToast('❌ Order Declined. Space released.');
-          // Restore available capacity
-          sbRequest('GET', 'cargo_trips?id=eq.' + tripId)
-            .then(function(res) {
-              if (Array.isArray(res) && res[0]) {
-                var restored = Math.min(res[0].total_capacity_kg, (res[0].available_capacity_kg || 0) + weight);
-                sbRequest('PATCH', 'cargo_trips?id=eq.' + tripId, { available_capacity_kg: restored });
-              }
-            });
+          // Restore available capacity for trip-based bookings
+          if (hasTrip) {
+            sbRequest('GET', 'cargo_trips?id=eq.' + tripId)
+              .then(function(res) {
+                if (Array.isArray(res) && res[0]) {
+                  var totalCap = parseInt(res[0].total_capacity_kg, 10) || 1000;
+                  var restored = Math.min(totalCap, (parseInt(res[0].available_capacity_kg, 10) || 0) + weight);
+                  sbRequest('PATCH', 'cargo_trips?id=eq.' + tripId, { available_capacity_kg: restored });
+                }
+              });
+          }
         }
 
-        viewTripBookings(tripId, route);
+        if (hasTrip) {
+          viewTripBookings(tripId, route);
+        } else {
+          loadWarehousePackages();
+        }
         loadMyDriverTrips();
         loadParkingLotTrips();
         loadMySenderBookings();
@@ -3076,14 +3106,14 @@
 
     var activeList = allBookings.filter(function(b) {
       var isDelivered = b.status === 'delivered';
-      var isDeclined = b.status === 'rejected' || b.status === 'declined_full';
+      var isDeclined = b.status === 'rejected' || b.status === 'declined_full' || b.status === 'cancelled';
       var tripExp = b.trip ? isTripExpired(b.trip) : false;
       return !isDelivered && !isDeclined && !tripExp;
     });
 
     var historyList = allBookings.filter(function(b) {
       var isDelivered = b.status === 'delivered';
-      var isDeclined = b.status === 'rejected' || b.status === 'declined_full';
+      var isDeclined = b.status === 'rejected' || b.status === 'declined_full' || b.status === 'cancelled';
       var tripExp = b.trip ? isTripExpired(b.trip) : false;
       return isDelivered || isDeclined || tripExp;
     });
@@ -3318,7 +3348,8 @@
 
     // Geofencing & Operational Service Radius Check
     if (window.RydealotGeofence) {
-      var vResult = window.RydealotGeofence.validateTrip('cargo', null, null, null);
+      var whGeo = getAlongWithRouteGeo(from, to, 0);
+      var vResult = window.RydealotGeofence.validateTrip('cargo', whGeo.pCoords, whGeo.dCoords, whGeo.distKm);
       if (!vResult.allowed) {
         window.RydealotGeofence.showGeofenceModal(vResult);
         return;
@@ -3864,11 +3895,11 @@
     var pickup = (document.getElementById('aw-input-pickup').value || '').trim();
 
     if (!name || !phone) {
-      showAwToast('⚠️ Please enter your Name and Mobile Number');
+      showToast('⚠️ Please enter your Name and Mobile Number');
       return;
     }
     if (phone.length < 10) {
-      showAwToast('⚠️ Please enter a valid 10-digit mobile number');
+      showToast('⚠️ Please enter a valid 10-digit mobile number');
       return;
     }
 
@@ -3901,7 +3932,7 @@
       setTimeout(function() { statusEl.style.display = 'none'; }, 3000);
     }
 
-    showAwToast('✅ Profile saved successfully');
+    showToast('✅ Profile saved successfully');
     loadAlongWithProfileView();
     autoFillAllFormsFromProfile();
   }
@@ -3997,7 +4028,7 @@
             '</div>' +
             '<div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-top:1px solid var(--card-border); padding-top:8px; margin-top:8px;">' +
               '<span style="color:#0F172A; font-weight:700;">📦 ' + (t.available_capacity_kg || t.total_capacity_kg) + '/' + t.total_capacity_kg + ' KG Space Available</span>' +
-              '<span style="font-weight:900; color:#16A34A; font-size:14px;">₹' + t.price_per_kg + '/KG</span>' +
+              '<span style="font-weight:900; color:#16A34A; font-size:14px;">Trip Freight: ₹' + (t.price_per_kg || 2500) + '</span>' +
             '</div>' +
           '</div>';
         }).join('');

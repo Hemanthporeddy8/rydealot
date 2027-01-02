@@ -14,7 +14,7 @@
   <script src="supermaps/vendor/maplibre-gl.js"></script>
   <script src="supermaps/vendor/pmtiles.js"></script>
   <script src="supermaps/vendor/basemaps.js"></script>
-  <script src="supermaps-adapter.js?v=6"></script>
+  <script src="supermaps-adapter.js?v=8"></script>
   <!-- Instant Offline Guard: Prevents page flash when offline -->
   <script>
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -310,7 +310,7 @@
             <div style="font-size:11px; color:var(--green); font-weight:700; margin-top:2px;">⭐ 4.9 • Zero-Commission Verified</div>
           </div>
         </div>
-        <a href="tel:" id="capt-call-btn" class="btn-call">
+        <a href="tel:" id="capt-call-btn" class="btn-call" style="display:none;">
           📞 Call
         </a>
       </div>
@@ -368,6 +368,11 @@
   var activePickupLng = 79.5583;
   var pollTimer = null;
   var driverName = 'Driver';
+  var map = null;
+  var pickupMarker = null;
+  var dropMarker = null;
+  var vehicleMarker = null;
+  var routeLine = null;
 
   function getQueryParam(param) {
     var params = new URLSearchParams(window.location.search);
@@ -396,6 +401,7 @@
 
   function initMap() {
     map = L.map('track-map', {
+      theme: 'dark',
       zoomControl: false,
       attributionControl: false
     }).setView([17.9961, 79.5509], 13);
@@ -449,7 +455,9 @@
         document.getElementById('pickup-addr-display').textContent = b.pickup_address || 'Pickup Point';
         document.getElementById('receiver-display').textContent = 'Receiver: ' + (b.receiver_name || b.receiver_phone || 'Receiver');
         document.getElementById('drop-addr-display').textContent = b.drop_address || 'Drop Point';
-        document.getElementById('track-pin-display').textContent = b.permanent_pin || (String(b.id || '').replace(/\D/g, '').slice(-4)) || '2026';
+        document.getElementById('track-pin-display').textContent = b.permanent_pin || (String(b.id || '').replace(/\D/g, '').slice(-4)) || '----';
+
+        var tripOriginLat = null, tripOriginLng = null, tripDestLat = null, tripDestLng = null;
 
         // Fetch driver info from cargo_trips
         if (b.trip_id) {
@@ -462,10 +470,14 @@
               var t = tData[0];
               driverName = t.driver_name || 'Truck Captain';
               activeDriverPhone = t.driver_phone || activeDriverPhone;
+              if (t.origin_lat != null && t.origin_lng != null) { tripOriginLat = parseFloat(t.origin_lat); tripOriginLng = parseFloat(t.origin_lng); }
+              if (t.dest_lat != null && t.dest_lng != null) { tripDestLat = parseFloat(t.dest_lat); tripDestLng = parseFloat(t.dest_lng); }
               document.getElementById('capt-name').textContent = driverName;
               document.getElementById('capt-vehicle').textContent = (t.vehicle_type || 'Truck') + ' • ' + (t.vehicle_number || 'Commercial');
               if (activeDriverPhone) {
-                document.getElementById('capt-call-btn').href = 'tel:' + activeDriverPhone;
+                var callBtn1 = document.getElementById('capt-call-btn');
+                callBtn1.href = 'tel:' + activeDriverPhone;
+                callBtn1.style.display = 'inline-flex';
               }
             }
           } catch(e) {}
@@ -477,11 +489,19 @@
             activeDriverPhone = matchDriver[2] || activeDriverPhone;
             document.getElementById('capt-name').textContent = driverName;
             document.getElementById('capt-vehicle').textContent = matchDriver[3];
-            if (activeDriverPhone) document.getElementById('capt-call-btn').href = 'tel:' + activeDriverPhone;
+            if (activeDriverPhone) {
+              var callBtn2 = document.getElementById('capt-call-btn');
+              callBtn2.href = 'tel:' + activeDriverPhone;
+              callBtn2.style.display = 'inline-flex';
+            }
           }
         }
 
-        setupMapPinsAndStartPolling(18.0073, 79.5583, 17.9784, 79.5080);
+        var cPLat = parseFloat(b.pickup_lat) || tripOriginLat || 18.0073;
+        var cPLng = parseFloat(b.pickup_lng) || tripOriginLng || 79.5583;
+        var cDLat = parseFloat(b.drop_lat) || tripDestLat || 17.9784;
+        var cDLng = parseFloat(b.drop_lng) || tripDestLng || 79.5080;
+        setupMapPinsAndStartPolling(cPLat, cPLng, cDLat, cDLng);
       } else {
         renderNotFoundState();
       }
@@ -513,7 +533,7 @@
         document.getElementById('drop-addr-display').textContent = p.drop_address || '-';
 
         var pinMatch = (p.notes || '').match(/Receiver Drop PIN:\s*(\d+)/i);
-        var displayPin = pinMatch ? pinMatch[1] : (p.permanent_ride_pin || '8598');
+        var displayPin = pinMatch ? pinMatch[1] : (p.permanent_ride_pin || '----');
         document.getElementById('track-pin-display').textContent = displayPin;
 
         if (p.driver_name) {
@@ -522,7 +542,9 @@
           document.getElementById('capt-vehicle').textContent = p.driver_vehicle || 'Verified Bike';
           if (p.driver_phone) {
             activeDriverPhone = p.driver_phone;
-            document.getElementById('capt-call-btn').href = 'tel:' + p.driver_phone;
+            var callBtn3 = document.getElementById('capt-call-btn');
+            callBtn3.href = 'tel:' + p.driver_phone;
+            callBtn3.style.display = 'inline-flex';
           }
         }
 
@@ -575,14 +597,14 @@
 
     map.fitBounds(L.latLngBounds([[pLat, pLng], [dLat, dLng]]), { padding: [50, 50] });
 
-    // Draw route line with Multi-Provider Failover
+    // Draw route line with OSRM + straight-line fallback
     var rCoords = pLng + ',' + pLat + ';' + dLng + ',' + dLat;
     var rEndpoints = [
-      ((typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname)) ? (window.location.origin + '/api/supermaps') : 'https://rydealot-supermaps-api.rydealotmaps.workers.dev') + '/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson',
       'https://routing.openstreetmap.de/routed-car/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson',
       'https://router.project-osrm.org/route/v1/driving/' + rCoords + '?overview=full&geometries=geojson'
     ];
     (async function fetchTrackRoute() {
+      var drawn = false;
       for (var i = 0; i < rEndpoints.length; i++) {
         try {
           var res = await fetch(rEndpoints[i]);
@@ -592,10 +614,15 @@
               var pts = d.routes[0].geometry.coordinates.map(function(c){ return [c[1], c[0]]; });
               if (routeLine) map.removeLayer(routeLine);
               routeLine = L.polyline(pts, { color: '#38BDF8', weight: 4, opacity: 0.85 }).addTo(map);
+              drawn = true;
               break;
             }
           }
         } catch(e) {}
+      }
+      if (!drawn) {
+        if (routeLine) map.removeLayer(routeLine);
+        routeLine = L.polyline([[pLat, pLng], [dLat, dLng]], { color: '#38BDF8', weight: 3, dashArray: '6, 6', opacity: 0.75 }).addTo(map);
       }
     })();
 
@@ -615,17 +642,11 @@
       var pulseDot = document.getElementById('status-pulse-dot');
       var headerPulse = document.getElementById('header-pulse');
 
-      if (!activeDriverPhone) {
-        statusTextEl.textContent = driverName + ' assigned • Awaiting live GPS broadcast';
-        syncStatusEl.textContent = 'Waiting for driver to share live GPS…';
-        return;
-      }
-
       var foundLat = null;
       var foundLng = null;
       var updatedAt = null;
 
-      // 1. Query Edge RAM Broadcaster First (ZERO DATABASE READS / ZERO DISK WEAR!)
+      // 1. Always query Edge RAM Broadcaster First (ZERO DATABASE READS / works even if phone isn't exposed!)
       if (activeTrackId) {
         try {
           var liveRes = await fetch(CLOUDFLARE_D1_WORKER + '/api/track/latest?bookingId=' + encodeURIComponent(activeTrackId));
@@ -636,6 +657,12 @@
             updatedAt = new Date(liveData.data.timestamp).toISOString();
           }
         } catch(e) {}
+      }
+
+      if (foundLat == null && !activeDriverPhone) {
+        statusTextEl.textContent = driverName !== 'Driver' ? (driverName + ' assigned • Awaiting live GPS') : 'Searching / Awaiting driver GPS…';
+        syncStatusEl.textContent = 'Waiting for driver GPS signal…';
+        return;
       }
 
       // 2. Fallback to SQL database if Edge memory does not have active live coordinate

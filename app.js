@@ -43,6 +43,72 @@ function toServiceBool(val) {
   return undefined;
 }
 
+var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+  ? (window.location.origin + '/api/d1')
+  : 'https://rydealot-api.rydealotoffical.workers.dev';
+
+function isWellnessBypassActive() {
+  try {
+    if (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function') {
+      return window.RydealotGeofence.isWellnessUser();
+    }
+    var sessRaw = localStorage.getItem('rydealot_user_session');
+    if (sessRaw) {
+      var sess = JSON.parse(sessRaw);
+      if (sess && (sess.is_founder || sess.role === 'admin' || sess.role === 'founder')) return true;
+      var cleanSessPhone = String((sess && sess.phone) || '').replace(/[^0-9]/g, '');
+      if (cleanSessPhone.length >= 10) {
+        var geoRaw = localStorage.getItem('rydealot_geofence_config');
+        var wPhones = geoRaw ? (JSON.parse(geoRaw).whitelistPhones || ['9876543210']) : ['9876543210'];
+        return wPhones.some(function(wp) {
+          var c = String(wp || '').replace(/[^0-9]/g, '');
+          return c.length >= 10 && cleanSessPhone.endsWith(c.slice(-10));
+        });
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+window.isWellnessBypassActive = isWellnessBypassActive;
+
+function showGlobalToast(msg, ms) {
+  var el = document.getElementById('rd-toast') || document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(function() { el.classList.remove('show'); }, ms || 2500);
+}
+
+async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
+  var method = ((opts && opts.method) || 'GET').toUpperCase();
+  var headers = { 'Content-Type': 'application/json' };
+  if (opts && opts.prefer) headers['Prefer'] = opts.prefer;
+  try {
+    var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
+      method: method,
+      headers: headers,
+      body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
+      keepalive: (opts && opts.keepalive) || false
+    });
+    var text = await res.text();
+    var parsed = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = text; }
+    if (!res.ok) {
+      var errMsg = (parsed && parsed.error) ? parsed.error : ('HTTP ' + res.status);
+      throw new Error(errMsg);
+    }
+    return parsed;
+  } catch (e) {
+    console.warn('[D1 Call Failed]:', path, e && e.message ? e.message : e);
+    if (typeof queueOnFailFn === 'function' && (method === 'POST' || method === 'PATCH' || method === 'DELETE')) {
+      queueOnFailFn('planB', path, method, opts && opts.body);
+    }
+    if (method !== 'GET') throw e;
+    return null;
+  }
+}
+
 // ===================== CUSTOM AUTHENTICATION & PROFILES MODULE =====================
 (function(){
   var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -160,20 +226,8 @@ function toServiceBool(val) {
 
   async function d1PostgrestCall(path, opts) {
     try {
-      var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
-        method: (opts && opts.method) || 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
-        keepalive: (opts && opts.keepalive) || false
-      });
-      var text = await res.text();
-      try { return text ? JSON.parse(text) : null; } catch(e) { return text; }
-    } catch(e) {
-      console.warn('[D1 Call Failed]:', e);
-      var m = ((opts && opts.method) || 'GET').toUpperCase();
-      if (m === 'POST' || m === 'PATCH' || m === 'DELETE') {
-        queueFailedMutation('planB', path, m, opts && opts.body);
-      }
+      return await sharedD1PostgrestCall(path, opts, queueFailedMutation);
+    } catch (e) {
       return null;
     }
   }
@@ -327,6 +381,12 @@ function toServiceBool(val) {
       if (uRoot && !rRoot) {
         window.location.href = 'login.html?v=54';
         return;
+      }
+      if (!uRoot && rRoot && !localStorage.getItem('ridelot_rider_id')) {
+        var setupSec = document.getElementById('rd-setup-section');
+        var mainSec = document.getElementById('rd-main-section');
+        if (setupSec) setupSec.style.display = 'flex';
+        if (mainSec) mainSec.style.display = 'none';
       }
       return;
     }
@@ -659,15 +719,16 @@ function toServiceBool(val) {
   Array.prototype.forEach.call(document.querySelectorAll('.btn-sub-pass'), function(btn){
     btn.addEventListener('click', function(){
       var passType = btn.getAttribute('data-pass');
-      var subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"daily":25,"weekly":150,"promo":"active"}');
-      var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"perTrip":25,"minBalance":50}');
-      
+      var subCfg = {};
+      try { subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"daily":25,"weekly":150,"promo":"off"}'); } catch(e) { subCfg = { daily: 25, weekly: 150, promo: 'off' }; }
+      var commCfg = {};
+      try { commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"perTrip":25,"minBalance":50}'); } catch(e) { commCfg = { perTrip: 25, minBalance: 50 }; }
+
       var isPromoActive = subCfg.promo === 'active';
       var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
       var price = passType === 'weekly' ? (subCfg.weekly||150) : (passType === 'daily' ? (subCfg.daily||25) : (commCfg.perTrip||25));
       var passName = passType === 'weekly' ? ('Weekly Pass (₹' + price + '/week)') : (passType === 'daily' ? ('Daily Pass (₹' + price + '/day)') : ('Per-Ride Commission (₹' + price + '/trip)'));
-      
-      // Insufficient Wallet Balance Check!
+
       if (!isPromoActive && curBal < price) {
         window.openInsufficientBalModal(curBal, price, passName, passType);
         return;
@@ -680,33 +741,329 @@ function toServiceBool(val) {
           commEnabled = svcCfgCheck.commission === true;
         } catch (e) {}
         if (!commEnabled) {
-          toast('🟢 Pure SaaS Mode is active (0% Commission). Please select Daily or Weekly Pass.');
+          showGlobalToast('🟢 Pure SaaS Mode is active (0% Commission). Please select Daily or Weekly Pass.');
           return;
         }
         localStorage.setItem('rydealot_driver_active_plan', 'commission');
         localStorage.removeItem('rydealot_driver_pass_expiry');
-        toast('✅ Selected Per-Ride Commission Mode! Fixed ₹' + price + ' per trip.');
-        updateDriverPassTimerUI();
+        showGlobalToast('✅ Selected Per-Ride Commission Mode! Fixed ₹' + price + ' per trip.');
+        if (typeof window.updateDriverPassTimerUI === 'function') window.updateDriverPassTimerUI();
         return;
       }
 
       var durationMs = passType === 'weekly' ? (7 * 24 * 3600 * 1000) : (24 * 3600 * 1000);
       var expiryTime = Date.now() + durationMs;
-      
-      // Deduct pass fee from wallet balance if not promo
+
       if (!isPromoActive) {
         var newBal = curBal - price;
         localStorage.setItem('rydealot_driver_wallet_balance', newBal);
-        var balDisplay = document.getElementById('rd-wallet-balance-display');
-        if (balDisplay) balDisplay.textContent = '₹' + newBal;
+        syncWalletBalanceDisplay(newBal);
       }
 
       localStorage.setItem('rydealot_driver_active_plan', passType);
       localStorage.setItem('rydealot_driver_pass_expiry', expiryTime);
-      toast('✅ ' + passName + ' Activated Successfully!');
-      updateDriverPassTimerUI();
+      showGlobalToast('✅ ' + passName + ' Activated Successfully!');
+      if (typeof window.updateDriverPassTimerUI === 'function') window.updateDriverPassTimerUI();
     });
   });
+
+  function syncWalletBalanceDisplay(bal) {
+    var val = Number(bal || 0).toFixed(0);
+    ['rd-wallet-balance-display', 'rd-wallet-total-balance', 'rd-wallet-balance-amt'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = '₹' + val;
+    });
+  }
+  window.syncWalletBalanceDisplay = syncWalletBalanceDisplay;
+
+  function getDriverWalletUid() {
+    try {
+      var sess = JSON.parse(localStorage.getItem('rydealot_user_session') || 'null');
+      if (sess && (sess.phone || sess.email)) return String(sess.phone || sess.email).replace(/[^a-zA-Z0-9]/g, '_');
+    } catch (e) {}
+    return localStorage.getItem('ridelot_rider_id') || localStorage.getItem('rydealot_device_uuid') || 'driver';
+  }
+
+  window.openInsufficientBalModal = function(curBal, reqPrice, passName, passType) {
+    var modal = document.getElementById('rd-insufficient-bal-modal');
+    var desc = document.getElementById('insufficient-bal-desc');
+    if (desc) desc.textContent = 'Your current wallet balance is ₹' + curBal + '. You need ₹' + reqPrice + ' to activate ' + passName + '.';
+    window._pendingPassPrice = reqPrice;
+    window._pendingPassType = passType || (reqPrice === 150 ? 'weekly' : 'daily');
+    if (modal) modal.style.display = 'flex';
+  };
+
+  window.closeInsufficientBalModal = function() {
+    var modal = document.getElementById('rd-insufficient-bal-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.promptRazorpayRecharge = function(suggestedAmt) {
+    var modal = document.getElementById('rd-rzp-amount-modal');
+    var amt = suggestedAmt || window._pendingPassPrice;
+    if (amt) {
+      var inp = document.getElementById('input-rzp-custom-amount');
+      if (inp) inp.value = amt;
+    }
+    if (modal) modal.style.display = 'flex';
+  };
+
+  window.closeRzpAmountModal = function() {
+    var modal = document.getElementById('rd-rzp-amount-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.selectRzpChipAmount = function(amt) {
+    var inp = document.getElementById('input-rzp-custom-amount');
+    if (inp) inp.value = amt;
+  };
+
+  window.proceedRzpPayment = function() {
+    var inp = document.getElementById('input-rzp-custom-amount');
+    var amt = parseFloat(inp ? inp.value : 100);
+    if (isNaN(amt) || amt <= 0) {
+      showGlobalToast('Please enter a valid recharge amount');
+      return;
+    }
+    window.closeRzpAmountModal();
+    startRazorpayRecharge(amt);
+  };
+
+  function startRazorpayRecharge(amount) {
+    var uid = getDriverWalletUid();
+    var driverName = (document.getElementById('rd-rider-name') ? document.getElementById('rd-rider-name').value : '') || 'Driver (' + uid + ')';
+    var driverPhone = (document.getElementById('rd-rider-phone') ? document.getElementById('rd-rider-phone').value : '') || '';
+
+    var onWalletPaid = function(response) {
+      var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
+      var newBal = curBal + amount;
+      localStorage.setItem('rydealot_driver_wallet_balance', newBal);
+      var adminRecharges = [];
+      try { adminRecharges = JSON.parse(localStorage.getItem('rydealot_upi_recharges') || '[]'); } catch(e) { adminRecharges = []; }
+      adminRecharges.unshift({
+        driver: driverName + (driverPhone ? ' (' + driverPhone + ')' : ''),
+        amount: amount,
+        utr: (response && response.razorpay_payment_id) || ('RZP_' + Math.random().toString(36).substr(2, 7).toUpperCase()),
+        time: 'Just now (Razorpay PG)',
+        status: 'approved'
+      });
+      localStorage.setItem('rydealot_upi_recharges', JSON.stringify(adminRecharges));
+      syncWalletBalanceDisplay(newBal);
+
+      if (window._pendingPassType && window._pendingPassPrice && newBal >= window._pendingPassPrice) {
+        var pType = window._pendingPassType;
+        var durMs = pType === 'weekly' ? (7 * 24 * 3600 * 1000) : (24 * 3600 * 1000);
+        var finalBal = newBal - window._pendingPassPrice;
+        localStorage.setItem('rydealot_driver_wallet_balance', finalBal);
+        syncWalletBalanceDisplay(finalBal);
+        localStorage.setItem('rydealot_driver_active_plan', pType);
+        localStorage.setItem('rydealot_driver_pass_expiry', Date.now() + durMs);
+        window._pendingPassType = null;
+        window._pendingPassPrice = null;
+        if (typeof window.updateDriverPassTimerUI === 'function') window.updateDriverPassTimerUI();
+        showGlobalToast('🎉 Razorpay Confirmed! ' + pType.toUpperCase() + ' Pass Activated!', 5000);
+        return;
+      }
+      showGlobalToast('🎉 Wallet recharged by ₹' + amount + '!');
+    };
+
+    if (window.RydealotRazorpay && typeof window.RydealotRazorpay.openCheckout === 'function') {
+      window.RydealotRazorpay.openCheckout({
+        service: 'rides',
+        amountInr: amount,
+        name: 'Rydealot Driver Wallet',
+        description: 'Driver Wallet Top-Up (₹' + amount + ')',
+        customerName: driverName,
+        customerPhone: driverPhone,
+        themeColor: '#1d9e75',
+        onNotify: function(msg) { showGlobalToast(msg); },
+        onSuccess: onWalletPaid,
+        onFailure: function() {}
+      });
+      return;
+    }
+    showGlobalToast('Payment gateway unavailable. Please use Manual UPI Recharge or try again.');
+  }
+
+  window.openUpiRechargeModal = function() {
+    var commCfg = {};
+    try { commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"upiId":"rydealot@upi"}'); } catch(e) { commCfg = { upiId: 'rydealot@upi' }; }
+    var upiId = commCfg.upiId || 'rydealot@upi';
+    var uid = getDriverWalletUid();
+    var driverRefId = 'RD-' + uid;
+    var upiUri = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=Rydealot&tr=' + encodeURIComponent(driverRefId) + '&cu=INR';
+    var upiQrImg = document.getElementById('rd-upi-qr-img');
+    if (upiQrImg) upiQrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(upiUri);
+    var displayUpiId = document.getElementById('rd-display-upi-id');
+    if (displayUpiId) displayUpiId.textContent = 'UPI ID: ' + upiId + ' (Ref: ' + driverRefId + ')';
+    var modal = document.getElementById('rd-upi-recharge-modal');
+    if (modal) modal.style.display = 'flex';
+  };
+
+  window.closeUpiRechargeModal = function() {
+    var modal = document.getElementById('rd-upi-recharge-modal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  window.submitUpiRechargeRequest = function() {
+    var amount = parseFloat((document.getElementById('input-upi-amount') || {}).value || 0);
+    var utr = ((document.getElementById('input-upi-utr') || {}).value || '').trim().toUpperCase();
+    var msg = document.getElementById('upi-submit-msg');
+    if (amount <= 0 || !utr) {
+      if (msg) {
+        msg.style.display = 'block';
+        msg.style.color = 'var(--red)';
+        msg.textContent = 'Please enter valid recharge amount and UTR Transaction ID';
+      }
+      return;
+    }
+    var uid = getDriverWalletUid();
+    var driverName = (document.getElementById('rd-rider-name') ? document.getElementById('rd-rider-name').value : '') || 'Driver (' + uid + ')';
+    var payload = { driver: driverName, amount: amount, utr: utr, time: 'Just now', status: 'pending', timestamp: Date.now() };
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem('rydealot_upi_recharges') || '[]'); } catch(e) { list = []; }
+    list.unshift(payload);
+    localStorage.setItem('rydealot_upi_recharges', JSON.stringify(list));
+    if (msg) {
+      msg.style.display = 'block';
+      msg.style.color = 'var(--green)';
+      msg.textContent = '✅ Payment submitted! Admin will verify UTR and credit ₹' + amount + ' to your wallet.';
+    }
+    setTimeout(function() {
+      window.closeUpiRechargeModal();
+      var utrEl = document.getElementById('input-upi-utr');
+      if (utrEl) utrEl.value = '';
+      if (msg) msg.style.display = 'none';
+    }, 2000);
+  };
+
+  function updateDriverPassTimerUI() {
+    var timerCard = document.getElementById('rd-active-pass-timer-card');
+    var titleEl = document.getElementById('rd-active-plan-title');
+    var countdownEl = document.getElementById('rd-active-pass-countdown');
+    if (!timerCard) return;
+
+    var plan = localStorage.getItem('rydealot_driver_active_plan');
+    var expiryStr = localStorage.getItem('rydealot_driver_pass_expiry');
+    var expiryTime = expiryStr ? parseInt(expiryStr, 10) : 0;
+
+    if (plan === 'commission') {
+      var commModeOn = false;
+      try { commModeOn = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}').commission === true; } catch(e) {}
+      if (!commModeOn) {
+        localStorage.removeItem('rydealot_driver_active_plan');
+        timerCard.style.display = 'none';
+        return;
+      }
+      var perTripRate = 25;
+      try {
+        var commCfgTimer = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
+        if (commCfgTimer && Number(commCfgTimer.perTrip) > 0) perTripRate = Number(commCfgTimer.perTrip);
+      } catch(e) {}
+      timerCard.style.display = 'flex';
+      if (titleEl) titleEl.textContent = '🚗 Per-Ride Commission Mode';
+      if (countdownEl) countdownEl.textContent = 'Fixed ₹' + perTripRate + ' / Trip';
+      return;
+    }
+
+    if (!plan || !expiryTime) {
+      timerCard.style.display = 'none';
+      return;
+    }
+    var diffMs = expiryTime - Date.now();
+    if (diffMs <= 0) {
+      localStorage.removeItem('rydealot_driver_active_plan');
+      localStorage.removeItem('rydealot_driver_pass_expiry');
+      timerCard.style.display = 'flex';
+      if (titleEl) titleEl.textContent = '⚠️ Subscription Pass Expired';
+      if (countdownEl) countdownEl.textContent = 'Select Plan to Go Online';
+      showGlobalToast('⚠️ Driver Subscription Pass expired! Please activate a new pass.');
+      return;
+    }
+    var totalSec = Math.floor(diffMs / 1000);
+    var hrs = Math.floor(totalSec / 3600);
+    var mins = Math.floor((totalSec % 3600) / 60);
+    var secs = totalSec % 60;
+    if (titleEl) titleEl.textContent = plan === 'weekly' ? '🌟 Weekly Pass (0% Commission)' : '🗓️ Daily Pass (0% Commission)';
+    if (countdownEl) countdownEl.textContent = (hrs > 0 ? hrs + 'h ' : '') + mins + 'm ' + secs + 's';
+    timerCard.style.display = 'flex';
+  }
+  window.updateDriverPassTimerUI = updateDriverPassTimerUI;
+
+  function getTodaySprintKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  window.incrementDailySprintCount = function() {
+    var riderId = localStorage.getItem('ridelot_rider_id') || 'driver';
+    var key = 'rydealot_sprint_' + riderId + '_' + getTodaySprintKey();
+    var cur = parseInt(localStorage.getItem(key) || '0', 10) + 1;
+    localStorage.setItem(key, cur);
+    var bonusesOn = false;
+    try { bonusesOn = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}').bonuses === true; } catch(e) {}
+    if (bonusesOn) {
+      var claimedKey = 'rydealot_sprint_claimed_' + riderId + '_' + getTodaySprintKey();
+      if (cur >= 5 && !localStorage.getItem(claimedKey)) {
+        localStorage.setItem(claimedKey, 'true');
+        var newBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0') + 15;
+        localStorage.setItem('rydealot_driver_wallet_balance', newBal);
+        syncWalletBalanceDisplay(newBal);
+        showGlobalToast('🎉 5 Rides Sprint Complete! ₹15 bonus credited to your wallet! 💰');
+      }
+    }
+    window.updateDriverIncentivesUI();
+    return cur;
+  };
+
+  window.updateDriverIncentivesUI = function() {
+    var card = document.getElementById('rd-bonuses-card');
+    var container = document.getElementById('rd-bonus-schemes-list');
+    if (!container) return;
+    var bonusesOn = false;
+    try { bonusesOn = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}').bonuses === true; } catch(e) {}
+    if (!bonusesOn) {
+      if (card) card.style.display = 'none';
+      container.innerHTML = '';
+      return;
+    }
+    var schemes = [];
+    try {
+      var stored = JSON.parse(localStorage.getItem('rydealot_admin_bonuses') || '[]');
+      if (Array.isArray(stored) && stored.length > 0) schemes = stored.filter(function(s) { return s && s.status !== 'inactive'; });
+    } catch(e) {}
+    if (schemes.length === 0) schemes = [{ title: '5 Rides Daily Sprint', rides: 5, reward: 15 }];
+    if (card) card.style.display = 'block';
+    var riderId = localStorage.getItem('ridelot_rider_id') || 'driver';
+    var sprintCount = parseInt(localStorage.getItem('rydealot_sprint_' + riderId + '_' + getTodaySprintKey()) || '0', 10);
+    container.innerHTML = schemes.map(function(s) {
+      var target = Math.max(1, parseInt(s.rides, 10) || 5);
+      var reward = parseInt(s.reward, 10) || 0;
+      var pct = Math.min(100, Math.round((sprintCount / target) * 100));
+      var isDone = sprintCount >= target;
+      return '<div style="background:var(--card); padding:10px 12px; border-radius:10px; border:1.5px solid ' + (isDone ? '#10b981' : 'var(--border)') + '; display:flex; flex-direction:column; gap:6px;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center;"><span>🌟 <strong>' + (s.title || 'Daily Sprint') + '</strong></span><span style="color:#1d9e75; font-weight:800;">+ ₹' + reward + ' Bonus</span></div>' +
+        '<div style="background:#e2e8f0; height:8px; border-radius:99px; overflow:hidden;"><div style="background:linear-gradient(90deg, #10b981, #f59e0b); height:100%; width:' + pct + '%; transition:width 0.4s ease;"></div></div>' +
+        '<div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-mute);"><span>' + (isDone ? '🎉 Target reached! ₹' + reward + ' earned' : sprintCount + ' / ' + target + ' trips completed today') + '</span><span style="font-weight:800; color:' + (isDone ? '#10b981' : 'var(--text)') + ';">' + pct + '%</span></div>' +
+      '</div>';
+    }).join('');
+  };
+
+  if (document.getElementById('rd-wallet-section') || document.getElementById('rd-main-section')) {
+    syncWalletBalanceDisplay(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
+    updateDriverPassTimerUI();
+    window.updateDriverIncentivesUI();
+    setInterval(updateDriverPassTimerUI, 1000);
+    window.addEventListener('storage', function(e) {
+      if (e.key === 'rydealot_services_config' || e.key === 'rydealot_admin_bonuses' || e.key === 'rydealot_comm_config') {
+        window.updateDriverIncentivesUI();
+        if (typeof window.updateDriverCommissionModeUI === 'function') window.updateDriverCommissionModeUI();
+      }
+      if (e.key === 'rydealot_driver_wallet_balance') {
+        syncWalletBalanceDisplay(e.newValue || '0');
+      }
+    });
+  }
 
   // Driver Biometric Face Check is handled by dedicated driver-kyc.js module
 })();
@@ -1511,16 +1868,9 @@ function toServiceBool(val) {
 
   async function d1PostgrestCall(path, opts) {
     try {
-      var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
-        method: (opts && opts.method) || 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
-        keepalive: (opts && opts.keepalive) || false
-      });
-      var text = await res.text();
-      try { return text ? JSON.parse(text) : null; } catch(e) { return text; }
-    } catch(e) {
-      console.warn('[D1 Call Failed]:', e);
+      return await sharedD1PostgrestCall(path, opts);
+    } catch (e) {
+      if (opts && opts.method && opts.method.toUpperCase() !== 'GET') throw e;
       return null;
     }
   }
@@ -1632,9 +1982,22 @@ function toServiceBool(val) {
           var updateCountdown = function() {
             var diff = new Date(banInfo.until).getTime() - new Date().getTime();
             if (diff <= 0) {
-              if (untilEl) untilEl.textContent = '✅ Suspension expired! Reconnecting...';
+              if (untilEl) untilEl.textContent = '✅ Suspension expired — lifting lock...';
               if (banTimerInterval) clearInterval(banTimerInterval);
-              setTimeout(function(){ location.reload(); }, 1500);
+              try {
+                var bMap = JSON.parse(localStorage.getItem('rydealot_banned_drivers') || '{}');
+                if (riderId && bMap[riderId]) {
+                  delete bMap[riderId];
+                  localStorage.setItem('rydealot_banned_drivers', JSON.stringify(bMap));
+                }
+              } catch (be) {}
+              state.isBanned = false;
+              banner.style.display = 'none';
+              updateOnlineButtonLockState();
+              if (riderId) {
+                sbFetch('driver_documents?rider_id=eq.' + riderId + '&doc_type=eq.ban_record', { method: 'DELETE' }).catch(function(){});
+                sbFetch('riders?id=eq.' + riderId, { method: 'PATCH', body: { status: 'offline' } }).catch(function(){});
+              }
               return;
             }
             var d = Math.floor(diff / (1000 * 60 * 60 * 24));
@@ -1814,29 +2177,6 @@ function toServiceBool(val) {
     applyDriverServiceRestrictionsUI();
   }
 
-  function isWellnessBypassActive() {
-    try {
-      if (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function') {
-        return window.RydealotGeofence.isWellnessUser();
-      }
-      var sessRaw = localStorage.getItem('rydealot_user_session');
-      if (sessRaw) {
-        var sess = JSON.parse(sessRaw);
-        if (sess && (sess.is_founder || sess.role === 'admin' || sess.role === 'founder')) return true;
-        var cleanSessPhone = String((sess && sess.phone) || '').replace(/[^0-9]/g, '');
-        if (cleanSessPhone.length >= 10) {
-          var geoRaw = localStorage.getItem('rydealot_geofence_config');
-          var wPhones = geoRaw ? (JSON.parse(geoRaw).whitelistPhones || ['9876543210']) : ['9876543210'];
-          return wPhones.some(function(wp) {
-            var c = String(wp || '').replace(/[^0-9]/g, '');
-            return c.length >= 10 && cleanSessPhone.endsWith(c.slice(-10));
-          });
-        }
-      }
-    } catch (e) {}
-    return false;
-  }
-
   function applyDriverServiceRestrictionsUI() {
     var drvPassengerTab = document.getElementById('rd-tab-passenger');
     var drvPassengerPanel = document.getElementById('rd-passenger-panel');
@@ -1955,7 +2295,10 @@ function toServiceBool(val) {
 
   function syncAccountIdentityToDriverSetup() {
     var sess = null;
-    try { sess = JSON.parse(localStorage.getItem('rydealot_session') || 'null'); } catch(e) {}
+    try { sess = JSON.parse(localStorage.getItem('rydealot_user_session') || 'null'); } catch(e) {}
+    if (!sess) {
+      try { sess = JSON.parse(localStorage.getItem('rydealot_session') || 'null'); } catch(e) {}
+    }
     if (!sess) {
       try { sess = JSON.parse(localStorage.getItem('rydealot_user') || 'null'); } catch(e) {}
     }
@@ -2029,7 +2372,7 @@ function toServiceBool(val) {
     } catch(e) {}
 
     try {
-      var parcels = await sbFetch('sage_parcels?rider_id=eq.' + encodeURIComponent(riderId) + '&status=eq.delivered');
+      var parcels = await sbFetch('sage_parcels?driver_id=eq.' + encodeURIComponent(riderId) + '&status=eq.delivered');
       if (Array.isArray(parcels)) {
         completedCount += parcels.length;
         parcels.forEach(function(p) {
@@ -2316,7 +2659,7 @@ function toServiceBool(val) {
     var vlabel = localStorage.getItem('ridelot_rider_vlabel');
     var plate = localStorage.getItem('ridelot_rider_plate');
     var phone = localStorage.getItem('ridelot_rider_phone');
-    if (!DRIVER_PLATFORM_SERVICES.rides && (vtype === 'bike' || vtype === 'bike_and_sage')) {
+    if (!isWellnessBypassActive() && !DRIVER_PLATFORM_SERVICES.rides && (vtype === 'bike' || vtype === 'bike_and_sage')) {
       vtype = 'sage_only';
       localStorage.setItem('ridelot_rider_vtype', 'sage_only');
     }
@@ -2339,7 +2682,7 @@ function toServiceBool(val) {
     else if (rawLabel.includes('[BIKE_ONLY]')) detectedVtype = 'bike';
     else if (localStorage.getItem('ridelot_rider_vtype')) detectedVtype = localStorage.getItem('ridelot_rider_vtype');
 
-    if (!DRIVER_PLATFORM_SERVICES.rides && (detectedVtype === 'bike' || detectedVtype === 'bike_and_sage')) {
+    if (!isWellnessBypassActive() && !DRIVER_PLATFORM_SERVICES.rides && (detectedVtype === 'bike' || detectedVtype === 'bike_and_sage')) {
       detectedVtype = 'sage_only';
       localStorage.setItem('ridelot_rider_vtype', 'sage_only');
     }
@@ -2376,12 +2719,18 @@ function toServiceBool(val) {
   var verifPollTimer = null;
   function startVerifPolling(riderId) {
     if (verifPollTimer) clearInterval(verifPollTimer);
-    verifPollTimer = setInterval(function() {
+    if (state.isKycVerified) return;
+    verifPollTimer = setInterval(async function() {
+      if (state.isKycVerified) {
+        clearInterval(verifPollTimer);
+        verifPollTimer = null;
+        return;
+      }
       var id = state.riderId || riderId || localStorage.getItem('ridelot_rider_id');
       if (id) {
-        updateDriverVerificationStatusUI(id);
+        await updateDriverVerificationStatusUI(id);
       }
-    }, 10000);
+    }, 20000);
   }
 
   function showMain(profile){
@@ -2767,7 +3116,7 @@ function toServiceBool(val) {
     var dlInput = document.getElementById('rd-doc-dl');
     var rcInput = document.getElementById('rd-doc-rc');
     var aadhaarInput = document.getElementById('rd-doc-aadhaar');
-    var selfieFileEl = document.getElementById('rd-doc-selfie');
+    var selfieFileEl = document.getElementById('rd-doc-selfie') || document.getElementById('rd-doc-selfie-fallback');
     var selfieDataEl = document.getElementById('rd-doc-selfie-data');
 
     var dlFile = dlInput && dlInput.files ? dlInput.files[0] : null;
@@ -2825,7 +3174,7 @@ function toServiceBool(val) {
   document.getElementById('rd-save-profile-btn').addEventListener('click', async function(){
     var name = document.getElementById('rd-rider-name').value.trim();
     var vtype = document.getElementById('rd-rider-vtype').value;
-    if (!DRIVER_PLATFORM_SERVICES.rides && (vtype === 'bike' || vtype === 'bike_and_sage')) {
+    if (!isWellnessBypassActive() && !DRIVER_PLATFORM_SERVICES.rides && (vtype === 'bike' || vtype === 'bike_and_sage')) {
       vtype = 'sage_only';
       document.getElementById('rd-rider-vtype').value = 'sage_only';
       localStorage.setItem('ridelot_rider_vtype', 'sage_only');
@@ -3115,10 +3464,13 @@ function toServiceBool(val) {
         vehicle_label: localStorage.getItem('ridelot_rider_vlabel') || 'Bike Taxi',
         plate: localStorage.getItem('ridelot_rider_plate') || ''
       };
-      window.DriverTracker.onLocation(function(pos) {
-        state.lat = pos.lat;
-        state.lng = pos.lng;
-      });
+      if (!state._trackerListenerBound) {
+        state._trackerListenerBound = true;
+        window.DriverTracker.onLocation(function(pos) {
+          state.lat = pos.lat;
+          state.lng = pos.lng;
+        });
+      }
       window.DriverTracker.start(state.riderId, driverProfile);
     }
 
@@ -3299,11 +3651,11 @@ function toServiceBool(val) {
 
     try {
       if(!state.online){
-        var ok = startSharingLocation();
-        if(!ok) return;
-
         var doGoOnline = async function() {
           try{
+            var ok = startSharingLocation();
+            if(!ok) return;
+
             // 1. Instant Edge RAM Broadcast (0 D1 writes!)
             fetch(CLOUDFLARE_D1_WORKER + '/api/track/update', {
               method: 'POST',
@@ -3604,11 +3956,9 @@ function toServiceBool(val) {
 
     var gmapsLink = document.getElementById('rd-link-gmaps-direct');
     if (gmapsLink) {
-      if (b.maps_link) {
-        gmapsLink.href = b.maps_link.replace(/[?&]pin=\d{4}/, '');
-      } else {
-        gmapsLink.href = supermapsNavUrlFor(b.drop_lat, b.drop_lng, b.drop_label || '');
-      }
+      var targetDropLat = b.drop_lat || (state && state.destLat);
+      var targetDropLng = b.drop_lng || (state && state.destLng);
+      gmapsLink.href = gmapsBackupUrlFor(targetDropLat, targetDropLng, b.drop_label || 'Destination');
     }
 
     if (window.RydealotChat && b && b.id) {
@@ -3616,72 +3966,97 @@ function toServiceBool(val) {
     }
 
     var actionsEl = document.getElementById('rd-track-actions');
-    var buttonHtml = '';
-    if (b.status === 'accepted') {
-      buttonHtml = 
-        '<div class="maps-link-box" style="margin: 0 0 10px 0; background: var(--bg); border-radius: 12px; padding: 12px; font-size: 13px;">' +
-          'Navigate to pickup:' +
-          '<a href="' + mapsLinkFor(b) + '" target="_blank" rel="noopener" style="display:block; text-align:center; background:linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius:10px; padding:10px; font-weight:800; color:#fff; text-decoration:none; margin-top:6px; box-shadow:0 4px 12px rgba(16,185,129,0.25);">⚡ Open in Supermaps Navigation</a>' +
-          '<a href="' + gmapsLinkFor(b) + '" target="_blank" rel="noopener" style="display:block; text-align:center; font-size:11.5px; font-weight:600; color:var(--text-muted); text-decoration:none; margin-top:6px;">Alternative: Open in Google Maps</a>' +
-        '</div>' +
-        '<button class="btn" style="background:var(--green); border-color:var(--green); color:#fff;" id="rd-btn-arrived">I have arrived</button>' +
-        '<button class="btn btn-outline" style="border-color:#f3d4d4; color:var(--red); background:#fff; margin-top:8px;" id="rd-btn-cancel-trip">Cancel Trip</button>';
-    } else if (b.status === 'arrived') {
-      buttonHtml = 
-        '<button class="btn" style="background:var(--signal); border-color:var(--accent); color:var(--accent);" id="rd-btn-start">Start trip</button>' +
-        '<button class="btn btn-outline" style="border-color:#f3d4d4; color:var(--red); background:#fff; margin-top:8px;" id="rd-btn-cancel-trip">Cancel Trip</button>';
-    } else if (b.status === 'in_progress') {
-      var dLat = b.drop_lat || (state && state.destLat);
-      var dLng = b.drop_lng || (state && state.destLng);
-      var superDrop = supermapsNavUrlFor(dLat, dLng, b.drop_label || 'Destination');
-      var gmapsDrop = gmapsBackupUrlFor(dLat, dLng, b.drop_label || 'Destination');
-      buttonHtml = 
-        '<div class="maps-link-box" style="margin: 0 0 10px 0; background: var(--bg); border-radius: 12px; padding: 12px; font-size: 13px;">' +
-          'Navigate to drop-off:' +
-          '<a href="' + superDrop + '" target="_blank" rel="noopener" style="display:block; text-align:center; background:linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius:10px; padding:10px; font-weight:800; color:#fff; text-decoration:none; margin-top:6px; box-shadow:0 4px 12px rgba(16,185,129,0.25);">⚡ Open in Supermaps Navigation</a>' +
-          '<a href="' + gmapsDrop + '" target="_blank" rel="noopener" style="display:block; text-align:center; font-size:11.5px; font-weight:600; color:var(--text-muted); text-decoration:none; margin-top:6px;">Alternative: Open in Google Maps</a>' +
-        '</div>' +
-        '<button class="btn" style="background:var(--red); border-color:var(--red); color:#fff;" id="rd-btn-complete">Complete trip</button>';
-    }
-    actionsEl.innerHTML = buttonHtml;
+    var trackSignature = b.id + ':' + b.status;
+    var needActionRebuild = (state._lastTrackActionSig !== trackSignature);
+    if (needActionRebuild) {
+      state._lastTrackActionSig = trackSignature;
+      var buttonHtml = '';
+      if (b.status === 'accepted') {
+        buttonHtml =
+          '<div class="maps-link-box" style="margin: 0 0 10px 0; background: var(--bg); border-radius: 12px; padding: 12px; font-size: 13px;">' +
+            'Navigate to pickup:' +
+            '<a href="' + mapsLinkFor(b) + '" target="_blank" rel="noopener" style="display:block; text-align:center; background:linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius:10px; padding:10px; font-weight:800; color:#fff; text-decoration:none; margin-top:6px; box-shadow:0 4px 12px rgba(16,185,129,0.25);">⚡ Open in Supermaps Navigation</a>' +
+            '<a href="' + gmapsLinkFor(b) + '" target="_blank" rel="noopener" style="display:block; text-align:center; font-size:11.5px; font-weight:600; color:var(--text-muted); text-decoration:none; margin-top:6px;">Alternative: Open in Google Maps</a>' +
+          '</div>' +
+          '<button class="btn" style="background:var(--green); border-color:var(--green); color:#fff;" id="rd-btn-arrived">I have arrived</button>' +
+          '<button class="btn btn-outline" style="border-color:#f3d4d4; color:var(--red); background:#fff; margin-top:8px;" id="rd-btn-cancel-trip">Cancel Trip</button>';
+      } else if (b.status === 'arrived') {
+        buttonHtml =
+          '<button class="btn" style="background:var(--signal); border-color:var(--accent); color:var(--accent);" id="rd-btn-start">Start trip</button>' +
+          '<button class="btn btn-outline" style="border-color:#f3d4d4; color:var(--red); background:#fff; margin-top:8px;" id="rd-btn-cancel-trip">Cancel Trip</button>';
+      } else if (b.status === 'in_progress') {
+        var dLat = b.drop_lat || (state && state.destLat);
+        var dLng = b.drop_lng || (state && state.destLng);
+        var superDrop = supermapsNavUrlFor(dLat, dLng, b.drop_label || 'Destination');
+        var gmapsDrop = gmapsBackupUrlFor(dLat, dLng, b.drop_label || 'Destination');
+        buttonHtml =
+          '<div class="maps-link-box" style="margin: 0 0 10px 0; background: var(--bg); border-radius: 12px; padding: 12px; font-size: 13px;">' +
+            'Navigate to drop-off:' +
+            '<a href="' + superDrop + '" target="_blank" rel="noopener" style="display:block; text-align:center; background:linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius:10px; padding:10px; font-weight:800; color:#fff; text-decoration:none; margin-top:6px; box-shadow:0 4px 12px rgba(16,185,129,0.25);">⚡ Open in Supermaps Navigation</a>' +
+            '<a href="' + gmapsDrop + '" target="_blank" rel="noopener" style="display:block; text-align:center; font-size:11.5px; font-weight:600; color:var(--text-muted); text-decoration:none; margin-top:6px;">Alternative: Open in Google Maps</a>' +
+          '</div>' +
+          '<button class="btn" style="background:var(--red); border-color:var(--red); color:#fff;" id="rd-btn-complete">Complete trip</button>';
+      }
+      actionsEl.innerHTML = buttonHtml;
 
-    var arrivedBtn = document.getElementById('rd-btn-arrived');
-    var startBtn = document.getElementById('rd-btn-start');
-    var completeBtn = document.getElementById('rd-btn-complete');
-    var cancelTripBtn = document.getElementById('rd-btn-cancel-trip');
-    
-    if (cancelTripBtn) {
-      cancelTripBtn.addEventListener('click', function(){
-        showAppConfirmModal({
-          icon: '⚠️',
-          title: 'Cancel this Trip?',
-          message: 'Are you sure you want to cancel? This will release the ride back to other drivers.',
-          confirmText: 'Yes, Cancel Trip',
-          cancelText: 'Keep Trip',
-          danger: true,
-          onConfirm: async function() {
-            if(b.status === 'in_progress' || b.status === 'completed') {
-              toast('⚠️ You cannot cancel a trip that is already in progress. Please complete the trip.');
-              return;
+      var arrivedBtn = document.getElementById('rd-btn-arrived');
+      var startBtn = document.getElementById('rd-btn-start');
+      var completeBtn = document.getElementById('rd-btn-complete');
+      var cancelTripBtn = document.getElementById('rd-btn-cancel-trip');
+
+      if (cancelTripBtn) {
+        cancelTripBtn.addEventListener('click', function(){
+          showAppConfirmModal({
+            icon: '⚠️',
+            title: 'Cancel this Trip?',
+            message: 'Are you sure you want to cancel? This will release the ride back to other drivers.',
+            confirmText: 'Yes, Cancel Trip',
+            cancelText: 'Keep Trip',
+            danger: true,
+            onConfirm: async function() {
+              if(b.status === 'in_progress' || b.status === 'completed') {
+                toast('⚠️ You cannot cancel a trip that is already in progress. Please complete the trip.');
+                return;
+              }
+              try {
+                if (window.RydealotChat) window.RydealotChat.stopChat();
+                await sbFetch('bookings?id=eq.' + b.id + '&rider_id=eq.' + state.riderId + '&status=in.(accepted,arrived)', { method: 'PATCH', body: { status: 'cancelled' } });
+                await sbFetch('riders?id=eq.' + state.riderId, { method: 'PATCH', body: { status: 'available' } });
+                setPill('available');
+                toast('Trip cancelled');
+                destroyRiderMap();
+                document.getElementById('rd-tracking-section').style.display = 'none';
+                document.getElementById('rd-main-section').style.display = 'block';
+                fetchBookings();
+              } catch(err) {
+                toast('Could not cancel trip: ' + err.message);
+              }
             }
-            try {
-              if (window.RydealotChat) window.RydealotChat.stopChat();
-              await sbFetch('bookings?id=eq.' + b.id + '&rider_id=eq.' + state.riderId + '&status=in.(accepted,arrived)', { method: 'PATCH', body: { status: 'cancelled' } });
-              await sbFetch('riders?id=eq.' + state.riderId, { method: 'PATCH', body: { status: 'available' } });
-              setPill('available');
-              toast('Trip cancelled');
-              destroyRiderMap();
-              document.getElementById('rd-tracking-section').style.display = 'none';
-              document.getElementById('rd-main-section').style.display = 'block';
-              fetchBookings();
-            } catch(err) {
-              toast('Could not cancel trip: ' + err.message);
-            }
-          }
+          });
         });
-      });
+      }
+
+      if (arrivedBtn) arrivedBtn.addEventListener('click', function() { handleBookingAction('arrived', b.id); });
+      if (startBtn) {
+        startBtn.addEventListener('click', function() {
+          var pinMatch = b.maps_link ? b.maps_link.match(/[?&]pin=(\d{4})/) : null;
+          var correctPin = b.pin_code || (pinMatch ? pinMatch[1] : null);
+          if (!correctPin) {
+            toast('⚠️ Waiting for passenger PIN code. Please ask the passenger for their 4-digit PIN.');
+            return;
+          }
+          openDriverPinModal(correctPin, function() {
+            var dLat = b.drop_lat || (state && state.destLat);
+            var dLng = b.drop_lng || (state && state.destLng);
+            var navLink = supermapsNavUrlFor(dLat, dLng, b.drop_label || 'Destination');
+            window.open(navLink, '_blank');
+            handleBookingAction('start', b.id, correctPin);
+          });
+        });
+      }
+      if (completeBtn) completeBtn.addEventListener('click', function() { showDriverCollectFareModal(b); });
     }
-    
+
   function openDriverPinModal(correctPin, onVerified) {
     var modal = document.getElementById('rd-pin-modal');
     var input = document.getElementById('rd-input-pin');
@@ -3738,28 +4113,6 @@ function toServiceBool(val) {
     };
   }
 
-  if (arrivedBtn) arrivedBtn.addEventListener('click', function() { handleBookingAction('arrived', b.id); });
-  if (startBtn) {
-    startBtn.addEventListener('click', function() {
-      var pinMatch = b.maps_link ? b.maps_link.match(/[?&]pin=(\d{4})/) : null;
-      var correctPin = b.pin_code || (pinMatch ? pinMatch[1] : null);
-      
-      if (!correctPin) {
-        toast('⚠️ Waiting for passenger PIN code. Please ask the passenger for their 4-digit PIN.');
-        return;
-      }
-
-      openDriverPinModal(correctPin, function() {
-        var dLat = b.drop_lat || (state && state.destLat);
-        var dLng = b.drop_lng || (state && state.destLng);
-        var navLink = supermapsNavUrlFor(dLat, dLng, b.drop_label || 'Destination');
-        window.open(navLink, '_blank');
-        handleBookingAction('start', b.id, correctPin);
-      });
-    });
-  }
-  if (completeBtn) completeBtn.addEventListener('click', function() { showDriverCollectFareModal(b); });
-
     try {
       var riderRows = await sbFetch('riders?id=eq.' + state.riderId);
       var r = riderRows[0];
@@ -3806,7 +4159,7 @@ function toServiceBool(val) {
         if (state.passengerMarker && pLat != null && pLng != null) state.passengerMarker.setLatLng([pLat, pLng]);
       }
 
-      if (state.map) {
+      if (state.map && needActionRebuild) {
         setTimeout(function() {
           if (state.map) state.map.invalidateSize();
         }, 150);
@@ -3871,6 +4224,9 @@ function toServiceBool(val) {
 
       if (activeBooking) {
         lastTrackedBookingId = activeBooking.id;
+        if (typeof window.DriverTracker !== 'undefined') {
+          window.DriverTracker.setActiveBooking(activeBooking.id, activeBooking.status);
+        }
         showRiderTracking(activeBooking);
       } else {
         // If driver was previously tracking an active booking and it got cancelled by user
@@ -3919,6 +4275,11 @@ function toServiceBool(val) {
           showBrowserPushNotification('🚗 New Ride Request nearby!', 'Tap to open Rydealot and accept booking.');
         }
         window._lastRideReqCount = requests.length;
+        var pBadge = document.getElementById('rd-passenger-badge');
+        if (pBadge) {
+          pBadge.textContent = String(requests.length);
+          pBadge.style.display = requests.length > 0 ? 'inline-flex' : 'none';
+        }
         renderBookings(requests);
       }
     } catch(err){
@@ -3985,12 +4346,18 @@ function toServiceBool(val) {
       }
 
       var tripDistText = '';
-      if(b.pickup_lat && b.pickup_lng && b.maps_link){
-        var match = b.maps_link.match(/destination=(-?\d+\.\d+),(-?\d+\.\d+)/);
-        if(match){
-          var dLat = parseFloat(match[1]);
-          var dLng = parseFloat(match[2]);
-          var dTrip = haversineKm(b.pickup_lat, b.pickup_lng, dLat, dLng);
+      if(b.pickup_lat && b.pickup_lng){
+        var dLat = b.drop_lat;
+        var dLng = b.drop_lng;
+        if ((dLat == null || dLng == null) && b.maps_link) {
+          var match = b.maps_link.match(/(?:destination=|destLat=)(-?\d+\.\d+)(?:,|&destLng=)(-?\d+\.\d+)/);
+          if (match) {
+            dLat = parseFloat(match[1]);
+            dLng = parseFloat(match[2]);
+          }
+        }
+        if (dLat != null && dLng != null) {
+          var dTrip = haversineKm(b.pickup_lat, b.pickup_lng, Number(dLat), Number(dLng));
           tripDistText = ' <span style="color:var(--green); font-weight:700;">(' + dTrip.toFixed(1) + ' km ride)</span>';
         }
       }
@@ -4155,8 +4522,7 @@ function toServiceBool(val) {
           var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
           var newBal = Math.max(0, curBal - commFee);
           localStorage.setItem('rydealot_driver_wallet_balance', newBal);
-          var balEl = document.getElementById('rd-wallet-balance-amt');
-          if (balEl) balEl.textContent = '₹' + newBal;
+          if (typeof window.syncWalletBalanceDisplay === 'function') window.syncWalletBalanceDisplay(newBal);
           toast('💸 Per-Trip Commission ₹' + commFee + ' deducted from wallet.');
         }
       }
@@ -4215,7 +4581,7 @@ function toServiceBool(val) {
 
   if (tabPassenger) {
     tabPassenger.addEventListener('click', function() {
-      if (!DRIVER_PLATFORM_SERVICES.rides) {
+      if (!isWellnessBypassActive() && !DRIVER_PLATFORM_SERVICES.rides) {
         toast('⚠️ Passenger bike taxi rides are currently paused by Admin.');
         return;
       }
@@ -4512,11 +4878,7 @@ function toServiceBool(val) {
               var netEarning = Math.max(0, fareNum - commFee);
               var newBal = curBal + netEarning;
               localStorage.setItem('rydealot_driver_wallet_balance', newBal.toFixed(0));
-
-              var balDisplay = document.getElementById('rd-wallet-balance-display');
-              if (balDisplay) balDisplay.textContent = '₹' + newBal.toFixed(0);
-              var balHero = document.getElementById('rd-wallet-total-balance');
-              if (balHero) balHero.textContent = '₹' + newBal.toFixed(0);
+              if (typeof window.syncWalletBalanceDisplay === 'function') window.syncWalletBalanceDisplay(newBal);
 
               // Daily trip increment
               if (typeof window.incrementDailySprintCount === 'function') {
@@ -4628,13 +4990,22 @@ function toServiceBool(val) {
             toast('Please complete your driver profile first.');
             return;
           }
+          if (state.isBanned) {
+            toast('🚫 Suspended accounts cannot accept parcel deliveries.');
+            return;
+          }
+          if (!state.isKycVerified) {
+            toast('🔒 Complete & verify KYC documents before accepting deliveries.');
+            return;
+          }
           if (currentActiveSageParcel) {
             toast('⚠️ You already have an active parcel delivery in progress!');
             return;
           }
 
           var passInfo = isDriverPassActive();
-          var subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"daily":25,"weekly":150,"promo":"active"}');
+          var subCfg = {};
+          try { subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"daily":25,"weekly":150,"promo":"off"}'); } catch(e) { subCfg = { daily: 25, weekly: 150, promo: 'off' }; }
           var isPromo = subCfg.promo === 'active';
           var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
 
@@ -4654,7 +5025,7 @@ function toServiceBool(val) {
           btn.disabled = true;
 
           try {
-            await sbFetch('sage_parcels?id=eq.' + parcelId, {
+            var pRes = await sbFetch('sage_parcels?id=eq.' + parcelId + '&status=eq.pending', {
               method: 'PATCH',
               body: {
                 status: 'assigned',
@@ -4664,6 +5035,12 @@ function toServiceBool(val) {
                 driver_vehicle: captVehicle
               }
             });
+            if (pRes && typeof pRes.updated === 'number' && pRes.updated === 0) {
+              toast('⚠️ Another captain already accepted this parcel.');
+              btn.disabled = false;
+              fetchSageParcels();
+              return;
+            }
 
             await sbFetch('riders?id=eq.' + state.riderId, {
               method: 'PATCH',
@@ -4755,44 +5132,11 @@ function toServiceBool(val) {
           state.riderId = null;
           var setupS = document.getElementById('rd-setup-section');
           var mainS = document.getElementById('rd-main-section');
-          if (setupS) setupS.style.display = 'block';
+          if (setupS) setupS.style.display = 'flex';
           if (mainS) mainS.style.display = 'none';
         } else {
           loadProfileIntoForm(row);
           showMain(row);
-
-          // Restore Driver Online State on accidental refresh
-          var wasOnline = localStorage.getItem('rydealot_driver_online_state') === 'true';
-          var lastOnlineTime = parseInt(localStorage.getItem('rydealot_driver_last_online_time') || '0', 10);
-          var isRecent = (Date.now() - lastOnlineTime) < (10 * 60 * 1000); // 10 minutes
-
-          if (wasOnline && isRecent && !state.isBanned && state.isKycVerified) {
-            state.online = true;
-            updateOnlineButtonLockState();
-            setPill('available');
-            startSharingLocation();
-            startPollingBookings();
-            startHeartbeat();
-            recordDriverActivity();
-            if (row.status !== 'available') {
-              try {
-                sbFetch('riders?id=eq.' + state.riderId, { method:'PATCH', body:{ status: 'available', updated_at: new Date().toISOString() } });
-              } catch(e){}
-            }
-          } else {
-            state.online = false;
-            updateOnlineButtonLockState();
-            setPill('offline');
-            stopSharingLocation();
-            stopPollingBookings();
-            stopHeartbeat();
-            localStorage.removeItem('rydealot_driver_online_state');
-            if(row.status === 'available'){
-              try {
-                sbFetch('riders?id=eq.' + state.riderId, { method:'PATCH', body:{ status: 'offline', updated_at: new Date().toISOString() } });
-              } catch(e){}
-            }
-          }
           return;
         }
       } catch(err){
@@ -4801,9 +5145,14 @@ function toServiceBool(val) {
         state.riderId = null;
         var setupS2 = document.getElementById('rd-setup-section');
         var mainS2 = document.getElementById('rd-main-section');
-        if (setupS2) setupS2.style.display = 'block';
+        if (setupS2) setupS2.style.display = 'flex';
         if (mainS2) mainS2.style.display = 'none';
       }
+    } else {
+      var setupS3 = document.getElementById('rd-setup-section');
+      var mainS3 = document.getElementById('rd-main-section');
+      if (setupS3) setupS3.style.display = 'flex';
+      if (mainS3) mainS3.style.display = 'none';
     }
     fetchSageParcels();
   }
@@ -4820,16 +5169,9 @@ function toServiceBool(val) {
 
   async function d1PostgrestCall(path, opts) {
     try {
-      var res = await fetch(CLOUDFLARE_D1_WORKER + '/rest/v1/' + path, {
-        method: (opts && opts.method) || 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
-        keepalive: (opts && opts.keepalive) || false
-      });
-      var text = await res.text();
-      try { return text ? JSON.parse(text) : null; } catch(e) { return text; }
-    } catch(e) {
-      console.warn('[D1 Call Failed]:', e);
+      return await sharedD1PostgrestCall(path, opts);
+    } catch (e) {
+      if (opts && opts.method && opts.method.toUpperCase() !== 'GET') throw e;
       return null;
     }
   }
@@ -5796,7 +6138,12 @@ function toServiceBool(val) {
       }, 700);
       return;
     }
-    var name = document.getElementById('login-name').value.trim() || (authState.currentUser && authState.currentUser.name) || 'Rider';
+    var sessNameFallback = '';
+    try {
+      var _sObj = JSON.parse(localStorage.getItem('rydealot_user_session') || 'null');
+      if (_sObj && _sObj.name) sessNameFallback = _sObj.name;
+    } catch (e) {}
+    var name = document.getElementById('login-name').value.trim() || sessNameFallback || 'Rider';
     var pickup = document.getElementById('pickup-input').value.trim();
     var drop = document.getElementById('drop-input').value.trim();
     if(!name){
@@ -5931,6 +6278,16 @@ function toServiceBool(val) {
       var info = getRideCardDisplayState(t);
       var priceEl = document.getElementById('simple-price-' + t) || document.getElementById('simple-price-' + tKey);
       if (priceEl) priceEl.textContent = info.priceText;
+      var etaEl = document.getElementById('simple-eta-' + tKey);
+      if (etaEl) {
+        if (info.isBlocked) etaEl.textContent = info.subText;
+        else if (info.isEmpty) etaEl.textContent = 'No riders nearby';
+        else {
+          var firstId = nearestId(t);
+          var firstRider = firstId && riderAssign && riderAssign[firstId];
+          etaEl.textContent = (firstRider && firstRider.eta) ? (firstRider.eta + ' away') : '2 mins away';
+        }
+      }
       var card = document.querySelector('.simple-ride-card[data-type="' + t + '"]');
       if (card) {
         var lockBadgeId = 'simple-zone-lock-' + tKey;
@@ -6186,368 +6543,7 @@ function toServiceBool(val) {
     if (badge) badge.textContent = count > 0 ? ('🎉 ' + count + ' Ride' + (count>1?'s':'') + ' Unlocked!') : '0 Unlocked';
   }
 
-  // ===== INSIDE-WEBSITE MODAL HANDLERS =====
-  window.openInsufficientBalModal = function(curBal, reqPrice, passName, passType) {
-    var modal = document.getElementById('rd-insufficient-bal-modal');
-    var desc = document.getElementById('insufficient-bal-desc');
-    if (desc) desc.textContent = 'Your current wallet balance is ₹' + curBal + '. You need ₹' + reqPrice + ' to activate ' + passName + '.';
-    window._pendingPassPrice = reqPrice;
-    window._pendingPassType = passType || (reqPrice === 150 ? 'weekly' : 'daily');
-    if (modal) modal.style.display = 'flex';
-  };
-
-  window.closeInsufficientBalModal = function() {
-    var modal = document.getElementById('rd-insufficient-bal-modal');
-    if (modal) modal.style.display = 'none';
-  };
-
-  window.promptRazorpayRecharge = function(suggestedAmt) {
-    var modal = document.getElementById('rd-rzp-amount-modal');
-    var amt = suggestedAmt || window._pendingPassPrice;
-    if (amt) {
-      var inp = document.getElementById('input-rzp-custom-amount');
-      if (inp) inp.value = amt;
-    }
-    if (modal) modal.style.display = 'flex';
-  };
-
-  window.closeRzpAmountModal = function() {
-    var modal = document.getElementById('rd-rzp-amount-modal');
-    if (modal) modal.style.display = 'none';
-  };
-
-  window.selectRzpChipAmount = function(amt) {
-    var inp = document.getElementById('input-rzp-custom-amount');
-    if (inp) inp.value = amt;
-  };
-
-  window.proceedRzpPayment = function() {
-    var inp = document.getElementById('input-rzp-custom-amount');
-    var amt = parseFloat(inp ? inp.value : 100);
-    if (isNaN(amt) || amt <= 0) {
-      alert('Please enter a valid recharge amount');
-      return;
-    }
-    closeRzpAmountModal();
-    startRazorpayRecharge(amt);
-  };
-
-  function startRazorpayRecharge(amount) {
-    var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
-    var rzpKey = commCfg.rzpKey || 'rzp_test_TP8cQcN108C2KZ';
-    
-    if (typeof Razorpay === 'undefined') {
-      alert('Razorpay Payment Gateway loading... Please check internet connection and try again.');
-      return;
-    }
-
-    var uid = getUserIdentifier();
-    var driverName = (document.getElementById('rd-rider-name') ? document.getElementById('rd-rider-name').value : '') || 'Driver (' + uid + ')';
-    var driverPhone = (document.getElementById('rd-rider-phone') ? document.getElementById('rd-rider-phone').value : '') || '';
-
-    var options = {
-      "key": rzpKey,
-      "amount": Math.round(amount * 100),
-      "currency": "INR",
-      "name": "Rydealot Driver Wallet",
-      "description": "Instant Driver Wallet Top-Up (₹" + amount + ")",
-      "config": {
-        "display": {
-          "blocks": {
-            "utib": {
-              "name": "Pay via UPI (GPay, PhonePe, Paytm, QR)",
-              "instruments": [
-                {
-                  "method": "upi"
-                }
-              ]
-            }
-          },
-          "sequence": ["block.utib"]
-        }
-      },
-      "handler": function (response){
-        var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
-        var newBal = curBal + amount;
-        localStorage.setItem('rydealot_driver_wallet_balance', newBal);
-        
-        var adminRecharges = JSON.parse(localStorage.getItem('rydealot_upi_recharges') || '[]');
-        adminRecharges.unshift({
-          driver: driverName + (driverPhone ? ' (' + driverPhone + ')' : ''),
-          amount: amount,
-          utr: response.razorpay_payment_id || ('RZP_' + Math.random().toString(36).substr(2,7).toUpperCase()),
-          time: 'Just now (Instant Razorpay PG)',
-          status: 'approved'
-        });
-        localStorage.setItem('rydealot_upi_recharges', JSON.stringify(adminRecharges));
-
-        var balDisplay = document.getElementById('rd-wallet-balance-display');
-        if (balDisplay) balDisplay.textContent = '₹' + newBal;
-        var balHero = document.getElementById('rd-wallet-total-balance');
-        if (balHero) balHero.textContent = '₹' + newBal;
-
-        // Auto-activate pass if recharge was initiated to activate a pass
-        if (window._pendingPassType && window._pendingPassPrice && newBal >= window._pendingPassPrice) {
-          var pType = window._pendingPassType;
-          var durMs = pType === 'weekly' ? (7 * 24 * 3600 * 1000) : (24 * 3600 * 1000);
-          var finalBal = newBal - window._pendingPassPrice;
-          localStorage.setItem('rydealot_driver_wallet_balance', finalBal);
-          if (balDisplay) balDisplay.textContent = '₹' + finalBal;
-          if (balHero) balHero.textContent = '₹' + finalBal;
-          localStorage.setItem('rydealot_driver_active_plan', pType);
-          localStorage.setItem('rydealot_driver_pass_expiry', Date.now() + durMs);
-          window._pendingPassType = null;
-          window._pendingPassPrice = null;
-          if (typeof updateDriverPassTimerUI === 'function') updateDriverPassTimerUI();
-          toast('🎉 Razorpay Payment Confirmed! ' + pType.toUpperCase() + ' Pass Activated Instantly!', 5000);
-          return;
-        }
-
-        toast('🎉 Instant Auto-Recharge Successful! ₹' + amount + ' credited to your wallet!');
-      },
-      "prefill": {
-        "name": driverName,
-        "contact": driverPhone,
-        "method": "upi"
-      },
-      "theme": {
-        "color": "#1d9e75"
-      }
-    };
-
-    try {
-      var rzp = new Razorpay(options);
-      rzp.open();
-    } catch(err) {
-      alert('Could not launch Razorpay checkout: ' + err.message);
-    }
-  }
-
-  // ===== DRIVER REAL MONEY UPI RECHARGE MODAL =====
-  window.openUpiRechargeModal = function() {
-    var commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"upiId":"rydealot@upi"}');
-    var upiId = commCfg.upiId || 'rydealot@upi';
-    var uid = getUserIdentifier();
-    var driverRefId = 'RD-' + uid;
-    var upiUri = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=Rydealot&tr=' + encodeURIComponent(driverRefId) + '&cu=INR';
-
-    var upiQrImg = document.getElementById('rd-upi-qr-img');
-    if (upiQrImg) upiQrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(upiUri);
-    var displayUpiId = document.getElementById('rd-display-upi-id');
-    if (displayUpiId) displayUpiId.textContent = 'UPI ID: ' + upiId + ' (Ref: ' + driverRefId + ')';
-
-    var modal = document.getElementById('rd-upi-recharge-modal');
-    if (modal) modal.style.display = 'flex';
-  };
-
-  window.closeUpiRechargeModal = function() {
-    var modal = document.getElementById('rd-upi-recharge-modal');
-    if (modal) modal.style.display = 'none';
-  };
-
-  window.submitUpiRechargeRequest = function() {
-    var amount = parseFloat(document.getElementById('input-upi-amount').value || 0);
-    var utr = (document.getElementById('input-upi-utr').value || '').trim().toUpperCase();
-    var msg = document.getElementById('upi-submit-msg');
-
-    if (amount <= 0 || !utr) {
-      msg.style.display = 'block';
-      msg.style.color = 'var(--red)';
-      msg.textContent = 'Please enter valid recharge amount and UTR Transaction ID';
-      return;
-    }
-
-    var uid = getUserIdentifier();
-    var driverName = (document.getElementById('rd-rider-name') ? document.getElementById('rd-rider-name').value : '') || 'Driver (' + uid + ')';
-
-    var payload = {
-      driver: driverName,
-      amount: amount,
-      utr: utr,
-      time: 'Just now',
-      status: 'pending',
-      timestamp: Date.now()
-    };
-
-    var list = JSON.parse(localStorage.getItem('rydealot_upi_recharges') || '[]');
-    list.unshift(payload);
-    localStorage.setItem('rydealot_upi_recharges', JSON.stringify(list));
-
-    msg.style.display = 'block';
-    msg.style.color = 'var(--green)';
-    msg.textContent = '✅ Payment submitted! Admin will verify UTR and credit ₹' + amount + ' to your wallet.';
-
-    setTimeout(function() {
-      closeUpiRechargeModal();
-      document.getElementById('input-upi-utr').value = '';
-      if (msg) msg.style.display = 'none';
-    }, 2000);
-  };
-
-  // ===== SUBSCRIPTION PASS EXPIRY TIMER ENGINE =====
-  function updateDriverPassTimerUI() {
-    var timerCard = document.getElementById('rd-active-pass-timer-card');
-    var titleEl = document.getElementById('rd-active-plan-title');
-    var countdownEl = document.getElementById('rd-active-pass-countdown');
-    if (!timerCard) return;
-
-    var plan = localStorage.getItem('rydealot_driver_active_plan');
-    var expiryStr = localStorage.getItem('rydealot_driver_pass_expiry');
-    var expiryTime = expiryStr ? parseInt(expiryStr) : 0;
-
-    if (plan === 'commission') {
-      var commModeOn = false;
-      try {
-        var svcCfgTimer = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
-        commModeOn = svcCfgTimer.commission === true;
-      } catch (e) {}
-      if (!commModeOn) {
-        localStorage.removeItem('rydealot_driver_active_plan');
-        timerCard.style.display = 'none';
-        return;
-      }
-      var perTripRate = 25;
-      try {
-        var commCfgTimer = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{}');
-        if (commCfgTimer && Number(commCfgTimer.perTrip) > 0) perTripRate = Number(commCfgTimer.perTrip);
-      } catch (e) {}
-      timerCard.style.display = 'flex';
-      titleEl.textContent = '🚗 Per-Ride Commission Mode';
-      countdownEl.textContent = 'Fixed ₹' + perTripRate + ' / Trip';
-      return;
-    }
-
-    if (!plan || !expiryTime) {
-      timerCard.style.display = 'none';
-      return;
-    }
-
-    var now = Date.now();
-    var diffMs = expiryTime - now;
-
-    if (diffMs <= 0) {
-      // EXPIRED: Auto-stop subscription pass
-      localStorage.removeItem('rydealot_driver_active_plan');
-      localStorage.removeItem('rydealot_driver_pass_expiry');
-      timerCard.style.display = 'flex';
-      titleEl.textContent = '⚠️ Subscription Pass Expired';
-      countdownEl.textContent = 'Select Plan to Go Online';
-      toast('⚠️ Driver Subscription Pass expired! Please activate a new pass to go online.');
-      return;
-    }
-
-    var totalSec = Math.floor(diffMs / 1000);
-    var hrs = Math.floor(totalSec / 3600);
-    var mins = Math.floor((totalSec % 3600) / 60);
-    var secs = totalSec % 60;
-
-    var passTitle = plan === 'weekly' ? '🌟 Weekly Pass (0% Commission)' : '🗓️ Daily Pass (0% Commission)';
-    timerCard.style.display = 'flex';
-    titleEl.textContent = passTitle;
-    countdownEl.textContent = (hrs > 0 ? hrs + 'h ' : '') + mins + 'm ' + secs + 's';
-  }
-
-  setInterval(updateDriverPassTimerUI, 1000);
-
-  function getTodayKey() {
-    var d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
-  }
-
-  function getDailySprintCount() {
-    var riderId = localStorage.getItem('ridelot_rider_id') || 'driver';
-    var key = 'rydealot_sprint_' + riderId + '_' + getTodayKey();
-    return parseInt(localStorage.getItem(key) || '0', 10);
-  }
-
-  function isDriverBonusesEnabled() {
-    try {
-      var cfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
-      return cfg.bonuses === true;
-    } catch(e) {
-      return false;
-    }
-  }
-
-  function incrementDailySprintCount() {
-    var riderId = localStorage.getItem('ridelot_rider_id') || 'driver';
-    var key = 'rydealot_sprint_' + riderId + '_' + getTodayKey();
-    var cur = getDailySprintCount() + 1;
-    localStorage.setItem(key, cur);
-
-    if (isDriverBonusesEnabled()) {
-      var bonusClaimedKey = 'rydealot_sprint_claimed_' + riderId + '_' + getTodayKey();
-      var alreadyClaimed = localStorage.getItem(bonusClaimedKey);
-      if (cur >= 5 && !alreadyClaimed) {
-        localStorage.setItem(bonusClaimedKey, 'true');
-        var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
-        var newBal = curBal + 15;
-        localStorage.setItem('rydealot_driver_wallet_balance', newBal);
-        var balEl = document.getElementById('rd-wallet-balance-display');
-        if (balEl) balEl.textContent = '₹' + newBal;
-        toast('🎉 5 Rides Sprint Complete! ₹15 bonus credited to your wallet! 💰');
-      }
-    }
-    updateDriverIncentivesUI();
-    return cur;
-  }
-  window.incrementDailySprintCount = incrementDailySprintCount;
-
-  function updateDriverIncentivesUI() {
-    var card = document.getElementById('rd-bonuses-card');
-    var container = document.getElementById('rd-bonus-schemes-list');
-    if (!container) return;
-
-    if (!isDriverBonusesEnabled()) {
-      if (card) card.style.display = 'none';
-      container.innerHTML = '';
-      return;
-    }
-
-    var schemes = [];
-    try {
-      var stored = JSON.parse(localStorage.getItem('rydealot_admin_bonuses') || '[]');
-      if (Array.isArray(stored) && stored.length > 0) {
-        schemes = stored.filter(function(s) { return s && s.status !== 'inactive'; });
-      }
-    } catch(e) {}
-
-    if (schemes.length === 0) {
-      schemes = [{ title: '5 Rides Daily Sprint', rides: 5, reward: 15 }];
-    }
-
-    if (card) card.style.display = 'block';
-    var sprintCount = getDailySprintCount();
-
-    container.innerHTML = schemes.map(function(s) {
-      var target = Math.max(1, parseInt(s.rides, 10) || 5);
-      var reward = parseInt(s.reward, 10) || 0;
-      var pct = Math.min(100, Math.round((sprintCount / target) * 100));
-      var isDone = sprintCount >= target;
-      return '<div style="background:var(--card); padding:10px 12px; border-radius:10px; border:1.5px solid ' + (isDone ? '#10b981' : 'var(--border)') + '; display:flex; flex-direction:column; gap:6px;">' +
-        '<div style="display:flex; justify-content:space-between; align-items:center;">' +
-          '<span>🌟 <strong>' + (s.title || 'Daily Sprint') + '</strong></span>' +
-          '<span style="color:#1d9e75; font-weight:800;">+ ₹' + reward + ' Bonus</span>' +
-        '</div>' +
-        '<div style="background:#e2e8f0; height:8px; border-radius:99px; overflow:hidden;">' +
-          '<div style="background:linear-gradient(90deg, #10b981, #f59e0b); height:100%; width:' + pct + '%; transition:width 0.4s ease;"></div>' +
-        '</div>' +
-        '<div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-mute);">' +
-          '<span>' + (isDone ? '🎉 Target reached! ₹' + reward + ' earned' : sprintCount + ' / ' + target + ' trips completed today') + '</span>' +
-          '<span style="font-weight:800; color:' + (isDone ? '#10b981' : 'var(--text)') + ';">' + pct + '%</span>' +
-        '</div>' +
-      '</div>';
-    }).join('');
-  }
-  window.updateDriverIncentivesUI = updateDriverIncentivesUI;
-  window.addEventListener('storage', function(e) {
-    if (e.key === 'rydealot_services_config' || e.key === 'rydealot_admin_bonuses' || e.key === 'rydealot_comm_config') {
-      updateDriverIncentivesUI();
-      if (typeof window.updateDriverCommissionModeUI === 'function') {
-        window.updateDriverCommissionModeUI();
-      }
-    }
-  });
+  // Driver Wallet / Pass / Bonus UI handlers live in top-level Driver Wallet IIFE above.
 
   var btnApplyPromo = document.getElementById('btn-apply-promo');
   if (btnApplyPromo) {
@@ -6843,6 +6839,7 @@ function toServiceBool(val) {
         riderAssign[s.id] = {
           dbId: r.id,
           name: r.name,
+          phone: r.phone || '',
           initials: (r.name || '?').trim().split(/\s+/).map(function(p){ return p[0]; }).slice(0,2).join('').toUpperCase(),
           vehicleLabel: r.vehicle_label,
           plate: r.plate,
@@ -7867,6 +7864,8 @@ function toServiceBool(val) {
           user_name: state.userName,
           pickup_lat: state.lat,
           pickup_lng: state.lng,
+          drop_lat: state.destLat || null,
+          drop_lng: state.destLng || null,
           pickup_label: state.pickup,
           drop_label: state.drop,
           vehicle_type: type,
@@ -7885,6 +7884,7 @@ function toServiceBool(val) {
       state.activeType = type;
       state.activePrice = totalFare;
       state.lastKnownStatus = 'requested';
+      state.pendingPromoToConsume = appliedPromoCode || null;
       startRideSearchCountdown(120, row.id);
 
       // Save active booking to localStorage for instant reload/refresh persistence!
@@ -7909,9 +7909,8 @@ function toServiceBool(val) {
 
       clearLotState();
 
-      // Lock used coupon so customer cannot reuse it
+      // Clear active promo inputs (consumed when a captain accepts, so expired/declined rides don't burn it)
       if (appliedPromoCode) {
-        markCouponUsedForUser(appliedPromoCode);
         appliedPromoCode = null;
         appliedPromoDiscountVal = 0;
         var promoInp = document.getElementById('input-promo-code');
@@ -8250,7 +8249,7 @@ function toServiceBool(val) {
     resetLot();
   };
 
-  window.retryRideStandard = function() {
+  window.retryRideStandard = async function() {
     if (state.rideSearchCountdownTimer) clearInterval(state.rideSearchCountdownTimer);
     if (state.bookingPollTimer) clearInterval(state.bookingPollTimer);
     localStorage.removeItem('rydealot_active_booking');
@@ -8259,13 +8258,18 @@ function toServiceBool(val) {
     destroyMap();
     showScreen('screen-lot');
     var type = state.selectedRideType || 'bike';
+    if (!present || !nearestId(type)) await resetLot();
     var id = nearestId(type);
-    var rider = (id && riderAssign && riderAssign[id]) || state.activeRider || state.currentRider || { name: 'Driver', dbId: null };
+    if (!id) {
+      toast('No ' + type + ' captains available right now.');
+      return;
+    }
+    var rider = (riderAssign && riderAssign[id]) || state.activeRider || state.currentRider || { name: 'Driver', dbId: null };
     var price = currentPriceFor(type);
     confirmBooking(id, rider, type, price);
   };
 
-  window.retryRideWithTip = function(tipAmt) {
+  window.retryRideWithTip = async function(tipAmt) {
     if (state.rideSearchCountdownTimer) clearInterval(state.rideSearchCountdownTimer);
     if (state.bookingPollTimer) clearInterval(state.bookingPollTimer);
     localStorage.removeItem('rydealot_active_booking');
@@ -8276,8 +8280,13 @@ function toServiceBool(val) {
     tipAmt = tipAmt || 20;
     toast('⚡ Added ₹' + tipAmt + ' Priority Tip! Re-broadcasting...');
     var type = state.selectedRideType || 'bike';
+    if (!present || !nearestId(type)) await resetLot();
     var id = nearestId(type);
-    var rider = (id && riderAssign && riderAssign[id]) || state.activeRider || state.currentRider || { name: 'Driver', dbId: null };
+    if (!id) {
+      toast('No ' + type + ' captains available right now.');
+      return;
+    }
+    var rider = (riderAssign && riderAssign[id]) || state.activeRider || state.currentRider || { name: 'Driver', dbId: null };
     var price = currentPriceFor(type) + tipAmt;
     confirmBooking(id, rider, type, price);
   };
@@ -8328,6 +8337,10 @@ function toServiceBool(val) {
         if (pinDisplay) pinDisplay.style.display = 'none';
         if (tripProgress) tripProgress.style.display = 'none';
       } else if(b.status === 'accepted'){
+        if (state.pendingPromoToConsume) {
+          markCouponUsedForUser(state.pendingPromoToConsume);
+          state.pendingPromoToConsume = null;
+        }
         if (state.rideSearchCountdownTimer) {
           clearInterval(state.rideSearchCountdownTimer);
           state.rideSearchCountdownTimer = null;
@@ -8453,6 +8466,11 @@ function toServiceBool(val) {
         } catch (e) { console.error(e); }
 
       } else if(b.status === 'completed'){
+        if (state.pendingPromoToConsume) {
+          markCouponUsedForUser(state.pendingPromoToConsume);
+          state.pendingPromoToConsume = null;
+        }
+        state.lastCompletedBookingId = b.id;
         if (state.rideSearchCountdownTimer) {
           clearInterval(state.rideSearchCountdownTimer);
           state.rideSearchCountdownTimer = null;
@@ -8558,7 +8576,28 @@ function toServiceBool(val) {
     await resetLot();
   });
 
-  document.getElementById('tracking-close').addEventListener('click', function(){
+  var custCallBtn = document.getElementById('btn-customer-call');
+  if (custCallBtn) {
+    custCallBtn.addEventListener('click', async function() {
+      var phone = (state.currentRider && state.currentRider.phone) || '';
+      if (!phone && state.currentRider && state.currentRider.dbId) {
+        try {
+          var rRows = await sbFetch('riders?id=eq.' + state.currentRider.dbId);
+          if (rRows && rRows[0] && rRows[0].phone) {
+            phone = rRows[0].phone;
+            state.currentRider.phone = phone;
+          }
+        } catch(e) {}
+      }
+      if (phone) {
+        window.location.href = 'tel:' + phone;
+      } else {
+        toast('📞 Captain phone not available yet. Use Chat to message.');
+      }
+    });
+  }
+
+  document.getElementById('tracking-close').addEventListener('click', async function(){
     if (state.lastKnownStatus === 'in_progress') {
       toast('⚠️ Trip is currently in progress. Cannot exit live tracking.');
       return;
@@ -8566,11 +8605,22 @@ function toServiceBool(val) {
     if (state.rideSearchCountdownTimer) clearInterval(state.rideSearchCountdownTimer);
     clearInterval(state.bookingPollTimer);
     destroyMap();
+    if (window.RydealotChat) window.RydealotChat.stopChat();
+    if (state.activeBookingId && (!state.lastKnownStatus || state.lastKnownStatus === 'requested' || state.lastKnownStatus === 'accepted')) {
+      try {
+        await sbFetch('bookings?id=eq.' + state.activeBookingId + '&status=in.(requested,accepted,arrived)', { method: 'PATCH', body: { status: 'cancelled' } });
+        if (state.currentRider && state.currentRider.dbId) {
+          await sbFetch('riders?id=eq.' + state.currentRider.dbId, { method: 'PATCH', body: { status: 'available', updated_at: new Date().toISOString() } });
+        }
+      } catch(e) {}
+    }
+    state.activeBookingId = null;
+    state.isBookingInProgress = false;
     localStorage.removeItem('rydealot_active_booking');
     showScreen('screen-login');
   });
 
-  // ---- Payment / UPI Simulator Screen Logic ----
+  // ---- Payment Screen Logic ----
   document.getElementById('btn-pay-cash').addEventListener('click', function(){
     document.getElementById('payment-options-container').style.display = 'none';
     document.getElementById('upi-loading-container').style.display = 'flex';
@@ -8580,23 +8630,43 @@ function toServiceBool(val) {
   });
 
   document.getElementById('btn-pay-upi').addEventListener('click', function(){
-    document.getElementById('payment-options-container').style.display = 'none';
+    var amtVal = parseFloat((document.getElementById('payment-amount').textContent || '').replace(/[^\d.]/g, '')) || state.activePrice || 0;
     var loadingContainer = document.getElementById('upi-loading-container');
     var statusText = document.getElementById('upi-status-text');
     var spinner = document.getElementById('upi-spinner');
-    
-    loadingContainer.style.display = 'flex';
-    spinner.style.display = 'block';
-    statusText.textContent = 'Connecting to secure UPI gateway...';
-    
-    setTimeout(function(){
-      statusText.textContent = 'Processing transaction... 💳';
-      setTimeout(function(){
-        statusText.innerHTML = 'Payment Successful! Rs ' + document.getElementById('payment-amount').textContent.replace('Rs ', '') + ' received. ✅<br><span style="font-size:12.5px;color:var(--green);font-weight:bold;">Have a nice day! 😊</span>';
-        spinner.style.display = 'none';
-        document.getElementById('payment-done-btn').style.display = 'block';
-      }, 1800);
-    }, 1500);
+    var optsContainer = document.getElementById('payment-options-container');
+    var doneBtn = document.getElementById('payment-done-btn');
+
+    if (window.RydealotRazorpay && typeof window.Razorpay !== 'undefined' && amtVal >= 1) {
+      window.RydealotRazorpay.openCheckout({
+        service: 'rides',
+        requestId: state.lastCompletedBookingId || state.activeBookingId || '',
+        amountInr: amtVal,
+        name: 'Rydealot Ride Payment',
+        description: 'Fare Payment (Rs ' + amtVal + ')',
+        customerName: state.userName || 'Passenger',
+        customerPhone: state.phone || state.userPhone || '',
+        themeColor: '#1d9e75',
+        onNotify: function(m) { toast(m); },
+        onSuccess: function(resp) {
+          if (optsContainer) optsContainer.style.display = 'none';
+          if (loadingContainer) loadingContainer.style.display = 'flex';
+          if (spinner) spinner.style.display = 'none';
+          if (statusText) statusText.innerHTML = 'Online UPI Payment Verified! ✅<br><span style="font-size:12px;color:var(--green);font-weight:bold;">Ref: ' + (resp.razorpay_payment_id || 'Confirmed') + '</span>';
+          if (doneBtn) doneBtn.style.display = 'block';
+          var bId = state.lastCompletedBookingId || state.activeBookingId;
+          if (bId) sbFetch('bookings?id=eq.' + bId, { method: 'PATCH', body: { payment_method: 'upi', payment_status: 'completed' } }).catch(function(){});
+        },
+        onFailure: function() {}
+      });
+      return;
+    }
+
+    if (optsContainer) optsContainer.style.display = 'none';
+    if (loadingContainer) loadingContainer.style.display = 'flex';
+    if (spinner) spinner.style.display = 'none';
+    if (statusText) statusText.innerHTML = 'Pay ₹' + amtVal + ' directly to your captain via GPay / PhonePe / Paytm UPI QR. 📱';
+    if (doneBtn) doneBtn.style.display = 'block';
   });
 
   document.getElementById('payment-done-btn').addEventListener('click', function(){
@@ -8651,6 +8721,10 @@ function toServiceBool(val) {
           }
         });
         if (labelEl) labelEl.textContent = ratingLabels[val] || 'Thank you! 😊';
+        var bId = state.lastCompletedBookingId || state.activeBookingId;
+        if (bId) {
+          sbFetch('bookings?id=eq.' + bId, { method: 'PATCH', body: { rating: val } }).catch(function(){});
+        }
         toast('⭐ Thank you for rating ' + val + ' stars!');
       });
     });
@@ -8740,6 +8814,7 @@ function toServiceBool(val) {
             state.isBookingInProgress = false;
             toast('This trip was cancelled.');
             showScreen('screen-lot');
+            resetLot();
             return false;
           } else if (b.status === 'expired') {
             if (window.RydealotChat) window.RydealotChat.stopChat();

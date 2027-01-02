@@ -355,9 +355,6 @@
       <a href="rentals.html" class="nav-btn" title="View Customer App">
         <span>🛵</span> <span>Customer View</span>
       </a>
-      <a href="admin.html" class="nav-btn" title="Admin Control">
-        <span>⚙️</span>
-      </a>
     </div>
   </header>
 
@@ -728,7 +725,7 @@
     var confirmDispatch = confirm('Hand over Bag #' + bagId + ' to Rydealot Sage courier delivery partner?');
     if (!confirmDispatch) return;
 
-    showToast('🚚 Bag #' + bagId + ' handed over to Sage Partner Suresh for Resort drop!');
+    showToast('🚚 Bag #' + bagId + ' marked ready for Sage courier handover.');
   }
 
   // 8. LIVE COUNTDOWN TIMERS ENGINE (TICKS EVERY SECOND)
@@ -774,6 +771,12 @@
     var freeCount = bays.filter(function(b){ return b.state === 'free' && !b.isDesk; }).length;
     var reservedCount = bays.filter(function(b){ return b.state === 'reserved'; }).length;
     var activeCount = bays.filter(function(b){ return b.state === 'active' || b.state === 'overdue'; }).length;
+    var cashToCollect = bays.reduce(function(sum, b) {
+      return (b.state === 'reserved' || b.state === 'active' || b.state === 'overdue') ? sum + (parseInt(b.balanceDue, 10) || 0) : sum;
+    }, 0);
+    var onlineTokens = bays.reduce(function(sum, b) {
+      return (b.state === 'reserved' || b.state === 'active' || b.state === 'overdue') ? sum + (parseInt(b.tokenPaid, 10) || 0) : sum;
+    }, 0);
 
     var elFree = document.getElementById('stat-free-bays');
     if (elFree) elFree.textContent = freeCount;
@@ -781,6 +784,10 @@
     if (elRes) elRes.textContent = reservedCount;
     var elAct = document.getElementById('stat-active-bays');
     if (elAct) elAct.textContent = activeCount;
+    var elCash = document.getElementById('stat-cash-to-collect');
+    if (elCash) elCash.textContent = '₹' + cashToCollect.toLocaleString('en-IN');
+    var elTok = document.getElementById('stat-online-tokens');
+    if (elTok) elTok.textContent = '₹' + onlineTokens.toLocaleString('en-IN');
   }
 
   // 10. CLOCK

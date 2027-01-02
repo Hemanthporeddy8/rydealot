@@ -556,7 +556,7 @@
 <div class="apk-download-container" style="margin-top: 18px; text-align: center;">
   <a href="rydealot.apk" download="rydealot.apk" class="apk-download-btn" style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; color: #2563eb; text-decoration: none; padding: 11px 22px; background: #ffffff; border: 1.5px solid rgba(37,99,235,0.25); border-radius: 99px; box-shadow: 0 4px 14px rgba(37,99,235,0.12); transition: transform 0.15s ease;">
     <span>📲</span> <span>Download Official Android App (APK)</span>
-    <span style="font-size:10.5px; color:#64748b; background:rgba(37,99,235,0.08); padding:2px 7px; border-radius:99px; font-family:monospace; font-weight:700;">3.9 MB</span>
+    <span style="font-size:10.5px; color:#64748b; background:rgba(37,99,235,0.08); padding:2px 7px; border-radius:99px; font-family:monospace; font-weight:700;">7.3 MB</span>
   </a>
 </div>
 
@@ -573,7 +573,10 @@ const SUPABASE_ANON_KEY = "rydealot_d1_edge_key";
 
 // ── State ──
 const urlParams = new URLSearchParams(window.location.search);
-const redirectTarget = urlParams.get('redirect') || 'index.html';
+const _rawRedirect = String(urlParams.get('redirect') || '').trim();
+const redirectTarget = (_rawRedirect && !/^(?:https?:|\/\/|javascript:|data:)/i.test(_rawRedirect) && /^[a-zA-Z0-9_./?=&#-]+$/.test(_rawRedirect))
+  ? _rawRedirect
+  : 'index.html';
 const statusBox = document.getElementById('status-box');
 let isSignUpMode = false;
 let isPhoneSignUpMode = false;
@@ -671,39 +674,28 @@ function isValidPermanentPin(pin) {
 }
 
 async function allocateUniqueRidePin(preferredPin) {
-  var usedPins = new Set();
-  try {
-    var rows = await sbFetch('riders?limit=500');
-    if (Array.isArray(rows)) {
-      for (var i = 0; i < rows.length; i++) {
-        var row = rows[i];
-        var parsed = row;
-        if (row && typeof row.json_data === 'string') {
-          try { parsed = Object.assign({}, row, JSON.parse(row.json_data)); } catch (_) {}
-        }
-        if (parsed && parsed.permanent_ride_pin) {
-          usedPins.add(String(parsed.permanent_ride_pin).trim());
-        }
-      }
-    }
-  } catch (e) {}
-
-  if (isValidPermanentPin(preferredPin) && !usedPins.has(String(preferredPin).trim())) {
+  if (isValidPermanentPin(preferredPin)) {
     return String(preferredPin).trim();
   }
-  for (var attempt = 0; attempt < 250; attempt++) {
-    var num;
-    if (window.crypto && window.crypto.getRandomValues) {
-      var arr = new Uint32Array(1);
-      window.crypto.getRandomValues(arr);
-      num = 1000 + (arr[0] % 9000);
-    } else {
-      num = Math.floor(1000 + Math.random() * 9000);
+  try {
+    var workerPinBase = SUPABASE_URL.replace(/\/api\/d1$/, '');
+    var pinEndpoints = [SUPABASE_URL + '/api/auth/allocate-pin', workerPinBase + '/api/auth/allocate-pin'];
+    for (var idx = 0; idx < pinEndpoints.length; idx++) {
+      try {
+        var r = await fetch(pinEndpoints[idx], { method: 'GET' });
+        if (r && r.ok) {
+          var pj = await r.json();
+          if (pj && isValidPermanentPin(pj.pin)) return String(pj.pin);
+        }
+      } catch (_) {}
     }
+  } catch (e) {}
+  for (var attempt = 0; attempt < 50; attempt++) {
+    var num = (window.crypto && window.crypto.getRandomValues)
+      ? (1000 + (window.crypto.getRandomValues(new Uint32Array(1))[0] % 9000))
+      : Math.floor(1000 + Math.random() * 9000);
     var candidate = String(num);
-    if (isValidPermanentPin(candidate) && !usedPins.has(candidate)) {
-      return candidate;
-    }
+    if (isValidPermanentPin(candidate)) return candidate;
   }
   return String(Math.floor(1000 + Math.random() * 9000));
 }
@@ -729,7 +721,7 @@ async function syncUserToDatabase(user) {
         name: user.name,
         phone: user.phone || findBy.phone,
         email: user.email || findBy.email,
-        avatar_url: user.avatar || null,
+        avatar_url: user.avatar || findBy.avatar_url || null,
         permanent_ride_pin: assignedPin
       };
       if (user.password_hash) patchBody.password_hash = user.password_hash;
@@ -740,7 +732,7 @@ async function syncUserToDatabase(user) {
     } else {
       var newPin = await allocateUniqueRidePin(user.permanent_ride_pin);
       user.permanent_ride_pin = newPin;
-      // Insert new user
+      // Insert new user and capture server UUID
       var payload = {
         name: user.name || 'Rydealot Rider',
         email: user.email || '',
@@ -753,11 +745,13 @@ async function syncUserToDatabase(user) {
         auth_provider: user.provider || 'phone'
       };
       if (user.password_hash) payload.password_hash = user.password_hash;
-      await sbFetch('riders', {
+      var inserted = await sbFetch('riders', {
         method: 'POST',
-        prefer: 'return=minimal',
+        prefer: 'return=representation',
         body: payload
       });
+      var createdRow = Array.isArray(inserted) ? inserted[0] : inserted;
+      if (createdRow && createdRow.id) user.id = createdRow.id;
     }
   } catch (err) {
     console.warn("Supabase sync:", err);

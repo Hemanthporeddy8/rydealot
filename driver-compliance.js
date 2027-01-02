@@ -191,13 +191,11 @@
     }
   ];
 
-  // Helper to calculate expiry date based on hours
+  // Helper to calculate expiry date based on hours (ISO-8601 with timezone offset)
   function calculateExpiryDate(hours) {
     if (!hours) return 'Permanent';
-    var d = new Date();
-    d.setTime(d.getTime() + (hours * 60 * 60 * 1000));
-    var pad = function(n) { return n < 10 ? '0' + n : n; };
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var d = new Date(Date.now() + (hours * 60 * 60 * 1000));
+    return d.toISOString();
   }
 
   // Helper to format remaining time
@@ -214,15 +212,20 @@
     return mins + 'm ' + secs + 's remaining';
   }
 
-  // Strike count helper
+  // Strike count helper (guarded localStorage parse)
   function getDriverStrikeHistory(riderId) {
-    var strikesMap = JSON.parse(localStorage.getItem('rydealot_driver_strikes') || '{}');
-    return strikesMap[riderId] || [];
+    try {
+      var strikesMap = JSON.parse(localStorage.getItem('rydealot_driver_strikes') || '{}');
+      return (strikesMap && strikesMap[riderId]) ? strikesMap[riderId] : [];
+    } catch (e) {
+      return [];
+    }
   }
 
   function addDriverStrike(riderId, violation) {
-    var strikesMap = JSON.parse(localStorage.getItem('rydealot_driver_strikes') || '{}');
-    if (!strikesMap[riderId]) strikesMap[riderId] = [];
+    var strikesMap = {};
+    try { strikesMap = JSON.parse(localStorage.getItem('rydealot_driver_strikes') || '{}') || {}; } catch (e) { strikesMap = {}; }
+    if (!Array.isArray(strikesMap[riderId])) strikesMap[riderId] = [];
     strikesMap[riderId].push({
       code: violation.code,
       title: violation.title,

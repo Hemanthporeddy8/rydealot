@@ -5,6 +5,10 @@
 (function (window) {
   'use strict';
 
+  var WORKER_BASE = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+    ? (window.location.origin + '/api/d1')
+    : 'https://rydealot-api.rydealotoffical.workers.dev';
+
   var cachedConfig = null;
 
   function readAdminKey() {
@@ -18,10 +22,28 @@
     }
   }
 
+  async function fetchPaymentEndpoint(pathSuffix, options) {
+    var endpoints = [WORKER_BASE + pathSuffix, pathSuffix];
+    if (pathSuffix === '/api/razorpay/config') {
+      endpoints.push(WORKER_BASE + '/api/payment-config', '/api/payment-config');
+    } else if (pathSuffix === '/api/razorpay/verify-signature') {
+      endpoints.push(WORKER_BASE + '/api/razorpay/verify', '/api/razorpay/verify');
+    }
+    var lastRes = null;
+    for (var i = 0; i < endpoints.length; i++) {
+      try {
+        var r = await fetch(endpoints[i], options);
+        lastRes = r;
+        if (r && r.status !== 404 && r.status !== 405 && r.status !== 502) return r;
+      } catch (e) {}
+    }
+    return lastRes;
+  }
+
   async function fetchServerPaymentConfig() {
     if (cachedConfig) return cachedConfig;
     try {
-      var res = await fetch('/api/payment-config', { method: 'GET' });
+      var res = await fetchPaymentEndpoint('/api/razorpay/config', { method: 'GET' });
       if (res && res.ok) {
         var json = await res.json();
         if (json && typeof json === 'object') {
@@ -90,7 +112,7 @@
           description: opts.description || ''
         };
         if (opts.requestId) orderPayload.requestId = String(opts.requestId);
-        var orderRes = await fetch('/api/razorpay/create-order', {
+        var orderRes = await fetchPaymentEndpoint('/api/razorpay/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(orderPayload)
@@ -133,7 +155,7 @@
         if (settled) return;
         if (orderId && response && response.razorpay_signature) {
           try {
-            var verifyRes = await fetch('/api/razorpay/verify', {
+            var verifyRes = await fetchPaymentEndpoint('/api/razorpay/verify-signature', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({

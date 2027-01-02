@@ -590,9 +590,6 @@
     <a href="index.html" style="background:#059669; color:#fff; text-decoration:none; font-weight:800; font-size:13px; padding:12px 24px; border-radius:12px; box-shadow:0 4px 12px rgba(5,150,105,0.25);">
       ← Return to Main App
     </a>
-    <div style="margin-top:24px; font-size:11px; color:#94a3b8;">
-      <a href="admin.html" style="color:#059669; font-weight:700; text-decoration:none;">Admin Control Center →</a>
-    </div>
   </div>
 
   <!-- ═══ ACTIVE RENTALS CONTENT ═══ -->
@@ -1026,7 +1023,19 @@
   var SELECTED_BAY = 1;
   var BAG_COUNT = 1;
 
-  // 2. CHECK ADMIN MASTER TOGGLE ON LOAD
+  // 2. CHECK ADMIN MASTER TOGGLE ON LOAD (Cache + D1 Live Sync)
+  function applyRentalsMasterVisibility(isEnabled) {
+    var inactiveScreen = document.getElementById('admin-inactive-screen');
+    var activeContent = document.getElementById('active-rentals-content');
+    if (!isEnabled) {
+      if (inactiveScreen) inactiveScreen.style.display = 'flex';
+      if (activeContent) activeContent.style.display = 'none';
+    } else {
+      if (inactiveScreen) inactiveScreen.style.display = 'none';
+      if (activeContent) activeContent.style.display = 'flex';
+    }
+  }
+
   function checkAdminMasterSwitch() {
     var isEnabled = false;
     try {
@@ -1041,20 +1050,37 @@
 
     // Check URL parameters or Wellness Whitelist bypass for instant testing override
     var urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('demo') === '1' || urlParams.get('bypass') === '1' ||
-        (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function' && window.RydealotGeofence.isWellnessUser())) {
-      isEnabled = true;
-    }
+    var isBypass = (urlParams.get('demo') === '1' || urlParams.get('bypass') === '1' ||
+        (window.RydealotGeofence && typeof window.RydealotGeofence.isWellnessUser === 'function' && window.RydealotGeofence.isWellnessUser()));
+    if (isBypass) isEnabled = true;
 
-    var inactiveScreen = document.getElementById('admin-inactive-screen');
-    var activeContent = document.getElementById('active-rentals-content');
+    applyRentalsMasterVisibility(isEnabled);
 
-    if (!isEnabled) {
-      if (inactiveScreen) inactiveScreen.style.display = 'flex';
-      if (activeContent) activeContent.style.display = 'none';
-    } else {
-      if (inactiveScreen) inactiveScreen.style.display = 'none';
-      if (activeContent) activeContent.style.display = 'flex';
+    if (!isBypass) {
+      var apiBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+        ? (window.location.origin + '/api/d1')
+        : 'https://rydealot-api.rydealotoffical.workers.dev';
+      fetch(apiBase + '/rest/v1/platform_services?id=eq.default', {
+        headers: { 'apikey': 'rydealot_d1_edge_key', 'Authorization': 'Bearer rydealot_d1_edge_key' }
+      }).then(function(r) { return r.ok ? r.json() : []; }).then(function(rows) {
+        if (!Array.isArray(rows) || !rows[0]) return;
+        var row = Object.assign({}, rows[0]);
+        if (row.json_data) {
+          try {
+            var extra = typeof row.json_data === 'string' ? JSON.parse(row.json_data) : row.json_data;
+            if (extra && typeof extra === 'object') row = Object.assign({}, row, extra);
+          } catch (e) {}
+        }
+        if (typeof row.rentals_enabled === 'boolean' || row.rentals_enabled === 0 || row.rentals_enabled === 1) {
+          var liveEnabled = (row.rentals_enabled === true || row.rentals_enabled === 1 || row.rentals_enabled === 'true' || row.rentals_enabled === '1');
+          applyRentalsMasterVisibility(liveEnabled);
+          try {
+            var prev = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {};
+            prev.rentals = liveEnabled;
+            localStorage.setItem('rydealot_services_config', JSON.stringify(prev));
+          } catch (e) {}
+        }
+      }).catch(function() {});
     }
   }
 
@@ -1166,6 +1192,7 @@
     var endInput = document.getElementById('rental-end-dt').value;
 
     var days = 1;
+    var durEl = document.getElementById('rental-duration-display');
     if (startInput && endInput) {
       var s = new Date(startInput);
       var e = new Date(endInput);
@@ -1173,8 +1200,10 @@
       if (diffMs > 0) {
         var hours = diffMs / (1000 * 60 * 60);
         days = Math.max(1, Math.ceil(hours / 24));
-        document.getElementById('rental-duration-display').textContent = 
-          '⏱️ Duration: ' + days + ' Day' + (days > 1 ? 's' : '') + ' (' + Math.round(hours) + ' hrs)';
+        if (durEl) durEl.textContent = '⏱️ Duration: ' + days + ' Day' + (days > 1 ? 's' : '') + ' (' + Math.round(hours) + ' hrs)';
+      } else {
+        days = 1;
+        if (durEl) durEl.textContent = '⏱️ Duration: 1 Day (Min 24h rental)';
       }
     }
 
@@ -1216,6 +1245,9 @@
     document.getElementById('hub-address').textContent = hub.addr;
     document.getElementById('svg-lot-header-title').textContent = (dest.toUpperCase()) + ' Rental Bays';
     document.getElementById('pass-maps-link').href = 'https://maps.google.com/?q=' + hub.maps;
+    var statusPill = document.getElementById('svg-lot-status-pill');
+    if (statusPill) statusPill.textContent = dest.toUpperCase() + ' Hub • Tap Bay';
+    syncBayStatesFromVendor();
   }
 
   var rentalPaymentMethod = 'razorpay'; // 'razorpay' | 'counter'
@@ -1282,6 +1314,10 @@
 
   function finalizeRentalVoucher(name, phone, isLuggage, hotel, tokenAmt, balanceAmt, payMethod, payId) {
     var vehicle = FLEET_DATA[SELECTED_BAY];
+    if (!vehicle || vehicle.free === false) {
+      showRentalToast('🟡 This bay is already reserved. Please select a FREE green bay.');
+      return;
+    }
     var randomId = 'RYD-' + CURRENT_DESTINATION.substring(0,3).toUpperCase() + '-' + Math.floor(1000 + Math.random() * 9000);
 
     // Populate Pass Modal
@@ -1327,6 +1363,35 @@
       savedPasses.unshift(passRecord);
       localStorage.setItem('rydealot_rental_passes', JSON.stringify(savedPasses));
 
+      // Sync booking record to D1 cargo_bookings for cross-device pass persistence
+      var apiBase = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
+        ? (window.location.origin + '/api/d1')
+        : 'https://rydealot-api.rydealotoffical.workers.dev';
+      var tokenNum = parseInt(String(tokenAmt).replace(/[^0-9]/g, ''), 10) || 0;
+      var balNum = parseInt(String(balanceAmt).replace(/[^0-9]/g, ''), 10) || 0;
+      fetch(apiBase + '/rest/v1/cargo_bookings', {
+        method: 'POST',
+        headers: {
+          'apikey': 'rydealot_d1_edge_key',
+          'Authorization': 'Bearer rydealot_d1_edge_key',
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation'
+        },
+        body: JSON.stringify({
+          trip_id: null,
+          sender_name: name,
+          sender_phone: phone,
+          cargo_weight_kg: isLuggage ? BAG_COUNT : 0,
+          cargo_description: '[RENTAL_PASS:' + randomId + '|BAY:' + SELECTED_BAY + '|DEST:' + CURRENT_DESTINATION + '] ' + vehicle.name + (isLuggage ? (' + ' + BAG_COUNT + ' Bag(s) to ' + hotel) : '') + (payId ? (' [PAY_ID:' + payId + ']') : ' [COUNTER]'),
+          pickup_address: passRecord.hub,
+          drop_address: isLuggage ? hotel : passRecord.hub,
+          total_price: tokenNum + balNum,
+          commission: tokenNum,
+          driver_earning: balNum,
+          status: 'reserved'
+        })
+      }).catch(function() {});
+
       // Automated Sync to Vendor Hub (vendor.html)
       var vendorBays = JSON.parse(localStorage.getItem('rydealot_vendor_bays') || '[]');
       var targetBay = vendorBays.find(function(b){ return b.id === SELECTED_BAY; });
@@ -1334,8 +1399,8 @@
         targetBay.state = 'reserved';
         targetBay.renterName = name;
         targetBay.renterPhone = phone;
-        targetBay.tokenPaid = payMethod === 'razorpay' ? (parseInt(tokenAmt.replace(/[^0-9]/g, ''), 10) || 0) : 0;
-        targetBay.balanceDue = parseInt(balanceAmt.replace(/[^0-9]/g, ''), 10) || 0;
+        targetBay.tokenPaid = payMethod === 'razorpay' ? tokenNum : 0;
+        targetBay.balanceDue = balNum;
         targetBay.luggage = isLuggage ? (BAG_COUNT + ' Bag(s) to ' + hotel) : 'None';
         targetBay.paymentId = payId || null;
         localStorage.setItem('rydealot_vendor_bays', JSON.stringify(vendorBays));
@@ -1380,6 +1445,10 @@
     }
 
     var vehicle = FLEET_DATA[SELECTED_BAY];
+    if (!vehicle || vehicle.free === false) {
+      showRentalToast('🟡 This bay is already reserved. Please select a FREE green bay.');
+      return;
+    }
     var tokenAmt = document.getElementById('fare-token-amt').textContent;
     var balanceAmt = document.getElementById('fare-counter-balance').textContent;
     var tokenNum = parseInt(tokenAmt.replace(/[^0-9]/g, ''), 10) || 0;

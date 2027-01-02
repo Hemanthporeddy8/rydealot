@@ -19,7 +19,7 @@
 <script src="supermaps/vendor/maplibre-gl.js"></script>
 <script src="supermaps/vendor/pmtiles.js"></script>
 <script src="supermaps/vendor/basemaps.js"></script>
-<script src="supermaps-adapter.js?v=6"></script>
+<script src="supermaps-adapter.js?v=8"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="razorpay-helper.js"></script>
 <!-- Instant Offline Guard: Prevents page flash when offline -->
@@ -3145,8 +3145,11 @@
   async function bookSageParcel() {
     var pickup = document.getElementById('sage-pickup').value.trim();
     var drop = document.getElementById('sage-drop').value.trim();
-    var senderName = document.getElementById('sage-sender-name').value.trim() || 'Sender';
-    var senderPhone = document.getElementById('sage-sender-phone').value.trim() || '9876543210';
+    var sessFallback = {};
+    try { sessFallback = JSON.parse(localStorage.getItem('rydealot_user_session') || '{}'); } catch(e) {}
+    var senderName = document.getElementById('sage-sender-name').value.trim() || sessFallback.name || 'Sender';
+    var senderPhoneRaw = (document.getElementById('sage-sender-phone').value || sessFallback.phone || '').replace(/\D/g, '');
+    var senderPhone = senderPhoneRaw.length >= 10 ? senderPhoneRaw.slice(-10) : '';
     var recvName = document.getElementById('sage-recv-name').value.trim() || 'Receiver';
     var recvPhone = document.getElementById('sage-recv-phone').value.trim();
     var notes = document.getElementById('sage-notes') ? document.getElementById('sage-notes').value.trim() : '';
@@ -3163,6 +3166,14 @@
       showSageStep(1);
       return;
     }
+    if (!senderPhone) {
+      showToast('📱 Please enter your 10-digit Sender Mobile Number');
+      showSageStep(1);
+      var sPhoneEl = document.getElementById('sage-sender-phone');
+      if (sPhoneEl) sPhoneEl.focus();
+      return;
+    }
+    try { localStorage.setItem('rydealot_sender_phone', senderPhone); } catch(e) {}
     if (!recvPhone || recvPhone.replace(/\D/g, '').length < 10) {
       showToast('📱 Please enter a valid 10-digit Receiver Mobile Number');
       showSageStep(1);
@@ -3228,12 +3239,13 @@
     var pingDesc = 'Pinging nearest verified bike captains within 2 km…';
     try {
       if (pickupCoords && pickupCoords.lat && pickupCoords.lng) {
-        var ridersRes = await fetch(SUPABASE_URL + '/rest/v1/riders?status=eq.available&lat=not.is.null&lng=not.is.null&select=id,name,lat,lng,vehicle_type,vehicle_label,phone', {
+        var ridersRes = await fetch(SUPABASE_URL + '/rest/v1/riders?status=eq.available&lat=not.is.null&lng=not.is.null', {
           headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }
         });
         var ridersList = await ridersRes.json();
         if (Array.isArray(ridersList) && ridersList.length > 0) {
           var nearby = ridersList.filter(function(r) {
+            if (!r || r.lat == null || r.lng == null) return false;
             var vt = r.vehicle_type || 'bike';
             if (vt !== 'bike' && vt !== 'bike_and_sage' && vt !== 'sage_only') return false;
             if (r.vehicle_label && r.vehicle_label.includes('[BIKE_ONLY]')) return false;
@@ -3277,6 +3289,7 @@
         if (photoNote) finalNotes += ' | ' + photoNote;
 
         await executeSageBooking(finalNotes, pin, recvPin, pingDesc, senderName, senderPhone, recvName, recvPhone, pickup, drop, 'online', payId);
+        if (isSageRepeatActive()) saveCurrentSageDetails(true);
       }, function() {
         if (submitBtn) {
           submitBtn.disabled = false;
@@ -3561,13 +3574,24 @@
       if (rTimer) rTimer.style.display = 'none';
       if (fBack) fBack.style.display = 'none';
 
-      var captName = p.driver_name || 'Captain';
+      var captName = p.driver_name || 'Verified Captain';
+      var captVehicle = p.driver_vehicle || 'Motorcycle';
+      var captPhone = p.driver_phone || '';
       if (titleEl) titleEl.textContent = '📦 Parcel Picked Up & In Transit!';
       if (descEl) descEl.textContent = captName + ' has picked up your parcel and is heading to ' + (p.receiver_name || 'Receiver') + '.';
       if (radarBike) radarBike.style.display = 'none';
 
       if (captCard) {
         captCard.style.display = 'block';
+        var nameEl2 = document.getElementById('modal-capt-name');
+        if (nameEl2) nameEl2.textContent = captName;
+        var vehEl2 = document.getElementById('modal-capt-vehicle');
+        if (vehEl2) vehEl2.textContent = captVehicle;
+        var callBtn2 = document.getElementById('modal-capt-call-btn');
+        if (callBtn2) {
+          callBtn2.href = captPhone ? ('tel:' + captPhone) : '#';
+          callBtn2.style.display = captPhone ? 'flex' : 'none';
+        }
         var trackBtn = document.getElementById('modal-capt-track-btn');
         if (trackBtn) trackBtn.href = 'track.html?id=' + p.id;
       }
