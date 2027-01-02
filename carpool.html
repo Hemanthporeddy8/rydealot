@@ -23,7 +23,7 @@
   html.app-is-offline body > *:not(#rydealot-offline-overlay) { display: none !important; }
 </style>
 <script src="offline-detector.js"></script>
-<script src="geofence.js?v=5"></script>
+<script src="geofence.js?v=6"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
 <script src="razorpay-helper.js" defer></script>
 <style>
@@ -2482,9 +2482,10 @@
       }
     };
 
-    // Check if Razorpay live/test checkout is configured
+    // Check if Razorpay live/test checkout is configured and enabled
     var hasRazorpay = false;
-    if (window.RydealotRazorpay && typeof window.Razorpay !== 'undefined') {
+    var pgEnabled = !window.RydealotRazorpay.isOnlineCheckoutEnabled || window.RydealotRazorpay.isOnlineCheckoutEnabled();
+    if (pgEnabled && window.RydealotRazorpay && typeof window.Razorpay !== 'undefined') {
       try {
         var pCfg = await window.RydealotRazorpay.fetchServerPaymentConfig();
         var adminKey = '';

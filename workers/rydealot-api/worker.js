@@ -1282,15 +1282,44 @@ async function handleAllocatePin(request, env, corsHeaders) {
   return jsonResponse({ pin: randomPin() }, 200, corsHeaders);
 }
 
+async function getPlatformPromoConfig(env) {
+  if (!env || !env.DB) return null;
+  try {
+    const row = await env.DB.prepare("SELECT json_data FROM platform_services WHERE id = 'geofence'").first();
+    if (row && row.json_data) {
+      return typeof row.json_data === 'string' ? JSON.parse(row.json_data) : row.json_data;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function isRouteCoveredByPromo(promoCfg, fromCity, toCity) {
+  if (!promoCfg || !promoCfg.promo) return false;
+  const p = promoCfg.promo;
+  const scope = String(p.scope || 'off').toLowerCase();
+  if (scope === 'all') return true;
+  if (scope !== 'places' || !Array.isArray(p.places) || p.places.length === 0) return false;
+  const f = String(fromCity || '').toLowerCase();
+  const t = String(toCity || '').toLowerCase();
+  return p.places.some(z => {
+    const zn = String((z && z.name) || '').trim().toLowerCase();
+    return zn && ((f && (f.includes(zn) || zn.includes(f))) || (t && (t.includes(zn) || zn.includes(t))));
+  });
+}
+
 async function handleRazorpay(request, path, method, env, corsHeaders) {
   const keyId = String(env.RAZORPAY_KEY_ID || '').trim();
   const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim();
 
   if ((path === '/api/razorpay/config' || path === '/api/payment-config') && method === 'GET') {
+    const promoCfg = await getPlatformPromoConfig(env);
+    const pgAllowed = promoCfg && typeof promoCfg.razorpayEnabled === 'boolean' ? promoCfg.razorpayEnabled : false;
+    const effectiveKey = pgAllowed ? keyId : '';
     return jsonResponse({
-      razorpayKeyId: keyId,
-      ridesKeyId: keyId,
-      serverOrderEnabled: Boolean(keyId && keySecret)
+      razorpayKeyId: effectiveKey,
+      ridesKeyId: effectiveKey,
+      serverOrderEnabled: Boolean(pgAllowed && keyId && keySecret),
+      razorpayEnabled: pgAllowed
     }, 200, corsHeaders);
   }
 
@@ -1858,7 +1887,9 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
     const openSeats = ride.seatsLeft !== undefined ? (parseInt(ride.seatsLeft, 10) || 0) : (parseInt(ride.totalSeats, 10) || 0);
     if (seats > openSeats) return jsonResponse({ error: 'Not enough seats left' }, 400, corsHeaders);
 
-    const feePerSeat = store.config.matchFeeEnabled ? (Number(store.config.matchFee) || 0) : 0;
+    const promoCfg = await getPlatformPromoConfig(env);
+    const promoFree = isRouteCoveredByPromo(promoCfg, ride.from, ride.to);
+    const feePerSeat = (!promoFree && store.config.matchFeeEnabled) ? (Number(store.config.matchFee) || 0) : 0;
     const matchFeeDue = feePerSeat > 0 ? seats * feePerSeat : 0;
 
     const rq = {
@@ -1957,7 +1988,9 @@ async function handleCarpool(request, path, url, method, env, corsHeaders) {
         return jsonResponse({ error: 'Not enough seats available' }, 400, corsHeaders);
       }
       ride.seatsLeft = Math.max(0, openSeats - rq.seats);
-      const liveFeePerSeat = store.config.matchFeeEnabled ? (Number(store.config.matchFee) || 0) : 0;
+      const promoCfg = await getPlatformPromoConfig(env);
+      const promoFree = isRouteCoveredByPromo(promoCfg, ride.from, ride.to);
+      const liveFeePerSeat = (!promoFree && store.config.matchFeeEnabled) ? (Number(store.config.matchFee) || 0) : 0;
       rq.matchFeePerSeat = liveFeePerSeat;
       rq.matchFeeDue = liveFeePerSeat > 0 ? rq.seats * liveFeePerSeat : 0;
       rq.matchFeeStatus = rq.matchFeeDue > 0 ? 'awaiting_payment' : 'free';

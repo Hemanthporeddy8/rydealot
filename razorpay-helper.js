@@ -75,12 +75,44 @@
     }
   }
 
+  function isOnlineCheckoutEnabled() {
+    if (window.RydealotGeofence && typeof window.RydealotGeofence.isRazorpayEnabled === 'function') {
+      return window.RydealotGeofence.isRazorpayEnabled();
+    }
+    try {
+      var gfRaw = localStorage.getItem('rydealot_geofence_config');
+      if (gfRaw) {
+        var gf = JSON.parse(gfRaw);
+        if (gf && typeof gf.razorpayEnabled === 'boolean') return gf.razorpayEnabled;
+      }
+      var svcRaw = localStorage.getItem('rydealot_services_config');
+      if (svcRaw) {
+        var svc = JSON.parse(svcRaw);
+        if (svc && typeof svc.razorpay_enabled === 'boolean') return svc.razorpay_enabled;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function getPromoStatus(coords, placeText) {
+    if (window.RydealotGeofence && typeof window.RydealotGeofence.isFreePromoActive === 'function') {
+      return window.RydealotGeofence.isFreePromoActive(coords, placeText);
+    }
+    return { active: false, scope: 'off', label: '', matchedPlace: '' };
+  }
+
   async function openCheckout(opts) {
     opts = opts || {};
     var amountInr = Number(opts.amountInr);
     var onSuccess = typeof opts.onSuccess === 'function' ? opts.onSuccess : function () {};
     var onFailure = typeof opts.onFailure === 'function' ? opts.onFailure : function () {};
     var onNotify = typeof opts.onNotify === 'function' ? opts.onNotify : null;
+
+    if (!isOnlineCheckoutEnabled()) {
+      notifyUser(onNotify, 'Online Razorpay payments are currently turned off. Please use Cash / Direct UPI / Counter payment.', 'info');
+      onFailure('razorpay_disabled');
+      return;
+    }
 
     if (!Number.isFinite(amountInr) || amountInr < 1) {
       notifyUser(onNotify, 'Please set valid trip/booking details so fare is greater than ₹0 before paying.');
@@ -219,6 +251,8 @@
 
   window.RydealotRazorpay = {
     openCheckout: openCheckout,
-    fetchServerPaymentConfig: fetchServerPaymentConfig
+    fetchServerPaymentConfig: fetchServerPaymentConfig,
+    isOnlineCheckoutEnabled: isOnlineCheckoutEnabled,
+    getPromoStatus: getPromoStatus
   };
 })(window);

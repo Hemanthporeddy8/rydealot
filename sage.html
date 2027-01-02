@@ -1239,7 +1239,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="geofence.js?v=5"></script>
+<script src="geofence.js?v=6"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND (Plan B promoted to Primary)
   var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -2725,11 +2725,15 @@
   var selectedPaymentBy = 'sender'; // 'razorpay' | 'sender' | 'receiver'
 
   function applySageBusinessModeUI() {
+    var pgOn = !window.RydealotRazorpay || typeof window.RydealotRazorpay.isOnlineCheckoutEnabled !== 'function'
+      ? true
+      : window.RydealotRazorpay.isOnlineCheckoutEnabled();
+    var showRazorpayBtn = Boolean(sageCommissionMode && pgOn);
     var btnRzp = document.getElementById('btn-pay-razorpay');
     var saasNote = document.getElementById('sage-saas-pay-note');
-    if (btnRzp) btnRzp.style.display = sageCommissionMode ? 'flex' : 'none';
-    if (saasNote) saasNote.style.display = sageCommissionMode ? 'none' : 'block';
-    if (!sageCommissionMode && selectedPaymentBy === 'razorpay') {
+    if (btnRzp) btnRzp.style.display = showRazorpayBtn ? 'flex' : 'none';
+    if (saasNote) saasNote.style.display = showRazorpayBtn ? 'none' : 'block';
+    if (!showRazorpayBtn && selectedPaymentBy === 'razorpay') {
       selectedPaymentBy = 'sender';
     }
     selectPaymentBy(selectedPaymentBy);
@@ -2771,6 +2775,7 @@
 
   window.addEventListener('rydealot_geofence_updated', function() {
     applySageRepeatModeUI();
+    applySageBusinessModeUI();
   });
 
   window.addEventListener('storage', function(e) {

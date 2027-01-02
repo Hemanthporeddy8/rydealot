@@ -716,6 +716,31 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
     });
   }
 
+  function isDriverPassPromoFree() {
+    if (window.RydealotGeofence && typeof window.RydealotGeofence.isFreePromoActive === 'function') {
+      var placeName = localStorage.getItem('ridelot_rider_city') || localStorage.getItem('rydealot_aw_city') || '';
+      var promoRes = window.RydealotGeofence.isFreePromoActive({ lat: state.lat, lng: state.lng }, placeName);
+      if (promoRes && promoRes.active) return promoRes;
+    }
+    try {
+      var subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"promo":"off"}');
+      if (subCfg && (subCfg.promo === 'active' || subCfg.promo === 'all')) {
+        return { active: true, label: 'Launch Offer • ₹0 Pass' };
+      }
+    } catch (e) {}
+    return { active: false, label: '' };
+  }
+
+  function syncSageTrackerBooking(parcel) {
+    if (typeof window.DriverTracker === 'undefined') return;
+    if (parcel && parcel.id && (parcel.status === 'assigned' || parcel.status === 'picked_up' || parcel.status === 'in_transit')) {
+      var trStatus = parcel.status === 'assigned' ? 'accepted' : 'in_progress';
+      window.DriverTracker.setActiveBooking(parcel.id, trStatus);
+    } else if (!state.activeBookingId) {
+      window.DriverTracker.clearActiveBooking();
+    }
+  }
+
   Array.prototype.forEach.call(document.querySelectorAll('.btn-sub-pass'), function(btn){
     btn.addEventListener('click', function(){
       var passType = btn.getAttribute('data-pass');
@@ -724,7 +749,8 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
       var commCfg = {};
       try { commCfg = JSON.parse(localStorage.getItem('rydealot_comm_config') || '{"perTrip":25,"minBalance":50}'); } catch(e) { commCfg = { perTrip: 25, minBalance: 50 }; }
 
-      var isPromoActive = subCfg.promo === 'active';
+      var promoCheck = isDriverPassPromoFree();
+      var isPromoActive = promoCheck.active;
       var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
       var price = passType === 'weekly' ? (subCfg.weekly||150) : (passType === 'daily' ? (subCfg.daily||25) : (commCfg.perTrip||25));
       var passName = passType === 'weekly' ? ('Weekly Pass (₹' + price + '/week)') : (passType === 'daily' ? ('Daily Pass (₹' + price + '/day)') : ('Per-Ride Commission (₹' + price + '/trip)'));
@@ -2164,6 +2190,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
         var trucksVal = toServiceBool(r.trucks_enabled);
         var bonusesVal = toServiceBool(r.bonuses_enabled);
         var commVal = toServiceBool(r.commission_enabled);
+        var rzpVal = toServiceBool(r.razorpay_enabled);
         if (typeof ridesVal === 'boolean') DRIVER_PLATFORM_SERVICES.rides = ridesVal;
         if (typeof parcelsVal === 'boolean') DRIVER_PLATFORM_SERVICES.parcels = parcelsVal;
         if (typeof trucksVal === 'boolean') DRIVER_PLATFORM_SERVICES.trucks = trucksVal;
@@ -2171,7 +2198,9 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
         if (typeof commVal === 'boolean') DRIVER_PLATFORM_SERVICES.commission = commVal;
         var existingCfg = {};
         try { existingCfg = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {}; } catch (e) {}
-        localStorage.setItem('rydealot_services_config', JSON.stringify(Object.assign({}, existingCfg, DRIVER_PLATFORM_SERVICES)));
+        var mergedSvc = Object.assign({}, existingCfg, DRIVER_PLATFORM_SERVICES);
+        if (typeof rzpVal === 'boolean') mergedSvc.razorpay_enabled = rzpVal;
+        localStorage.setItem('rydealot_services_config', JSON.stringify(mergedSvc));
       }
     } catch(e) {}
     applyDriverServiceRestrictionsUI();
@@ -4653,6 +4682,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
 
       currentActiveSageParcel = (activeParcels && activeParcels.length > 0) ? activeParcels[0] : null;
       currentSageParcelsList = pendingParcels;
+      syncSageTrackerBooking(currentActiveSageParcel);
 
       // Update badge
       var sageBadge = document.getElementById('rd-sage-badge');
@@ -4818,6 +4848,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
                 method: 'PATCH',
                 body: { status: 'in_transit' }
               });
+              syncSageTrackerBooking({ id: p.id, status: 'in_transit' });
               toast('✅ Pickup verified! Now deliver to drop location.');
               fetchSageParcels();
             } catch(e) {
@@ -4853,6 +4884,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
                 method: 'PATCH',
                 body: { status: 'delivered' }
               });
+              syncSageTrackerBooking(null);
 
               // 2. Set driver status available in riders
               if (state.riderId) {
@@ -4917,6 +4949,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
                     method: 'PATCH',
                     body: { status: 'pending', driver_id: null, driver_name: null, driver_phone: null, driver_vehicle: null }
                   });
+                  syncSageTrackerBooking(null);
                   if (state.riderId) {
                     await sbFetch('riders?id=eq.' + state.riderId, {
                       method: 'PATCH',
@@ -5006,7 +5039,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
           var passInfo = isDriverPassActive();
           var subCfg = {};
           try { subCfg = JSON.parse(localStorage.getItem('rydealot_sub_config') || '{"daily":25,"weekly":150,"promo":"off"}'); } catch(e) { subCfg = { daily: 25, weekly: 150, promo: 'off' }; }
-          var isPromo = subCfg.promo === 'active';
+          var isPromo = isDriverPassPromoFree().active;
           var curBal = parseFloat(localStorage.getItem('rydealot_driver_wallet_balance') || '0');
 
           if (!passInfo.active && !isPromo && curBal < (subCfg.daily || 25)) {
@@ -5047,6 +5080,7 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
               body: { status: 'busy', updated_at: new Date().toISOString() }
             });
             setPill('busy');
+            syncSageTrackerBooking({ id: parcelId, status: 'assigned' });
 
             toast('✅ Parcel accepted! Proceed to pickup door.');
             switchDispatchMode('sage');
@@ -8637,7 +8671,8 @@ async function sharedD1PostgrestCall(path, opts, queueOnFailFn) {
     var optsContainer = document.getElementById('payment-options-container');
     var doneBtn = document.getElementById('payment-done-btn');
 
-    if (window.RydealotRazorpay && typeof window.Razorpay !== 'undefined' && amtVal >= 1) {
+    var pgLive = !window.RydealotRazorpay.isOnlineCheckoutEnabled || window.RydealotRazorpay.isOnlineCheckoutEnabled();
+    if (pgLive && window.RydealotRazorpay && typeof window.Razorpay !== 'undefined' && amtVal >= 1) {
       window.RydealotRazorpay.openCheckout({
         service: 'rides',
         requestId: state.lastCompletedBookingId || state.activeBookingId || '',

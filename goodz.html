@@ -28,6 +28,7 @@
   <script src="supermaps/vendor/pmtiles.js"></script>
   <script src="supermaps/vendor/basemaps.js"></script>
   <script src="supermaps-adapter.js?v=8"></script>
+  <script src="geofence.js?v=6"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="razorpay-helper.js"></script>
 
@@ -1609,7 +1610,24 @@
   }
 
   function selectGoodzPayment(method) {
-    goodzPaymentMethod = method === 'handover' ? 'handover' : 'razorpay';
+    var pgOn = window.RydealotRazorpay && typeof window.RydealotRazorpay.isOnlineCheckoutEnabled === 'function'
+      ? window.RydealotRazorpay.isOnlineCheckoutEnabled()
+      : false;
+    goodzPaymentMethod = (method === 'handover' || !pgOn) ? 'handover' : 'razorpay';
+    updateGoodzPaymentUI();
+  }
+
+  function syncGoodzPaymentMode() {
+    var pgOn = window.RydealotRazorpay && typeof window.RydealotRazorpay.isOnlineCheckoutEnabled === 'function'
+      ? window.RydealotRazorpay.isOnlineCheckoutEnabled()
+      : false;
+    var btnRzp = document.getElementById('goodz-pay-razorpay');
+    var btnHand = document.getElementById('goodz-pay-handover');
+    if (btnRzp) btnRzp.style.display = pgOn ? 'flex' : 'none';
+    if (btnHand) btnHand.style.gridColumn = pgOn ? 'auto' : 'span 2';
+    if (!pgOn && goodzPaymentMethod === 'razorpay') {
+      goodzPaymentMethod = 'handover';
+    }
     updateGoodzPaymentUI();
   }
 
@@ -1981,8 +1999,13 @@
     document.getElementById('how-modal').classList.remove('open');
   }
 
+  window.addEventListener('rydealot_geofence_updated', function() {
+    syncGoodzPaymentMode();
+  });
+
   window.onload = function() {
     populateCityDropdowns();
+    syncGoodzPaymentMode();
   };
 </script>
 </body>

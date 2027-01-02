@@ -1498,7 +1498,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- ==================== LOGIC JAVASCRIPT ==================== -->
-<script src="geofence.js?v=5"></script>
+<script src="geofence.js?v=6"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE EDGE BACKEND
   var SUPABASE_URL = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -2015,13 +2015,38 @@
     calculateBookingFare();
   }
 
+  function getAlongWithTokenRule(fromCity, toCity) {
+    var geo = getAlongWithRouteGeo(fromCity, toCity, 0);
+    var promo = (window.RydealotGeofence && typeof window.RydealotGeofence.isFreePromoActive === 'function')
+      ? window.RydealotGeofence.isFreePromoActive(geo.pCoords, fromCity || toCity)
+      : { active: false, label: '' };
+    var pgEnabled = (window.RydealotRazorpay && typeof window.RydealotRazorpay.isOnlineCheckoutEnabled === 'function')
+      ? window.RydealotRazorpay.isOnlineCheckoutEnabled()
+      : false;
+    var isFree = Boolean(promo.active || !pgEnabled);
+    return {
+      tokenFee: isFree ? 0 : 49,
+      pgEnabled: pgEnabled,
+      promoActive: Boolean(promo.active),
+      promoLabel: promo.active ? (promo.label || 'Festival Launch Offer • ₹0 Token') : 'Direct Freight Settlement (₹0 Token)'
+    };
+  }
+
   function calculateBookingFare() {
     var total = parseFloat(document.getElementById('book-fare-amount').value) || 0;
-    var tokenFee = 49; // Fixed flat ₹49 platform booking token for every delivery
+    var rule = getAlongWithTokenRule(
+      activeTripForBooking && activeTripForBooking.from_city,
+      activeTripForBooking && activeTripForBooking.to_city
+    );
+    var tokenFee = rule.tokenFee;
     var drvShare = Math.max(0, total - tokenFee);
 
     document.getElementById('calc-driver-share').textContent = '₹' + drvShare;
-    document.getElementById('calc-platform-fee').textContent = '₹' + tokenFee;
+    document.getElementById('calc-platform-fee').textContent = tokenFee === 0 ? ('₹0 (' + (rule.promoActive ? 'Offer' : 'Direct') + ')') : ('₹' + tokenFee);
+    var bookBtn = document.getElementById('btn-confirm-booking');
+    if (bookBtn && !bookBtn.disabled) {
+      bookBtn.textContent = tokenFee === 0 ? '✅ Confirm Freight Booking (₹0 Token)' : '💳 Pay Token & Confirm Booking';
+    }
   }
 
   // ── RAZORPAY PAYMENT CHECKOUT HANDLER ──
@@ -2153,7 +2178,11 @@
     }
 
     var isFull = (currentSenderLoadMode === 'full');
-    var tokenFee = 49; // Fixed flat ₹49 platform booking token for every delivery
+    var rule = getAlongWithTokenRule(
+      activeTripForBooking && activeTripForBooking.from_city,
+      activeTripForBooking && activeTripForBooking.to_city
+    );
+    var tokenFee = rule.tokenFee;
     var drvShare = Math.max(0, total - tokenFee);
 
     var cleanDigits = phone.replace(/\D/g, '').slice(-10);
@@ -2164,7 +2193,7 @@
       if (trackInput) trackInput.value = cleanDigits;
     } catch(e) {}
 
-    btn.textContent = '⏳ Launching Razorpay UPI...';
+    btn.textContent = tokenFee === 0 ? '⏳ Confirming Booking...' : '⏳ Launching Razorpay UPI...';
     btn.disabled = true;
 
     var formattedDesc = '';
@@ -2186,12 +2215,12 @@
       isFullTruck: isFull
     };
 
-    // Open Razorpay UPI checkout for flat ₹49 token
-    launchRazorpayBookingCheckout(bookingData, false, function(paymentResponse) {
+    function finalizeAlongWithTripBooking(paymentResponse) {
       btn.textContent = '⏳ Confirming Booking...';
-
-      var payId = paymentResponse.razorpay_payment_id || ('RZP_CARGO_' + Date.now());
-      var fullDescWithPay = formattedDesc + ' [TOKEN_PAID:₹' + tokenFee + '|PAY_ID:' + payId + ']';
+      var payTag = tokenFee === 0
+        ? ('[TOKEN_WAIVED:₹0|' + rule.promoLabel + ']')
+        : ('[TOKEN_PAID:₹' + tokenFee + '|PAY_ID:' + (paymentResponse.razorpay_payment_id || ('RZP_CARGO_' + Date.now())) + ']');
+      var fullDescWithPay = formattedDesc + ' ' + payTag;
 
       var bookingPayload = {
         trip_id: activeTripForBooking.id,
@@ -2218,24 +2247,33 @@
               bookedIds.unshift(res[0].id);
               localStorage.setItem('rydealot_booked_ids', JSON.stringify(bookedIds.slice(0, 10)));
             } catch(e) {}
+            return sbRequest('PATCH', 'cargo_trips?id=eq.' + activeTripForBooking.id, { available_capacity_kg: newAvail });
           }
-          return sbRequest('PATCH', 'cargo_trips?id=eq.' + activeTripForBooking.id, { available_capacity_kg: newAvail });
+          throw new Error('Failed to insert cargo booking');
         })
         .then(function() {
-          showToast('🎉 Booking Confirmed! Driver notified. Paid ₹' + tokenFee + ' Token.');
+          showToast(tokenFee === 0 ? '🎉 Truck Booked! Pay ₹' + drvShare + ' Freight Directly to Driver.' : '🎉 Paid ₹' + tokenFee + ' Token & Booked! Balance ₹' + drvShare + ' at delivery.');
           closeModal('modal-book-cargo');
           playAlertChime();
           loadParkingLotTrips();
           loadMySenderBookings();
         })
         .catch(function(err) {
-          showToast('❌ Booking error: ' + (err.message || 'Try again'));
+          showToast('❌ Error confirming booking');
         })
         .finally(function() {
-          btn.textContent = '💳 Pay Token & Confirm Booking';
           btn.disabled = false;
+          calculateBookingFare();
         });
-    });
+    }
+
+    if (tokenFee === 0) {
+      finalizeAlongWithTripBooking({});
+      return;
+    }
+
+    // Open Razorpay UPI checkout for flat ₹49 token
+    launchRazorpayBookingCheckout(bookingData, false, finalizeAlongWithTripBooking);
   }
 
   // ── DRIVER: POST TRIP (With Duplicate Prevention) ──
@@ -3315,13 +3353,20 @@
     }
 
     var isFull = (currentWarehouseMeasureMode === 'full');
-    var tokenFee = 49; // Fixed flat ₹49 platform booking token for every delivery
+    var fromEl = document.getElementById('wh-post-from');
+    var toEl = document.getElementById('wh-post-to');
+    var whRule = getAlongWithTokenRule(fromEl ? fromEl.value : '', toEl ? toEl.value : '');
+    var tokenFee = whRule.tokenFee;
     var driverEarn = Math.max(0, price - tokenFee);
 
     var elEarn = document.getElementById('wh-post-driver-earn');
     var elComm = document.getElementById('wh-post-commission');
     if (elEarn) elEarn.textContent = '₹' + driverEarn;
-    if (elComm) elComm.textContent = '₹' + tokenFee;
+    if (elComm) elComm.textContent = tokenFee === 0 ? ('₹0 (' + (whRule.promoActive ? 'Offer' : 'Direct') + ')') : ('₹' + tokenFee);
+    var whBtn = document.getElementById('btn-confirm-warehouse-post');
+    if (whBtn && !whBtn.disabled) {
+      whBtn.textContent = tokenFee === 0 ? '✅ Post to Warehouse (₹0 Token)' : '💳 Pay Token & Post to Warehouse';
+    }
   }
 
   function submitWarehousePackage() {
@@ -3357,7 +3402,8 @@
     }
 
     var isFull = (currentWarehouseMeasureMode === 'full');
-    var tokenFee = 49; // Fixed flat ₹49 platform booking token for every delivery
+    var whRule = getAlongWithTokenRule(from, to);
+    var tokenFee = whRule.tokenFee;
     var driverEarn = Math.max(0, price - tokenFee);
 
     try {
@@ -3365,7 +3411,7 @@
       localStorage.setItem('rydealot_sender_name', name);
     } catch(e) {}
 
-    btn.textContent = '⏳ Launching Razorpay UPI...';
+    btn.textContent = tokenFee === 0 ? '⏳ Dropping in Warehouse...' : '⏳ Launching Razorpay UPI...';
     btn.disabled = true;
 
     var fullDesc = '';
@@ -3387,12 +3433,12 @@
       isFullTruck: isFull
     };
 
-    // Open Razorpay UPI for flat ₹49 token
-    launchRazorpayBookingCheckout(whData, true, function(paymentResponse) {
+    function finalizeWarehousePost(paymentResponse) {
       btn.textContent = '⏳ Dropping in Warehouse...';
-
-      var payId = paymentResponse.razorpay_payment_id || ('RZP_WH_' + Date.now());
-      var fullDescWithPay = fullDesc + ' [TOKEN_PAID:₹' + tokenFee + '|PAY_ID:' + payId + ']' + ' [FROM:' + from + '|TO:' + to + ']';
+      var payTag = tokenFee === 0
+        ? ('[TOKEN_WAIVED:₹0|' + whRule.promoLabel + ']')
+        : ('[TOKEN_PAID:₹' + tokenFee + '|PAY_ID:' + (paymentResponse.razorpay_payment_id || ('RZP_WH_' + Date.now())) + ']');
+      var fullDescWithPay = fullDesc + ' ' + payTag + ' [FROM:' + from + '|TO:' + to + ']';
 
       var payload = {
         trip_id: null,
@@ -3410,7 +3456,7 @@
 
       sbRequest('POST', 'cargo_bookings', payload)
         .then(function() {
-          showToast('🎉 Package dropped in Warehouse! Paid ₹' + tokenFee + ' Token. Drivers notified.');
+          showToast(tokenFee === 0 ? '🎉 Package dropped in Warehouse! ₹0 Launch Token.' : '🎉 Package dropped in Warehouse! Paid ₹' + tokenFee + ' Token. Drivers notified.');
           closeModal('modal-post-warehouse');
           playAlertChime();
           loadWarehousePackages();
@@ -3420,10 +3466,18 @@
           showToast('❌ Error posting package');
         })
         .finally(function() {
-          btn.textContent = '💳 Pay Token & Post to Warehouse';
           btn.disabled = false;
+          updateWarehouseCommissionCalc();
         });
-    });
+    }
+
+    if (tokenFee === 0) {
+      finalizeWarehousePost({});
+      return;
+    }
+
+    // Open Razorpay UPI for flat ₹49 token
+    launchRazorpayBookingCheckout(whData, true, finalizeWarehousePost);
   }
 
   var WAREHOUSE_SLOTS = [
@@ -4101,6 +4155,8 @@
 
   window.addEventListener('rydealot_geofence_updated', function() {
     syncGoodzServiceToggle();
+    calculateBookingFare();
+    updateWarehouseCommissionCalc();
   });
 
   window.addEventListener('storage', function(e) {

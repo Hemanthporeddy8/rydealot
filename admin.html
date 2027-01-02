@@ -548,9 +548,10 @@
         </div>
         <div>
           <label style="font-size:0.75rem; color:var(--mute); display:block; margin-bottom:4px;">LAUNCH PROMO MODE</label>
-          <select id="sub-launch-promo" class="auth-input" style="text-align:left; font-size:0.85rem;">
-            <option value="active">🎉 Active (First 3 Months ₹0 Free)</option>
-            <option value="disabled">🔒 Disabled (Mandatory Paid Pass)</option>
+          <select id="sub-launch-promo" class="auth-input" style="text-align:left; font-size:0.85rem;" onchange="if(document.getElementById('admin-promo-scope'))document.getElementById('admin-promo-scope').value=this.value==='active'?'all':this.value;">
+            <option value="off">🔒 Disabled (Mandatory Paid Pass)</option>
+            <option value="all">🎉 Active Everywhere (₹0 Free Pass)</option>
+            <option value="places">📍 Selected Festival Places Only</option>
           </select>
         </div>
       </div>
@@ -1119,6 +1120,51 @@
           Enter mobile numbers separated by commas. These Wellness testing accounts see ALL paused/hidden features and can book anywhere even when geofencing is ENFORCED.
         </div>
         <input type="text" id="geofence-whitelist-phones" class="auth-input" placeholder="e.g. 9876543210, 9123456789" value="9876543210" style="font-size:0.85rem; padding:8px 12px; width:100%; margin-bottom:0;">
+      </div>
+    </div>
+
+    <!-- FESTIVAL / PLACE-BASED FREE PROMO & RAZORPAY PG TOGGLE -->
+    <div style="background:var(--bg); border:1.5px solid var(--border); border-radius:14px; padding:18px; margin-bottom:24px; box-shadow:0 4px 16px rgba(0,0,0,0.04);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <h3 style="font-size:1rem; font-weight:800; margin:0; color:var(--text); display:flex; align-items:center; gap:8px;">
+            <span>🎉 Festival / Area Free Promo &amp; Razorpay PG Switch</span>
+            <span style="font-size:0.7rem; background:#f59e0b; color:#000; padding:2px 8px; border-radius:99px; font-weight:800;" id="admin-promo-status-badge">PROMO OFF</span>
+          </h3>
+          <p style="font-size:0.8rem; color:var(--mute); margin:4px 0 0;">Turn online Razorpay PG ON/OFF globally, or offer ₹0 platform fees &amp; free driver passes for any festival across selected places.</p>
+        </div>
+        <button type="button" class="btn btn-amber" style="padding:7px 14px; font-size:0.8rem;" onclick="savePromoAndPaymentMode()">💾 Save Promo &amp; PG Mode</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:12px;">
+        <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px;">
+          <label style="font-size:0.75rem; color:var(--mute); font-weight:800; display:block; margin-bottom:6px;">💳 ONLINE RAZORPAY PG (AFTER KYC)</label>
+          <select id="admin-razorpay-toggle" class="auth-input" style="font-size:0.82rem; font-weight:800; text-align:left; margin-bottom:4px;">
+            <option value="false">🔴 OFF (Cash / Direct UPI / ₹0 Token Only)</option>
+            <option value="true">🟢 ON (Live Razorpay Online Checkout)</option>
+          </select>
+          <div style="font-size:0.72rem; color:var(--mute);">Keep OFF until Razorpay business KYC is approved so users never hit broken PG errors.</div>
+        </div>
+
+        <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px;">
+          <label style="font-size:0.75rem; color:var(--mute); font-weight:800; display:block; margin-bottom:6px;">🎉 FESTIVAL / PLACE FREE PROMO MODE</label>
+          <select id="admin-promo-scope" class="auth-input" style="font-size:0.82rem; font-weight:800; text-align:left; margin-bottom:6px;" onchange="onAdminPromoScopeChange(this.value)">
+            <option value="off">🔒 OFF (Normal Fees &amp; Paid Passes)</option>
+            <option value="all">🌍 ALL AREAS (₹0 Platform Fee Everywhere)</option>
+            <option value="places">📍 SELECTED PLACES ONLY (Festival Zones)</option>
+          </select>
+          <input type="text" id="admin-promo-label" class="auth-input" placeholder="e.g. Sankranthi Offer • ₹0 Platform Fee" value="Festival Offer • ₹0 Platform Fee" style="font-size:0.8rem; padding:7px 10px; text-align:left; margin-bottom:0;">
+        </div>
+      </div>
+
+      <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <div style="font-size:0.84rem; font-weight:800; color:var(--text);">📍 Promo Places (Selected Areas Only)</div>
+            <div id="geofence-zones-summary-promo" style="font-size:0.75rem; color:#94a3b8; margin-top:3px;">📍 No festival promo places selected yet — click <strong>🗺️ Pick Promo Places</strong>.</div>
+          </div>
+          <button type="button" class="btn btn-amber" style="padding:5px 12px; font-size:0.78rem;" onclick="openZoneMapPicker('promo')">🗺️ Pick Promo Places on Map</button>
+        </div>
       </div>
     </div>
 
@@ -2440,7 +2486,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="driver-compliance.js"></script>
-<script src="geofence.js?v=5"></script>
+<script src="geofence.js?v=6"></script>
 <script>
   // RYDEALOT 100% CLOUDFLARE D1 EDGE BACKEND (Direct High-Speed Edge Connection)
   var CLOUDFLARE_D1_WORKER = (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/(github\.io|pages\.dev)$/i.test(window.location.hostname))
@@ -3241,7 +3287,8 @@
       carpool: true,
       sage_repeat: true,
       promos: false,
-      referrals: false
+      referrals: false,
+      razorpay_enabled: false
     };
 
     try {
@@ -3266,6 +3313,7 @@
         if (typeof p.sage_repeat === 'boolean') def.sage_repeat = p.sage_repeat;
         if (typeof p.promos === 'boolean') def.promos = p.promos;
         if (typeof p.referrals === 'boolean') def.referrals = p.referrals;
+        if (typeof p.razorpay_enabled === 'boolean') def.razorpay_enabled = p.razorpay_enabled;
       }
 
       try {
@@ -3302,6 +3350,7 @@
           if (typeof r.sage_repeat_enabled === 'boolean') def.sage_repeat = r.sage_repeat_enabled;
           if (typeof r.promos_enabled === 'boolean') def.promos = r.promos_enabled;
           if (typeof r.referrals_enabled === 'boolean') def.referrals = r.referrals_enabled;
+          if (typeof r.razorpay_enabled === 'boolean') def.razorpay_enabled = r.razorpay_enabled;
           localStorage.setItem('rydealot_services_config', JSON.stringify(def));
         }
       } catch(e){}
@@ -3907,6 +3956,7 @@
       sage_repeat_enabled: cfg.sage_repeat !== false,
       promos_enabled: !!cfg.promos,
       referrals_enabled: !!cfg.referrals,
+      razorpay_enabled: typeof cfg.razorpay_enabled === 'boolean' ? cfg.razorpay_enabled : (document.getElementById('admin-razorpay-toggle') ? document.getElementById('admin-razorpay-toggle').value === 'true' : false),
       updated_at: nowIso
     };
     await sb('platform_services', {
@@ -3958,7 +4008,8 @@
       carpool: carpoolVal,
       sage_repeat: sageRepeatVal,
       promos: promosVal,
-      referrals: referralsVal
+      referrals: referralsVal,
+      razorpay_enabled: document.getElementById('admin-razorpay-toggle') ? document.getElementById('admin-razorpay-toggle').value === 'true' : false
     };
 
     localStorage.setItem('rydealot_services_config', JSON.stringify(cfg));
@@ -3977,7 +4028,7 @@
   }
 
   // ===== GEOFENCING & ALLOWED PLACES MAP PICKER ENGINE (ADMIN) =====
-  var _serviceAllowedZones = { bike: [], auto: [], car: [], rides: [], sage: [], cargo: [] };
+  var _serviceAllowedZones = { bike: [], auto: [], car: [], rides: [], sage: [], cargo: [], promo: [] };
   var _zoneMapInstance = null;
   var _zoneMapMarker = null;
   var _zoneMapCircleLayer = null;
@@ -4002,6 +4053,11 @@
     var strictEl = document.getElementById('geofence-strict-' + serviceType);
     var isStrict = !!(strictEl && strictEl.checked);
     if (!list.length) {
+      if (serviceType === 'promo') {
+        el.innerHTML = '📍 Promo Places: <strong>None picked yet</strong> (click <strong>🗺️ Pick Promo Places on Map</strong>)';
+        el.style.color = '#94a3b8';
+        return;
+      }
       el.innerHTML = isStrict
         ? '🔒 <strong style="color:#fbbf24;">Strict Mode ON (0 places added — click 🗺️ Map to go live)</strong>'
         : '📍 Allowed Places: <strong>All areas</strong> (click <strong>🗺️ Map</strong> to restrict cities)';
@@ -4028,7 +4084,26 @@
         badge.style.background = '#64748b';
       }
     }
-    ['bike', 'auto', 'car', 'sage', 'cargo'].forEach(renderServiceZonesSummary);
+    ['bike', 'auto', 'car', 'sage', 'cargo', 'promo'].forEach(renderServiceZonesSummary);
+    var pScopeEl = document.getElementById('admin-promo-scope');
+    var pBadge = document.getElementById('admin-promo-status-badge');
+    if (pScopeEl && pBadge) {
+      var sc = pScopeEl.value;
+      if (sc === 'all') { pBadge.textContent = 'FREE EVERYWHERE'; pBadge.style.background = '#10b981'; pBadge.style.color = '#fff'; }
+      else if (sc === 'places') { pBadge.textContent = 'SELECTED PLACES (' + ((_serviceAllowedZones.promo || []).length) + ')'; pBadge.style.background = '#3b82f6'; pBadge.style.color = '#fff'; }
+      else { pBadge.textContent = 'PROMO OFF'; pBadge.style.background = '#64748b'; pBadge.style.color = '#fff'; }
+    }
+  }
+
+  function onAdminPromoScopeChange(val) {
+    var subSel = document.getElementById('sub-launch-promo');
+    if (subSel) subSel.value = val || 'off';
+    updateGeofenceUI();
+  }
+
+  async function savePromoAndPaymentMode() {
+    await saveGeofenceSettings();
+    await savePlatformServices();
   }
 
   async function loadGeofenceSettings() {
@@ -4058,6 +4133,20 @@
     ['bike', 'auto', 'car', 'rides', 'sage', 'cargo'].forEach(function(k) {
       _serviceAllowedZones[k] = (cfg[k] && Array.isArray(cfg[k].zones)) ? cfg[k].zones.slice() : [];
     });
+    _serviceAllowedZones.promo = (cfg.promo && Array.isArray(cfg.promo.places)) ? cfg.promo.places.slice() : [];
+
+    if (document.getElementById('admin-razorpay-toggle')) {
+      document.getElementById('admin-razorpay-toggle').value = cfg.razorpayEnabled ? 'true' : 'false';
+    }
+    if (document.getElementById('admin-promo-scope')) {
+      document.getElementById('admin-promo-scope').value = (cfg.promo && cfg.promo.scope) || 'off';
+    }
+    if (document.getElementById('admin-promo-label')) {
+      document.getElementById('admin-promo-label').value = (cfg.promo && cfg.promo.label) || 'Festival Offer • ₹0 Platform Fee';
+    }
+    if (document.getElementById('sub-launch-promo') && cfg.promo && cfg.promo.scope) {
+      document.getElementById('sub-launch-promo').value = cfg.promo.scope;
+    }
 
     if (document.getElementById('geofence-master-toggle')) {
       document.getElementById('geofence-master-toggle').value = cfg.masterEnabled ? 'true' : 'false';
@@ -4292,6 +4381,7 @@
       rides: '🛵 Passenger Rides — Allowed Places Map',
       sage: '📦 Sage Parcels — Allowed Places Map',
       cargo: '🚚 AlongWith Cargo — Allowed Places Map',
+      promo: '🎉 Festival Free Promo — Pick Promo Places',
       hub: '📍 Launch City Operating Hub Map'
     };
     document.getElementById('zone-map-modal-title').textContent = labels[_zoneMapActiveTarget] || labels.rides;
@@ -4348,6 +4438,15 @@
       return;
     }
     _serviceAllowedZones[_zoneMapActiveTarget] = _zoneMapDraftZones.slice();
+    if (_zoneMapActiveTarget === 'promo') {
+      if (_zoneMapDraftZones.length > 0 && document.getElementById('admin-promo-scope')) {
+        document.getElementById('admin-promo-scope').value = 'places';
+        if (document.getElementById('sub-launch-promo')) document.getElementById('sub-launch-promo').value = 'places';
+      }
+      await saveGeofenceSettings();
+      closeZoneMapPicker();
+      return;
+    }
     if (_zoneMapDraftZones.length > 0) {
       var svcSel = document.getElementById('geofence-toggle-' + _zoneMapActiveTarget);
       if (svcSel) svcSel.value = 'true';
@@ -4430,6 +4529,17 @@
         maxDistanceKm: document.getElementById('geofence-cargo-slider') ? (parseFloat(document.getElementById('geofence-cargo-slider').value) || 250) : 250,
         maxPickupKm: 35,
         zones: (_serviceAllowedZones.cargo || []).slice()
+      },
+      promo: {
+        scope: document.getElementById('admin-promo-scope') ? document.getElementById('admin-promo-scope').value : ((RydealotGeofence.getConfig().promo && RydealotGeofence.getConfig().promo.scope) || 'off'),
+        label: document.getElementById('admin-promo-label') ? (document.getElementById('admin-promo-label').value.trim() || 'Festival Offer • ₹0 Platform Fee') : 'Festival Offer • ₹0 Platform Fee',
+        places: (_serviceAllowedZones.promo || []).slice()
+      },
+      razorpayEnabled: document.getElementById('admin-razorpay-toggle') ? (document.getElementById('admin-razorpay-toggle').value === 'true') : false,
+      subConfig: {
+        daily: document.getElementById('sub-daily-price') ? (parseFloat(document.getElementById('sub-daily-price').value) || 25) : 25,
+        weekly: document.getElementById('sub-weekly-price') ? (parseFloat(document.getElementById('sub-weekly-price').value) || 150) : 150,
+        promo: document.getElementById('admin-promo-scope') ? document.getElementById('admin-promo-scope').value : 'off'
       },
       whitelistPhones: wPhones
     };
@@ -4564,14 +4674,21 @@
     if (document.getElementById('sub-launch-promo')) document.getElementById('sub-launch-promo').value = subCfg.promo || 'active';
   }
 
-  function saveSubscriptionSettings() {
+  async function saveSubscriptionSettings() {
+    var promoVal = document.getElementById('sub-launch-promo') ? document.getElementById('sub-launch-promo').value : 'off';
+    if (promoVal === 'disabled') promoVal = 'off';
+    if (promoVal === 'active') promoVal = 'all';
+    if (document.getElementById('admin-promo-scope')) {
+      document.getElementById('admin-promo-scope').value = promoVal;
+    }
     var subCfg = {
       daily: parseFloat(document.getElementById('sub-daily-price').value || 25),
       weekly: parseFloat(document.getElementById('sub-weekly-price').value || 150),
-      promo: document.getElementById('sub-launch-promo').value
+      promo: promoVal
     };
     localStorage.setItem('rydealot_sub_config', JSON.stringify(subCfg));
-    toast('⚡ Driver subscription rates saved live!');
+    await saveGeofenceSettings();
+    toast('⚡ Driver subscription & promo settings synced live to cloud!');
   }
 
   // ===== REFER & EARN SETTINGS =====

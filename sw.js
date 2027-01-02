@@ -1,4 +1,4 @@
-var CACHE_NAME = 'rydealot-v77';
+var CACHE_NAME = 'rydealot-v78';
 var urlsToCache = [
   './',
   './index.html',

@@ -63,6 +63,13 @@
       strictSelectedOnly: false,
       zones: []
     },
+    promo: {
+      scope: 'off', // 'off' | 'all' | 'places'
+      label: 'Festival Offer • ₹0 Platform Fee',
+      places: []    // [{ name, lat, lng, radiusKm }]
+    },
+    razorpayEnabled: false,
+    subConfig: { daily: 25, weekly: 150, promo: 'off' },
     whitelistPhones: ['9876543210'] // Founder & Testing Whitelist (bypasses geofence always)
   };
 
@@ -120,6 +127,9 @@
           car: Object.assign({}, DEFAULT_CONFIG.car, parsed.car ? parsed.car : legacyRides, parsed.car && parsed.car.maxPickupKm != null ? {} : { maxPickupKm: DEFAULT_CONFIG.car.maxPickupKm }),
           rides: Object.assign({}, DEFAULT_CONFIG.rides, legacyRides),
           cargo: Object.assign({}, DEFAULT_CONFIG.cargo, parsed.cargo || {}),
+          promo: Object.assign({}, DEFAULT_CONFIG.promo, parsed.promo || {}),
+          razorpayEnabled: typeof parsed.razorpayEnabled === 'boolean' ? parsed.razorpayEnabled : DEFAULT_CONFIG.razorpayEnabled,
+          subConfig: Object.assign({}, DEFAULT_CONFIG.subConfig, parsed.subConfig || {}),
           whitelistPhones: Array.isArray(parsed.whitelistPhones) ? parsed.whitelistPhones : DEFAULT_CONFIG.whitelistPhones
         };
       }
@@ -133,6 +143,14 @@
   function saveConfig(cfg, skipBroadcast) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      try {
+        var svc = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}') || {};
+        svc.razorpay_enabled = Boolean(cfg && cfg.razorpayEnabled);
+        localStorage.setItem('rydealot_services_config', JSON.stringify(svc));
+        if (cfg && cfg.subConfig) {
+          localStorage.setItem('rydealot_sub_config', JSON.stringify(cfg.subConfig));
+        }
+      } catch (syncErr) {}
       window.dispatchEvent(new CustomEvent('rydealot_geofence_updated', { detail: cfg }));
       if (!skipBroadcast) {
         try {
@@ -490,6 +508,60 @@
     return isWhitelistedUser(getConfig(), userPhoneOrSession);
   }
 
+  function isRazorpayEnabled() {
+    var cfg = getConfig();
+    if (typeof cfg.razorpayEnabled === 'boolean') return cfg.razorpayEnabled;
+    try {
+      var svc = JSON.parse(localStorage.getItem('rydealot_services_config') || '{}');
+      if (svc && typeof svc.razorpay_enabled === 'boolean') return svc.razorpay_enabled;
+    } catch (e) {}
+    return false;
+  }
+
+  function isFreePromoActive(coords, placeText) {
+    var cfg = getConfig();
+    var p = (cfg && cfg.promo) || DEFAULT_CONFIG.promo;
+    var scope = (p.scope || 'off').toLowerCase();
+    var label = (p.label && String(p.label).trim()) || 'Festival Offer • ₹0 Platform Fee';
+    if (scope === 'all') {
+      return { active: true, scope: 'all', label: label, matchedPlace: 'All Areas' };
+    }
+    if (scope !== 'places' || !Array.isArray(p.places) || p.places.length === 0) {
+      return { active: false, scope: scope, label: '', matchedPlace: '' };
+    }
+
+    var checkCoords = (coords && coords.lat != null && coords.lng != null) ? coords : null;
+    if (!checkCoords) {
+      try {
+        var latVal = parseFloat(localStorage.getItem('rydealot_lat') || '');
+        var lngVal = parseFloat(localStorage.getItem('rydealot_lng') || '');
+        if (!isNaN(latVal) && !isNaN(lngVal)) checkCoords = { lat: latVal, lng: lngVal };
+      } catch (e) {}
+    }
+    var needleText = String(placeText || '').toLowerCase();
+    if (!needleText) {
+      try { needleText = String(localStorage.getItem('rydealot_aw_city') || '').toLowerCase(); } catch (e) {}
+    }
+
+    for (var i = 0; i < p.places.length; i++) {
+      var z = p.places[i];
+      if (!z) continue;
+      if (checkCoords && z.lat != null && z.lng != null) {
+        var rKm = Number(z.radiusKm) || 25;
+        if (haversineKm(Number(z.lat), Number(z.lng), Number(checkCoords.lat), Number(checkCoords.lng)) <= rKm) {
+          return { active: true, scope: 'places', label: label, matchedPlace: z.name || 'Selected Zone' };
+        }
+      }
+      if (needleText && z.name) {
+        var zName = String(z.name).trim().toLowerCase();
+        if (zName && (needleText.indexOf(zName) !== -1 || zName.indexOf(needleText) !== -1)) {
+          return { active: true, scope: 'places', label: label, matchedPlace: z.name };
+        }
+      }
+    }
+    return { active: false, scope: 'places', label: label, matchedPlace: '' };
+  }
+
   // Public API
   window.RydealotGeofence = {
     haversineKm: haversineKm,
@@ -497,6 +569,8 @@
     saveConfig: saveConfig,
     syncCloudConfig: syncCloudConfig,
     isWellnessUser: isWellnessUser,
+    isRazorpayEnabled: isRazorpayEnabled,
+    isFreePromoActive: isFreePromoActive,
     getMaxPickupKm: getMaxPickupKm,
     checkPickupDistance: checkPickupDistance,
     getLiveServiceZones: getLiveServiceZones,

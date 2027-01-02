@@ -26,7 +26,7 @@
   }
 </style>
 <script src="offline-detector.js"></script>
-<script src="geofence.js?v=5"></script>
+<script src="geofence.js?v=6"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="razorpay-helper.js"></script>
 
@@ -1272,7 +1272,10 @@
   }
 
   function selectRentalPayment(method) {
-    rentalPaymentMethod = method === 'counter' ? 'counter' : 'razorpay';
+    var pgOn = window.RydealotRazorpay && typeof window.RydealotRazorpay.isOnlineCheckoutEnabled === 'function'
+      ? window.RydealotRazorpay.isOnlineCheckoutEnabled()
+      : false;
+    rentalPaymentMethod = (method === 'counter' || !pgOn) ? 'counter' : 'razorpay';
     var btnRzp = document.getElementById('rental-pay-razorpay');
     var btnCtr = document.getElementById('rental-pay-counter');
     var desc = document.getElementById('rental-pay-desc');
@@ -1601,16 +1604,32 @@
     document.getElementById('my-passes-overlay').style.display = 'none';
   }
 
+  function syncRentalPaymentMode() {
+    var pgOn = window.RydealotRazorpay && typeof window.RydealotRazorpay.isOnlineCheckoutEnabled === 'function'
+      ? window.RydealotRazorpay.isOnlineCheckoutEnabled()
+      : false;
+    var btnRzp = document.getElementById('rental-pay-razorpay');
+    var btnCtr = document.getElementById('rental-pay-counter');
+    if (btnRzp) btnRzp.style.display = pgOn ? 'block' : 'none';
+    if (btnCtr) btnCtr.style.gridColumn = pgOn ? 'auto' : 'span 2';
+    if (!pgOn && rentalPaymentMethod === 'razorpay') {
+      rentalPaymentMethod = 'counter';
+    }
+    selectRentalPayment(rentalPaymentMethod);
+  }
+
   // ONLOAD INITIALIZATION
   window.addEventListener('DOMContentLoaded', function() {
     checkAdminMasterSwitch();
     initDefaultDates();
     calculateTotalPricing();
     syncBayStatesFromVendor();
+    syncRentalPaymentMode();
   });
 
   window.addEventListener('rydealot_geofence_updated', function() {
     checkAdminMasterSwitch();
+    syncRentalPaymentMode();
   });
 
   // Cross-Tab Live Sync
